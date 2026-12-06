@@ -39,6 +39,14 @@ P6a training visibility (2026-11-01), `d054bf4` plus fixes:
 - Job page: alert banner, latest values, six grouped multi-series panels (results, behaviour, length, loss, value, optimisation), EMA smoothing, log scale for loss panels, episode or environment-step axis, any other field under 其他指标, and an evaluation win-rate curve per opponent. EventSource while the Job is active (a reconnect replaces rows instead of duplicating), polling otherwise.
 - `scripts/verify_stack.sh` accepts `VERIFY_JOBS_DATA` so a test controller does not share the live Job database.
 - Not in P6a: the CNN research runner (`train_cnn_experiment`) keeps its own metrics; the dashboard shows them under 其他指标.
+  Added 2026-12-06: `agent_system/training/dqn/behaviour.py` (`window_rates`) gives the online CNN methods the same
+  rate fields per metric row. Research (DAgger / PPO / DDQN, per rollout batch) and Teacher (per log interval) write
+  win/loss/truncation/repeat/wall rates and episode lengths; AlphaZero-lite self-play writes truncation (ply limit),
+  repeat, wall and length but no win/loss rate, plus `loss` (policy + weighted value). DAgger counts a deterministic
+  cycle as a repeated decision. The offline methods (distillation, demonstrations) play no games and only add
+  `step` / `progress_unit: gradient_update`. The controller now reads every method file (`az-`, `teacher-`,
+  `distillation-`, `demo-metrics.jsonl`; before, these Jobs showed no curves), so the curves, alerts and MLflow
+  logging cover all CNN methods. Rows written before this change keep their old fields.
 P6b checkpoints, sample games and comparison (2026-11-01), `8602c29`, `b35471a` plus fixes:
 - Job detail lists `checkpoints` (manifest SHA once written, files while running; episode and environment step from `epNNNNN_stepN.pt`); `/metrics` also returns the `eval_replays.jsonl` index as `replays`.
 - Job page tab Checkpoint: per-opponent W/D/L at each checkpoint, the recorded evaluation games linked to the existing replay viewer (`/replays/<job id>?replay=...`), diagnosis by exact SHA, and prefilled 诊断 / 门槛评测 Jobs for registered checkpoints.

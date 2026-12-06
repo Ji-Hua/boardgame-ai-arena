@@ -93,6 +93,10 @@ def test_real_trainer_counts_games_and_uses_identical_fresh_initialization(tmp_p
         assert result["initialization"]["mode"] == "fresh"
         hashes.append(result["initialization"]["initial_weights_sha256"])
         assert json.loads((output / "training-state-keys.json").read_text())
+        [row] = [json.loads(line) for line in (output / "teacher-metrics.jsonl").read_text().splitlines()]
+        assert row["truncation_rate"] == 1 and row["win_rate"] == row["loss_rate"] == 0
+        # A 4-ply cap still closes the opponent reply, so a game runs to 4 or 5 plies.
+        assert 0 <= row["repeat_rate"] <= 1 and row["max_episode_length"] in (4, 5)
         saved = torch.load(output / "teacher-replay.pt", weights_only=True)["train"]
         assert not saved["mc_valid"].any()
         assert torch.equal(saved["obs"][:, 6], saved["next_obs"][:, 6])

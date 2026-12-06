@@ -1,5 +1,7 @@
 """Search perspective, legal targets, calibration and checkpoint integration."""
+import gzip
 import hashlib
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -165,6 +167,17 @@ def test_collect_real_outcomes_each_player_and_no_policy_calibration_update(tmp_
     output2.mkdir()
     result2 = train_alphazero(cfg, config, output2, lambda p, r: None)
     assert result2['episodes'] == 10 and result2['gradient_updates'] == 4
+    for folder, trained in ((output, False), (output2, True)):
+        rows = [json.loads(line) for line in (folder/'az-metrics.jsonl').read_text().splitlines()]
+        with gzip.open(folder/'training-games.jsonl.gz', 'rt') as stream:
+            games = [json.loads(line) for line in stream]
+        for row in rows:
+            batch = games[row['episode'] - 5:row['episode']]  # games_per_batch == 5
+            assert row['truncation_rate'] == sum(g['termination'] == 'ply_limit' for g in batch) / 5
+            assert row['max_episode_length'] == max(len(g['actions']) for g in batch)
+            assert 0 <= row['repeat_rate'] <= 1 and row['max_episode_length'] <= 6
+            assert 'win_rate' not in row  # self-play has no learner seat
+            assert ('loss' in row) == trained
     final = load_checkpoint(result2['checkpoints'][0])
     values = final.network.forward_policy_value(x)[1]
     assert bool((values.abs() <= 1).all())
