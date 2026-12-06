@@ -1,4 +1,4 @@
-"""SQLite record of platform Jobs. Status changes are the only mutable state."""
+"""SQLite record of platform Jobs. Status changes and the priority of a queued Job are the only mutable state."""
 from __future__ import annotations
 
 import json
@@ -27,6 +27,8 @@ class Store:
             columns = {r[1] for r in self.db.execute('pragma table_info(jobs)')}
             if 'project_id' not in columns:
                 self.db.execute("alter table jobs add column project_id text not null default 'quoridor-legacy'")
+            if 'priority' not in columns:
+                self.db.execute('alter table jobs add column priority integer not null default 0')
             self.db.execute('create index if not exists jobs_project_experiment on jobs(project_id,experiment)')
 
     @staticmethod
@@ -41,9 +43,10 @@ class Store:
 
     def insert(self, job):
         with self.lock:
-            self.db.execute('insert into jobs(id,name,entrypoint,experiment,spec,status,created,project_id) values(?,?,?,?,?,?,?,?)',
+            self.db.execute('insert into jobs(id,name,entrypoint,experiment,spec,status,created,project_id,priority) '
+                            'values(?,?,?,?,?,?,?,?,?)',
                             (job['id'], job['name'], job['entrypoint'], job['experiment'], json.dumps(job['spec']),
-                             job['status'], job['created'], job.get('project_id', 'quoridor-legacy')))
+                             job['status'], job['created'], job.get('project_id', 'quoridor-legacy'), job.get('priority', 0)))
 
     def update(self, identifier, **fields):
         if 'registered' in fields:

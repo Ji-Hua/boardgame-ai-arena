@@ -154,7 +154,7 @@ queued → preparing（导出源码、校验输入 SHA）→ running → succeed
                                                ↘ post-processing → succeeded
 ```
 
-- 单 GPU 按 FIFO 调度，支持优先级。只占 CPU 的 Job（评测、诊断）可以与 GPU Job 并发，受总 CPU/内存上限约束。
+- 单 GPU 按 FIFO 调度，支持优先级（已实现：-10..10，大的先开始，不抢占；`after` 中的前置任务全部成功才开始，任一失败或取消则本任务取消）。只占 CPU 的 Job（评测、诊断）可以与 GPU Job 并发，受总 CPU/内存上限约束。
 - controller 重启后对账：读 `jobs.sqlite` 和 docker 容器状态；容器还在就继续跟踪，消失了标记为 `failed (lost)`，绝不静默重跑。
 - 取消：先 SIGTERM，宽限期后 SIGKILL；已写出的 checkpoint 保留并标记为中断。
 

@@ -28,6 +28,7 @@
 .pf-job-status.running,.pf-job-status.preparing{color:var(--accent);background:var(--accent-bg)}
 .pf-job-status.succeeded{color:var(--good);background:var(--good-bg)}
 .pf-job-status.failed{color:var(--error,#d14);background:var(--error-bg,transparent)}
+.pf-waiting{display:block}.pf-inline-form{display:inline-flex;gap:6px;align-items:center}.pf-inline-form label{display:inline-flex;gap:6px;align-items:center}.pf-inline-form input{width:4.5em}.pf-prereq{margin:4px 0}
 .pf-job-status.cancelled,.pf-job-status.queued{color:var(--text-muted)}
 .pf-form{display:flex;flex-direction:column;gap:12px;max-width:980px}
 .pf-form label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-muted)}

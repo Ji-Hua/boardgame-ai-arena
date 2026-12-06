@@ -1,6 +1,6 @@
 """HTTP surface of the Job controller, served behind the platform gateway at /api/v1/jobs.
 
-Reads are open on the trusted LAN; submitting and cancelling require the shared
+Reads are open on the trusted LAN; submitting, cancelling and reprioritising require the shared
 platform token (``X-Platform-Token``). Without a token file writes are disabled.
 """
 from __future__ import annotations
@@ -37,6 +37,13 @@ class Submission(BaseModel):
     follow_up: dict[str, str] | None = None
     project_id: str | None = Field(default=None, max_length=80)
     game_ref: dict | None = None
+    priority: int | None = Field(default=None, ge=-10, le=10)
+    after: list[str] | None = Field(default=None, max_length=20)
+
+
+class Priority(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    priority: int = Field(ge=-10, le=10)
 
 
 def create_app(controller, token_file=None, stream_interval=2.0, heartbeat=15.0):
@@ -64,7 +71,7 @@ def create_app(controller, token_file=None, stream_interval=2.0, heartbeat=15.0)
     def listing(experiment: str | None = None, project_id: str | None = None):
         if project_id is not None:
             call(controller.projects.get, project_id)
-        jobs = controller.store.listing(experiment=experiment, project_id=project_id)
+        jobs = controller.annotate(controller.store.listing(experiment=experiment, project_id=project_id))
         return dict(jobs=jobs, counts={s: sum(1 for j in jobs if j['status'] == s) for s in
                                        ('queued', 'preparing', 'running', 'succeeded', 'failed', 'cancelled')})
 
@@ -134,6 +141,11 @@ def create_app(controller, token_file=None, stream_interval=2.0, heartbeat=15.0)
     def cancel(identifier: str, x_platform_token: str = Header(default='')):
         authorize(x_platform_token)
         return call(controller.cancel, identifier)
+
+    @router.post('/{identifier}/priority')
+    def priority(identifier: str, body: Priority, x_platform_token: str = Header(default='')):
+        authorize(x_platform_token)
+        return call(controller.set_priority, identifier, body.priority)
 
     promotions = APIRouter(prefix='/api/v1/promotions')
 

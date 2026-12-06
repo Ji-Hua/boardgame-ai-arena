@@ -1,5 +1,9 @@
 """Job scheduling: one GPU Job at a time, bounded CPU Jobs, restart reconciliation.
 
+A queued Job starts once every Job in its ``spec.after`` has succeeded; if one of them fails or is
+cancelled it is cancelled without running. Ready Jobs start by priority (higher first, -10..10),
+then oldest first. Nothing is preempted: priority only orders the queue.
+
 Layout under ``<data root>/jobs``:
   jobs.sqlite              Job records
   <id>/job.json            container-facing specification (mounted read-only)
@@ -44,6 +48,8 @@ METRIC_FILES = ('metrics.jsonl', 'experiment/metrics.jsonl', 'experiment/researc
 CHECKPOINT_NAME = re.compile(r'ep(\d+)(?:_step(\d+))?')
 LIMITS = dict(cpus=(1, 12), memory_gb=(2, 48), timeout_h=(0.05, 72))
 DEFAULTS = dict(gpu=dict(cpus=6, memory_gb=24, timeout_h=12), cpu=dict(cpus=4, memory_gb=8, timeout_h=6))
+PRIORITY = (-10, 10)
+MAX_AFTER = 20
 
 
 def _sha256(path):
@@ -123,6 +129,16 @@ class Controller:
         follow_up = payload.get('follow_up') or {}
         if set(follow_up) - {'gate'} or (follow_up.get('gate') and meta['kind'] != 'train'):
             raise ValueError('follow_up only supports {"gate": "<gate id>"} for training Jobs')
+        priority = self._priority(payload.get('priority'))
+        after = list(dict.fromkeys(payload.get('after') or []))
+        if len(after) > MAX_AFTER:
+            raise ValueError(f'At most {MAX_AFTER} prerequisite Jobs')
+        for dependency in after:
+            other = self.store.get(dependency) if isinstance(dependency, str) else None
+            if other is None:
+                raise ValueError(f'Unknown prerequisite Job: {dependency!r}')
+            if other['status'] in ('failed', 'cancelled'):
+                raise ValueError(f"Prerequisite Job {dependency} is {other['status']}")
         commit = self.git.resolve(payload.get('source') or self.source_ref)
         stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime(self.clock()))
         identifier = f'job-{stamp}-{secrets.token_hex(3)}'
@@ -130,11 +146,50 @@ class Controller:
                     entrypoint=entrypoint, config=config, resources=resources, image=self.image,
                     source=dict(ref=payload.get('source') or self.source_ref, commit=commit),
                     follow_up={k: v for k, v in follow_up.items() if v})
+        if after:  # prerequisites only exist before this Job, so the graph cannot have a cycle
+            spec['after'] = after
         (self.root / identifier).mkdir()
         (self.runs / identifier).mkdir()
         self.store.insert(dict(id=identifier, name=name, entrypoint=entrypoint, experiment=experiment, project_id=project_id, spec=spec,
-                               status='queued', created=self.clock()))
+                               status='queued', created=self.clock(), priority=priority))
         return self.store.get(identifier)
+
+    @staticmethod
+    def _priority(value):
+        if value is None:
+            return 0
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+            raise ValueError('priority must be an integer')
+        if not PRIORITY[0] <= value <= PRIORITY[1]:
+            raise ValueError(f'priority must be within [{PRIORITY[0]}, {PRIORITY[1]}]')
+        return int(value)
+
+    def set_priority(self, identifier, value):
+        """Reorder a queued Job; a started Job keeps running regardless of priority."""
+        priority = self._priority(value)
+        with self.lock:
+            job = self.store.get(identifier)
+            if job is None:
+                raise KeyError(identifier)
+            if job['status'] != 'queued':
+                raise ValueError(f"Only a queued Job can change priority (this one is {job['status']})")
+            self.store.update(identifier, priority=priority)
+            return self.annotate([self.store.get(identifier)])[0]
+
+    def annotate(self, jobs):
+        """Add ``waiting_on``: the prerequisites of each queued Job that have not succeeded yet, with their status."""
+        known = {j['id']: j['status'] for j in jobs}
+        for job in jobs:
+            waiting = []
+            if job['status'] == 'queued':
+                for dependency in job['spec'].get('after', []):
+                    if dependency not in known:
+                        other = self.store.get(dependency)
+                        known[dependency] = other['status'] if other else 'missing'
+                    if known[dependency] != 'succeeded':
+                        waiting.append(dict(id=dependency, status=known[dependency]))
+            job['waiting_on'] = waiting
+        return jobs
 
     def cancel(self, identifier):
         with self.lock:
@@ -157,7 +212,20 @@ class Controller:
             active = self.store.listing(('preparing', 'running'))
             gpu_busy = any(j['spec']['resources']['gpu'] for j in active)
             cpu_running = sum(1 for j in active if not j['spec']['resources']['gpu'])
-            for job in reversed(self.store.listing(('queued',))):  # oldest first
+            ready = []
+            for job in reversed(self.store.listing(('queued',), limit=10000)):  # oldest first
+                states = [(d, self.store.get(d)) for d in job['spec'].get('after', [])]
+                ended = next(((d, o['status'] if o else 'missing') for d, o in states
+                              if o is None or o['status'] in ('failed', 'cancelled')), None)
+                if ended:
+                    # Never run on a broken chain; its own dependents are cancelled on the next tick.
+                    self.store.update(job['id'], status='cancelled', finished=self.clock(),
+                                      error=f'prerequisite {ended[0]} {ended[1]}')
+                    log.info('cancelled %s: prerequisite %s %s', job['id'], *ended)
+                elif all(o['status'] == 'succeeded' for _, o in states):
+                    ready.append(job)
+            ready.sort(key=lambda j: -j['priority'])  # stable: oldest first within a priority
+            for job in ready:
                 if job['spec']['resources']['gpu']:
                     if gpu_busy:
                         continue
@@ -250,6 +318,7 @@ class Controller:
             # Gate the final registered checkpoint; the follow-up Job keeps the source commit and experiment.
             follow = self.submit(dict(entrypoint='run_arena_matrix', name=f"{job['name']}-gate"[:80], experiment=job['experiment'],
                                       source=job['spec']['source']['commit'], project_id=job.get('project_id', LEGACY_PROJECT),
+                                      priority=job.get('priority', 0),
                                       config=dict(candidates=[fields['registered'][-1]], names={fields['registered'][-1]: job['name']},
                                                   gate=gate, workers=4)))
             log.info('queued gate %s after %s', follow['id'], identifier)
@@ -359,6 +428,7 @@ class Controller:
         events = run / 'events.jsonl'
         job['events'] = [json.loads(x) for x in events.read_text().splitlines() if x.strip()] if events.exists() else []
         job['run_id'] = identifier
+        self.annotate([job])
         job['run_files'] = sorted(p.name for p in run.iterdir()) if run.exists() else []
         job['season'] = identifier if (self.data_root / 'arena' / identifier / 'report.json').exists() else None
         diagnoses = next((p for p in (run / 'diagnoses.json', run / 'experiment' / 'diagnoses.json') if p.exists()), run / 'diagnoses.json')

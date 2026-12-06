@@ -18,6 +18,12 @@ export function DiagnosisTable({rows,source=false}:{rows:Obj[];source?:boolean})
  return <div className="aw-table"><table><thead><tr><th>{source?'来源':'Checkpoint'}</th><th>开发对局 胜 / 负</th><th>探针集</th><th>错过立即获胜</th><th>重复率</th><th>决策耗时</th></tr></thead><tbody>{rows.map((d:Obj,i:number)=>{const c=d.counts??d;return <tr key={(d.source??'')+(d.sha256??d.model_id)+i}><td>{source?<>{d.source}<small>{d.model_id}</small></>:d.sha256?<Link to={'/models/'+d.sha256}>{d.model_id}</Link>:d.model_id}<small>{d.output_semantics??'语义未记录'}{d.search?' · 搜索':''}</small></td><td>{c.wins??'—'} / {c.losses??'—'}<small>{d.games} 局 · {d.unique_openings??'—'} 个开局</small></td><td><ProbeSummary d={d}/></td><td>{c.missed_immediate_win??'—'} / {c.immediate_win_available??'—'}</td><td>{fmt(d.repetition_rate,3)}</td><td>{fmt(d.mean_decision_ms,2)} ms</td></tr>})}</tbody></table></div>
 }
 export function JobStatus({status}:{status:string}){return <span className={'pf-job-status '+status}>{STATUS[status]??status}</span>}
+/** Prerequisites of a queued Job that have not succeeded yet (``waiting_on`` from the controller). */
+function Waiting({job}:{job:Obj}){
+ const w:Obj[]=job.waiting_on??[]
+ return w.length?<small className="pf-waiting">等待前置任务：{w.map((d,i)=><span key={d.id}>{i?'、':''}<Link to={'/jobs/'+enc(d.id)}>{d.id}</Link>（{STATUS[d.status]??d.status}）</span>)}</small>:null
+}
+const priorityLabel=(p:number)=>p>0?'优先级 +'+p:'优先级 '+p
 
 /** Polls while ``active`` and keeps the previous value visible between refreshes. */
 function useLive<T=Obj>(url:string|null,active:boolean,ms=3000,text=false){
@@ -55,7 +61,7 @@ export function JobList(){
   <Link to="/projects">研究项目</Link>{projectId&&<small>项目：{projectId}</small>}<Link className="pf-primary" to={projectId?"/jobs/new?project="+enc(projectId):"/jobs/new"}>新建任务</Link></div>
  <div className="aw-toolbar aw-metrics"><span>{gpu?`${gpu.name} · 显存 ${gpu.memory_used_mib}/${gpu.memory_total_mib} MiB · 利用率 ${gpu.utilization}%`:system.data?'GPU 不可用':'读取 GPU…'}</span>{jobs.data&&Object.entries(jobs.data.counts as Record<string,number>).filter(([,n])=>n>0).map(([s,n])=><span key={s}>{STATUS[s]} {n}</span>)}{system.data&&!system.data.writes_enabled&&<span>未配置写入令牌</span>}</div>
  <ErrorBox text={jobs.error||system.error}/>{!jobs.data&&!jobs.error&&<p role="status">加载任务…</p>}
- {jobs.data&&<div className="aw-table"><table><thead><tr><th aria-label="选择"/><th>任务</th><th>入口</th><th>状态</th><th>创建</th><th>用时</th></tr></thead><tbody>{rows.map(j=><tr key={j.id}><td><input type="checkbox" aria-label={'选择 '+j.name} checked={picked.includes(j.id)} disabled={!picked.includes(j.id)&&picked.length>=COLORS.length} onChange={()=>toggle(j.id)}/></td><td><Link to={'/jobs/'+enc(j.id)}>{j.name}</Link><small>{j.id}{j.experiment?' · '+j.experiment:''}</small></td><td>{j.entrypoint}<small>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.source.commit.slice(0,8)}</small></td><td><JobStatus status={j.status}/>{j.error&&<small>{j.error}</small>}</td><td>{when(j.created)}</td><td>{duration(j)}</td></tr>)}</tbody></table></div>}
+ {jobs.data&&<div className="aw-table"><table><thead><tr><th aria-label="选择"/><th>任务</th><th>入口</th><th>状态</th><th>创建</th><th>用时</th></tr></thead><tbody>{rows.map(j=><tr key={j.id}><td><input type="checkbox" aria-label={'选择 '+j.name} checked={picked.includes(j.id)} disabled={!picked.includes(j.id)&&picked.length>=COLORS.length} onChange={()=>toggle(j.id)}/></td><td><Link to={'/jobs/'+enc(j.id)}>{j.name}</Link><small>{j.id}{j.experiment?' · '+j.experiment:''}{j.priority?' · '+priorityLabel(j.priority):''}</small></td><td>{j.entrypoint}<small>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.source.commit.slice(0,8)}</small></td><td><JobStatus status={j.status}/>{j.error&&<small>{j.error}</small>}<Waiting job={j}/></td><td>{when(j.created)}</td><td>{duration(j)}</td></tr>)}</tbody></table></div>}
  {jobs.data&&!rows.length&&<p>还没有任务</p>}</>
 }
 
@@ -65,11 +71,15 @@ export function JobNew(){
  const [entrypoint,setEntrypoint]=useState(params.get('entrypoint')??'train_dqn'),[template,setTemplate]=useState(''),[config,setConfig]=useState('')
  const [name,setName]=useState(''),[experiment,setExperiment]=useState(params.get('experiment')??''),[resources,setResources]=useState<Record<string,string>>({}),[source,setSource]=useState('')
  const [token,setToken]=useState(readToken),[error,setError]=useState(''),[busy,setBusy]=useState(false),[gate,setGate]=useState(false)
+ const [priority,setPriority]=useState(''),[after,setAfter]=useState<string[]>(()=>(params.get('after')??'').split(',').filter(Boolean))
+ const jobs=useV1('/jobs'+(params.get('project')?'?project_id='+enc(projectId):''))
+ // A failed or cancelled Job can never satisfy a prerequisite, so only offer the others.
+ const candidates:Obj[]=(jobs.data?.jobs??[]).filter((j:Obj)=>!['failed','cancelled'].includes(j.status)||after.includes(j.id))
  const entry=meta.data?.entrypoints?.[entrypoint]
  useEffect(()=>{if(!entry)return;setTemplate('');if(entry.format==='json'&&entry.template){const value={...entry.template};if(params.get('sha')&&Array.isArray(value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']))value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']=[params.get('sha')];setConfig(JSON.stringify(value,null,2))}else setConfig('')},[entrypoint,meta.data])
  useEffect(()=>{if(!template)return;const c=new AbortController();fetch('/api/v1/jobs/templates/'+enc(entrypoint)+'/'+enc(template),{signal:c.signal}).then(r=>r.ok?r.text():Promise.reject(new Error('模板读取失败'))).then(setConfig).catch(e=>{if(!c.signal.aborted)setError(String(e))});return()=>c.abort()},[template])
  async function submit(){setBusy(true);setError('');try{try{localStorage.setItem(TOKEN_KEY,token)}catch{/* optional */}
-  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,follow_up:gate&&entry?.kind==='train'?{gate:'gate-v1'}:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
+  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,follow_up:gate&&entry?.kind==='train'?{gate:'gate-v1'}:undefined,priority:priority===''?undefined:Number(priority),after:after.length?after:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
   const job=await request('/api/v1/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Token':token},body:JSON.stringify(body)});navigate('/jobs/'+enc(job.id))}catch(e){setError(String(e))}finally{setBusy(false)}}
  return <><div className="aw-breadcrumb"><Link to="/jobs">任务</Link> / 新建</div><div className="aw-toolbar"><h1>新建任务</h1></div><ErrorBox text={meta.error} retry={meta.retry}/>{!meta.data&&!meta.error&&<p role="status">读取入口与源码版本…</p>}
  {meta.data&&<div className="pf-form"><p>所属项目：<Link to="/projects">{projectId}</Link></p>
@@ -79,6 +89,9 @@ export function JobNew(){
   <label>配置（{entry?.format==='json'?'JSON':'YAML'}）<textarea aria-label="任务配置" rows={18} value={config} onChange={e=>setConfig(e.target.value)} spellCheck={false}/></label>
   <div className="pf-form-row"><label>名称<input aria-label="任务名称" value={name} placeholder={entrypoint} onChange={e=>setName(e.target.value)}/></label><label>实验<input aria-label="所属实验" value={experiment} placeholder="可选" onChange={e=>setExperiment(e.target.value)}/></label><label>源码<input aria-label="源码版本" value={source} placeholder={meta.data.source_ref+' @ '+meta.data.source_commit.slice(0,8)} onChange={e=>setSource(e.target.value)}/></label></div>
   <div className="pf-form-row">{[['cpus','CPU'],['memory_gb','内存 GB'],['timeout_h','超时 小时']].map(([k,label])=><label key={k}>{label}<input aria-label={label} type="number" min={0} step="any" value={resources[k]??''} placeholder="默认" onChange={e=>setResources(r=>({...r,[k]:e.target.value}))}/></label>)}</div>
+  <div className="pf-form-row"><label>优先级<input aria-label="优先级" type="number" min={-10} max={10} step={1} value={priority} placeholder="0" onChange={e=>setPriority(e.target.value)}/></label>
+   <label>前置任务（全部成功后才开始；任一失败或取消则本任务取消）<select aria-label="前置任务" multiple size={Math.min(6,Math.max(2,candidates.length))} value={after} onChange={e=>setAfter([...e.target.selectedOptions].map(o=>o.value))}>{candidates.slice(0,100).map(j=><option key={j.id} value={j.id}>{j.name} · {STATUS[j.status]??j.status} · {j.id}</option>)}</select></label></div>
+  <small>优先级 -10 到 10，数字大的先开始，同级按提交顺序；只决定排队顺序，不会打断运行中的任务。</small>
   {entry?.kind==='train'&&<label className="pf-check"><input type="checkbox" checked={gate} onChange={e=>setGate(e.target.checked)}/>成功后对最后一个 checkpoint 自动门槛评测（gate-v1，结果发布为天梯评测批次）</label>}
   <label>写入令牌<input aria-label="写入令牌" type="password" value={token} onChange={e=>setToken(e.target.value)} autoComplete="off"/></label>
   <small>训练镜像 {meta.data.image}；提交后源码固定为当时的完整 commit</small>
@@ -99,11 +112,16 @@ export function JobDetail(){
  useEffect(()=>{logRef.current?.scrollTo(0,logRef.current.scrollHeight)},[log.data])
  useEffect(()=>{if(j&&metrics.data?.status&&metrics.data.status!==j.status)job.refresh()},[metrics.data?.status])
  const rows:Obj[]=(metrics.data?.metrics??[]).filter((r:Obj)=>!r.type||r.type==='train')
+ const [priority,setPriority]=useState('')
+ useEffect(()=>{if(j)setPriority(String(j.priority??0))},[j?.priority])
+ async function savePriority(){setBusy(true);setError('');try{await request('/api/v1/jobs/'+enc(id)+'/priority',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Token':readToken()},body:JSON.stringify({priority:Number(priority)})});job.refresh()}catch(e){setError(String(e)+'（令牌在新建任务页设置）')}finally{setBusy(false)}}
  async function cancel(){setBusy(true);setError('');try{await request('/api/v1/jobs/'+enc(id)+'/cancel',{method:'POST',headers:{'X-Platform-Token':readToken()}});job.refresh()}catch(e){setError(String(e)+'（令牌在新建任务页设置）')}finally{setBusy(false)}}
  const setTab=(t:string)=>{const p=new URLSearchParams(params);p.set('tab',t);setParams(p,{replace:true})}
  return <><div className="aw-breadcrumb"><Link to="/jobs">任务</Link> / {id}</div><ErrorBox text={job.error}/>{!j&&!job.error&&<p role="status">加载任务…</p>}
- {j&&<><div className="aw-toolbar"><h1>{j.name}</h1><JobStatus status={j.status}/>{ACTIVE.includes(j.status)&&<button disabled={busy||j.cancel_requested} onClick={()=>void cancel()}>{j.cancel_requested?'正在取消…':'取消任务'}</button>}</div>
- <div className="aw-toolbar aw-metrics"><span>{j.entrypoint}</span><span>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.resources.cpus} CPU · {j.spec.resources.memory_gb} GB</span><span>源码 {j.spec.source.commit.slice(0,10)}</span><span>用时 {duration(j)}</span>{j.exit_code!=null&&<span>退出码 {j.exit_code}</span>}</div>
+ {j&&<><div className="aw-toolbar"><h1>{j.name}</h1><JobStatus status={j.status}/>{ACTIVE.includes(j.status)&&<button disabled={busy||j.cancel_requested} onClick={()=>void cancel()}>{j.cancel_requested?'正在取消…':'取消任务'}</button>}<Link to={'/jobs/new?'+new URLSearchParams({after:j.id,...(j.experiment?{experiment:j.experiment}:{}),...(j.project_id&&j.project_id!=='quoridor-legacy'?{project:j.project_id}:{})})}>新建后续任务</Link></div>
+ <div className="aw-toolbar aw-metrics"><span>{j.entrypoint}</span><span>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.resources.cpus} CPU · {j.spec.resources.memory_gb} GB</span><span>源码 {j.spec.source.commit.slice(0,10)}</span><span>用时 {duration(j)}</span>{j.exit_code!=null&&<span>退出码 {j.exit_code}</span>}
+  {j.status==='queued'?<span className="pf-inline-form"><label>优先级<input aria-label="任务优先级" type="number" min={-10} max={10} step={1} value={priority} onChange={e=>setPriority(e.target.value)}/></label><button disabled={busy||priority===''||Number(priority)===(j.priority??0)} onClick={()=>void savePriority()}>保存</button></span>:<span>{priorityLabel(j.priority??0)}</span>}</div>
+ {(j.spec.after?.length??0)>0&&<p className="pf-prereq">前置任务：{j.spec.after.map((d:string,i:number)=>{const w=(j.waiting_on??[]).find((x:Obj)=>x.id===d);return <span key={d}>{i?'、':''}<Link to={'/jobs/'+enc(d)}>{d}</Link>{w&&<>（{STATUS[w.status]??w.status}，等待中）</>}</span>})}</p>}
  {j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
  <div className="aw-toolbar">{j.run_files.includes('metrics.jsonl')&&<Link to={'/training?run='+enc(j.run_id)}>在训练工作区查看</Link>}{j.registered.map((sha:string)=><Link key={sha} to={'/models/'+sha}>模型 {sha.slice(0,12)}</Link>)}{j.experiment&&<Link to={'/experiments/'+enc(j.experiment)}>实验 {j.experiment}</Link>}{j.mlflow&&<a href={`/mlflow/#/experiments/${enc(j.mlflow.experiment_id)}/runs/${enc(j.mlflow.run_id)}`}>MLflow 运行</a>}{j.season&&<Link to={'/ladder?season='+enc(j.season)}>天梯评测批次 {j.season}</Link>}{j.spec.follow_up?.gate&&<small>成功后门槛评测 {j.spec.follow_up.gate}</small>}</div>
  <div className="aw-tabs" role="tablist" aria-label="任务视图">{[['curves','训练曲线'],['checkpoints',`Checkpoint · ${j.checkpoints?.length??0}`],['evaluation',`评测 · ${metrics.data?.evaluations?.length??0}`],['diagnosis',`诊断 · ${j.diagnoses?.length??0}`],['log','日志'],['events',`事件 · ${j.events.length}`],['spec','规格']].map(([k,label])=><button key={k} role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
