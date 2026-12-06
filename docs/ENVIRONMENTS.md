@@ -1,7 +1,19 @@
-> Current consolidation: [Quoridor main baseline](MAIN_CONSOLIDATION.md). Earlier paths and deployment statements below are historical; use the release manifest for actual deployed commit.
-
 # Environments
 
+## Current (verified 2026-12-06, main `9558394`)
+
+| Host | Role | Services |
+|---|---|---|
+| Dev `192.168.68.102` | Entry and games | Entry gateway `:8790` (SPA, `/mlflow/`, routes to Training), gameplay (owns `games/games.sqlite`), redirect `:8765`, evidence mirror timer |
+| Training `192.168.68.88` (RTX 3080 Ti) | Research and compute | API listener `:8792` (platform, Lab, Jobs, promotions), Job controller (host user unit, only writer of the data root), MLflow `:8742`, redirects `:8790` `:8740` `:8741` |
+
+Data: `/home/jihua/quoridor-data` on Training. Runtime paths, Python/Node and test commands:
+[WORKSPACES.md](WORKSPACES.md). Topology and releases: [deploy/RELEASE.md](../deploy/RELEASE.md). Backups:
+[BACKUP.md](BACKUP.md). Dev has a separate `/home` partition (395 GB); its 73 GB root holds Docker.
+
+Everything below this section is historical (2026-10-22 and earlier) and does not describe running services.
+
+## Historical
 > Migration update 2026-10-25: use [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for the current candidate baseline. The deployment/preview observations below are historical and do not establish current availability. Frontend entries have now been switched; see [the current release](UNIFIED_WEB_RELEASE_20261025.md) for authoritative paths, ports and remaining old-service dependencies.
 
 **Last verified:** 2026-10-22 (P3-A cross-host play, P1/P2 and protected service health; other facts retain their original verification)
