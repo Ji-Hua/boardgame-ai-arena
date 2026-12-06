@@ -37,7 +37,8 @@ Only one Job controller may use a data root.
 
 Set `PY=~/quoridor-runtime/python/bin/python` and `PATH=~/quoridor-runtime/node22/bin:$PATH`.
 
-- Frontend: `npm ci`, `npm run typecheck`, `npm run test:ui`, `npm run build`.
+- Frontend (the same four steps as CI `Unified web checks`): `npm ci`, `npm run typecheck`, `npm run test:ui`
+  (vitest), `npm test --workspace apps/web` (node tests in `apps/web/tests/*.test.mjs`), `npm run build`.
 - Platform backend: `PYTHONPATH=training-dashboard:.:backend-server:engine $PY -m unittest discover -s training-dashboard/backend -p "test_*.py"`.
   `training-dashboard` must come first: `test_mlflow.py` imports the local adapter `backend/mlflow.py` as `mlflow`.
   Add `ARENA_REPLAY_TEST_ROOT=/home/jihua/quoridor-data/experiments/cnn-architecture-20261021-213018/arena-v2` for the optional real-replay test.
