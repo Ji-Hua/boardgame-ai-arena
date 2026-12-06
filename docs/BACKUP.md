@@ -16,7 +16,7 @@ second copy), experiment and Job run directories (also mirrored to Dev), games o
 Daily at 03:30 (`quoridor-backup.timer`, user unit, both hosts): a snapshot in
 `~/quoridor-backups/state/<host>/<UTC stamp>/` with `manifest.json` (source, size, SHA-256, integrity), the newest
 14 kept, then the host directory is mirrored to the other host under `~/quoridor-backups/state-remote/<host>/`.
-The artifact mirror stays on Training until the other host has room (`--remote-artifacts`).
+Training also mirrors the MLflow artifacts to Dev (`--remote-artifacts`; Dev `/home` is a separate 395 GB partition).
 
 ## Install or update (per host)
 
