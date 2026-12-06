@@ -23,6 +23,7 @@ from quoridor_engine import Player, RuleEngine
 from agent_system.analysis.state import to_position, wire_action
 from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, search_batch
 from .action_space import decode_action_id, encode_engine_action
+from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
 from .demonstrations import symmetry_key
 from .distillation import reflect_batch, reflection_permutation
@@ -128,6 +129,8 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
         for i, game in enumerate(active):
             state = game["state"]
             keys.add(symmetry_key(obs[i]))
+            # ``seen`` already counts the current position once; a second count means it occurred earlier.
+            totals["repeated_positions"] += game["seen"][obs[i].tobytes()] >= 2
             if calibration:
                 pi = probabilities[i].astype(np.float64)
                 pi /= pi.sum()
@@ -147,6 +150,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                         totals["max_search_depth"] = max(totals["max_search_depth"], value)
                     elif key != "model_evaluations":
                         totals[key] += value
+            totals["wall_actions"] += chosen >= 81
             row = {"obs": obs[i], "legal": legal[i], "pi": pi.astype(np.float32),
                    "player": state.current_player, "episode": game["episode"]}
             game["rows"].append(row)
@@ -351,7 +355,13 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             row = {"episode": episode, "updates": updates, "totals": dict(totals),
                 "policy_loss": policy_loss_mean, "value_loss": value_loss_mean,
                 "replay_size": len(replay["obs"]) if replay is not None else 0,
-                "gpu_cuda_event_seconds": dict(meter.seconds), "seconds": time.monotonic() - start - diagnosis_seconds}
+                "gpu_cuda_event_seconds": dict(meter.seconds), "seconds": time.monotonic() - start - diagnosis_seconds,
+                # Self-play: both seats are the network, so there is no learner win / loss rate.
+                **window_rates(games=counters["games"], truncated=counters["ply_limit"], decisions=counters["env_plies"],
+                               repeated=counters["repeated_positions"], wall_decisions=counters["wall_actions"],
+                               lengths=[len(trace["actions"]) for trace in traces])}
+            if not calibration_mode:
+                row["loss"] = policy_loss_mean + config.get("value_weight", 1.) * value_loss_mean
             metrics_file.write(json.dumps(row) + "\n")
             metrics_file.flush()
             print(json.dumps(row), flush=True)

@@ -1,6 +1,7 @@
 """Algorithm boundaries, same-player transitions and serving compatibility."""
 import copy
 import hashlib
+import json
 
 import numpy as np
 import pytest
@@ -176,3 +177,11 @@ def test_all_methods_train_save_and_keep_evaluation_out_of_rng(parent, tmp_path,
     assert inference.metadata["output_semantics"] == ("action_values" if method == "double_dqn" else "policy_logits")
     assert len(result["opponent_pool"]) == (2 if method == "selfplay_ppo" else 0)
     assert (output / "training-state/ep00004.pt").is_file()
+    rows = [json.loads(line) for line in (output / "research-metrics.jsonl").read_text().splitlines()]
+    for row in rows:
+        rollout = row["rollout"]
+        # Every 4-ply game ends at the cap, except DAgger's deterministic cycles.
+        assert row["truncation_rate"] == round(rollout.get("truncated_games", 0) / rollout["episodes"], 6)
+        assert row["win_rate"] + row["loss_rate"] + row["truncation_rate"] <= 1
+        assert row["repeat_rate"] == round(rollout.get("repeated_positions", 0) / rollout["learner_steps"], 6)
+        assert 0 <= row["wall_ratio"] <= 1 and 0 < row["avg_episode_length"] <= row["max_episode_length"]

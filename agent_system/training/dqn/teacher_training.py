@@ -22,6 +22,7 @@ from quoridor_engine import Player, RuleEngine
 from agent_system.analysis.state import to_position, wire_action
 from agent_system.runtime.service.agents.minimax_agent import score_position
 from .action_space import ACTION_COUNT, decode_action_id, encode_engine_action
+from .behaviour import window_rates
 from .checkpoint import save_checkpoint
 from .demonstrations import expert_margin, symmetry_key
 from .model import CNNQNetwork, policy_argmax
@@ -56,7 +57,7 @@ def collect_teacher_episode(engine, net, opponent, rng, *, episode, depth,
     """Close the opponent reply even at a cap; never assign fake MC returns."""
     learner = Player.P1 if episode % 2 == 0 else Player.P2
     state = engine.initial_state()
-    rows, actions, visited = [], [], set()
+    rows, actions, visited, decided = [], [], set(), set()
     stats = collections.Counter()
 
     def apply(action_id):
@@ -82,6 +83,8 @@ def collect_teacher_episode(engine, net, opponent, rng, *, episode, depth,
         stats["teacher_nodes"] += search.nodes
         legal = _mask([c["action"] for c in candidates])
         obs = _observation(state)
+        stats["repeated_positions"] += obs.tobytes() in decided
+        decided.add(obs.tobytes())
         if rng.random() < epsilon:
             pawn = np.flatnonzero(legal[:81]).tolist()
             walls = (np.flatnonzero(legal[81:]) + 81).tolist()
@@ -98,6 +101,7 @@ def collect_teacher_episode(engine, net, opponent, rng, *, episode, depth,
             stats["cnn_actions"] += 1
             stats["cnn_teacher_agreement"] += chosen == expert
         stats["executed_expert"] += chosen == expert
+        stats["wall_actions"] += chosen >= 81
         apply(chosen)
         if not engine.is_game_over(state):
             opponent_move()
@@ -119,6 +123,7 @@ def collect_teacher_episode(engine, net, opponent, rng, *, episode, depth,
     stats["completed_games"] = int(completed)
     stats["truncated_games"] = int(not completed)
     stats["learner_wins"] = int(completed and engine.winner(state) == learner)
+    stats["learner_losses"] = int(completed and engine.winner(state) != learner)
     visited.add(symmetry_key(_observation(state)))
     trace = {"episode": episode + 1, "learner_seat": 1 if learner == Player.P1 else 2,
         "start": to_position(engine.initial_state()), "actions": actions,
@@ -210,6 +215,7 @@ def train_teacher(cfg, config, output, callback):
                           distance_delta_clip=cfg.distance_delta_clip)
     totals, visited = collections.Counter(), set()
     updates, metrics, checkpoints = 0, [], []
+    window, lengths = collections.Counter(), []  # games since the last metric row
     started = time.monotonic()
     with gzip.open(output / "training-games.jsonl.gz", "wt") as traces:
         for episode in range(cfg.episodes):
@@ -225,6 +231,8 @@ def train_teacher(cfg, config, output, callback):
             visited.update(keys)
             traces.write(json.dumps(trace) + "\n")
             totals["learner_transitions"] += len(rows)
+            window.update(stats, games=1, decisions=len(rows))
+            lengths.append(len(trace["actions"]))
             if replay.size >= cfg.warmup_size:
                 for _ in rows:  # One update per newly observed learner transition.
                     last = teacher_update(net, target, optimizer, replay.sample(cfg.batch_size, generator),
@@ -236,7 +244,12 @@ def train_teacher(cfg, config, output, callback):
             if (episode + 1) % cfg.log_interval == 0 or episode + 1 == cfg.episodes:
                 metric = {"episode": episode + 1, "updates": updates, "replay_size": replay.size,
                     "teacher_probability": beta, "epsilon": epsilon, "totals": dict(totals),
-                    "elapsed_seconds": time.monotonic() - started, **(last if updates else {})}
+                    "elapsed_seconds": time.monotonic() - started, **(last if updates else {}),
+                    **window_rates(games=window["games"], wins=window["learner_wins"], losses=window["learner_losses"],
+                                   truncated=window["truncated_games"], decisions=window["decisions"],
+                                   repeated=window["repeated_positions"], wall_decisions=window["wall_actions"],
+                                   lengths=lengths)}
+                window, lengths = collections.Counter(), []
                 metrics.append(metric)
                 with (output / "teacher-metrics.jsonl").open("a") as stream:
                     stream.write(json.dumps(metric) + "\n")

@@ -36,8 +36,11 @@ from agent_system.games.contracts import QUORIDOR
 log = logging.getLogger('quoridor.jobs')
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}\Z')
 TEMPLATE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}(/[A-Za-z0-9][A-Za-z0-9._ -]{0,79})?\Z')
-# Metric files in preference order: the training contract, then the CNN research runner.
-METRIC_FILES = ('metrics.jsonl', 'experiment/metrics.jsonl', 'experiment/research-metrics.jsonl')
+# Metric files in preference order: the training contract, then the methods of the CNN experiment runner
+# (scripts/train_cnn_repair.py: plain CNN DQN writes experiment/metrics.jsonl, each other method its own file).
+METRIC_FILES = ('metrics.jsonl', 'experiment/metrics.jsonl', 'experiment/research-metrics.jsonl',
+                'experiment/az-metrics.jsonl', 'experiment/teacher-metrics.jsonl',
+                'experiment/distillation-metrics.jsonl', 'experiment/demo-metrics.jsonl')
 CHECKPOINT_NAME = re.compile(r'ep(\d+)(?:_step(\d+))?')
 LIMITS = dict(cpus=(1, 12), memory_gb=(2, 48), timeout_h=(0.05, 72))
 DEFAULTS = dict(gpu=dict(cpus=6, memory_gb=24, timeout_h=12), cpu=dict(cpus=4, memory_gb=8, timeout_h=6))

@@ -156,6 +156,17 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(metrics['metrics'], [{'episode': 32, 'totals.learner_wins': 6, 'imitation_ce': 1.38}])
         self.assertEqual(self.controller.detail(job['id'])['diagnoses'][0]['games'], 50)
 
+    def test_every_cnn_method_metric_file_is_read_and_feeds_the_alerts(self):
+        for name in ('az-metrics', 'teacher-metrics', 'distillation-metrics', 'demo-metrics'):
+            job = self.submit()
+            run = self.root / 'jobs' / 'runs' / job['id']
+            (run / 'experiment').mkdir()
+            (run / 'experiment' / f'{name}.jsonl').write_text(
+                json.dumps({'episode': 8, 'truncation_rate': 0.5, 'repeat_rate': 0.4}) + '\n')
+            metrics = self.controller.metrics(job['id'])
+            self.assertEqual(metrics['metric_source'], f'experiment/{name}.jsonl')
+            self.assertEqual({a['code'] for a in metrics['alerts']}, {'truncation', 'repetition'})
+
     def test_metrics_resume_from_an_offset_with_alerts_and_no_nan(self):
         job = self.submit()
         run = self.root / 'jobs' / 'runs' / job['id']

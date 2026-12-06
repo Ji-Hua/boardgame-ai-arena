@@ -211,7 +211,7 @@ def train_demonstrations(cfg, config, output, callback):
                 vi = torch.arange(min(2048, len(valid["obs"])), device=cfg.device)
                 vq, vt = network_outputs(net, valid["obs"][vi])
                 accuracy = (policy_argmax(vq, valid["legal"][vi], vt) == valid["expert"][vi]).float().mean().item()
-            row = {"update": step, "loss": loss.item(), "td_loss": td.item(), "mc_loss": mc.item(),
+            row = {"update": step, "step": step, "progress_unit": "gradient_update", "loss": loss.item(), "td_loss": td.item(), "mc_loss": mc.item(),
                    "expert_margin": margin.item(), "validation_expert_accuracy": accuracy,
                    "chosen_q_abs_max": taken.abs().max().item()}
             metrics.append(row)

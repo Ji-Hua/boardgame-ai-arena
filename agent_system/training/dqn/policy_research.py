@@ -26,6 +26,7 @@ from quoridor_engine import calculation
 
 from agent_system.analysis.state import to_position, wire_action
 from .action_space import ACTION_COUNT, decode_action_id, encode_engine_action
+from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
 from .demonstrations import symmetry_key
 from .distillation import policy_loss, reflect_batch
@@ -268,7 +269,9 @@ def collect_games(net, config, *, first_episode, count, device, meter,
             actions = actions.cpu().tolist()
         for i, game in enumerate(active):
             state = game["state"]
-            game["seen"].add(observation(state).tobytes())
+            key = obs[i].tobytes()
+            stats["repeated_positions"] += key in game["seen"]
+            game["seen"].add(key)
             chosen = actions[i]
             row = {"obs": obs[i], "legal": legal[i], "action": chosen,
                    "logp": logps[i], "value": values[i],
@@ -320,6 +323,9 @@ def collect_games(net, config, *, first_episode, count, device, meter,
                 game["termination"] = "goal" if terminal else "deterministic_cycle" if repeated else "time_limit"
                 game["outcome"] = reward if terminal or repeated else None
                 stats["completed_games" if terminal else "cycle_draws" if repeated else "truncated_games"] += 1
+                # DAgger ends the game instead of deciding again in the repeated position; count that
+                # decision as a repeat so its repeat_rate reflects cycling like PPO / DDQN.
+                stats["repeated_positions"] += repeated
                 stats["learner_wins"] += terminal and reward == 1
                 stats["learner_losses"] += terminal and reward == -1
     if is_ppo:
@@ -536,7 +542,11 @@ def train_research(cfg, config, output, callback):
             episode = totals["episodes"]
             metric = {"episode": episode, "batch": batch_number, "totals": dict(totals),
                 "gpu_cuda_event_seconds": dict(meter.seconds), "rollout": dict(counts),
-                **{key: sum(v) / len(v) for key, v in logs.items()}}
+                **{key: sum(v) / len(v) for key, v in logs.items()},
+                **window_rates(games=counts["episodes"], wins=counts["learner_wins"], losses=counts["learner_losses"],
+                               truncated=counts["truncated_games"], decisions=counts["learner_steps"],
+                               repeated=counts["repeated_positions"], wall_decisions=counts["wall_actions"],
+                               lengths=[len(g["actions"]) for g in games])}
             metrics.append(metric)
             with (output / "research-metrics.jsonl").open("a") as stream:
                 stream.write(json.dumps(metric, allow_nan=False) + "\n")

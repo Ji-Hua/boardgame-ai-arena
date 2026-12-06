@@ -274,7 +274,7 @@ def train_distillation(cfg, config, output, callback):
             raise RuntimeError("Non-finite policy gradient")
         optimizer.step()
         if step % 200 == 0:
-            row = {"update": step, "policy_cross_entropy": loss.item(),
+            row = {"update": step, "step": step, "progress_unit": "gradient_update", "policy_cross_entropy": loss.item(),
                 "training_batch_accuracy": (logits.masked_fill(~legal, -torch.inf).argmax(1) == expert).float().mean().item(),
                 "max_abs_logit": logits.detach().abs().max().item()}
             metrics.append(row)
