@@ -15,7 +15,7 @@ GATEWAY_IMAGE=${VERIFY_GATEWAY_IMAGE:-sha256:7dbe0cad93934fb6fac1638c471bf8d86a7
 LAB_CATALOG=${LAB_MODEL_CATALOG:-$DATA/platform-p1-p2/catalogs/research-catalog-17a0fc10c1260ac107745604a5836f580087ab3936465e520b804ce1ed338e46.json}
 ARTIFACTS=$DATA/legacy-artifacts/training-artifacts
 NAME=quoridor-verify-gateway
-JOBS_IMAGE=${JOBS_IMAGE:-quoridor-train-gpu:latest}
+JOBS_IMAGE=${JOBS_IMAGE:-quoridor-train-gpu:39aba9c}  # the recorded GPU worker dependency image
 TOKEN_FILE=${JOBS_TOKEN_FILE:-/home/jihua/quoridor-runtime/private/token}
 JOBS_DATA=${VERIFY_JOBS_DATA:-$DATA}
 

@@ -1,7 +1,24 @@
-> Current consolidation: [Quoridor main baseline](MAIN_CONSOLIDATION.md). Earlier paths and deployment statements below are historical; use the release manifest for actual deployed commit.
-
 # Project Status
 
+## Current (2026-12-06)
+
+- **Baseline:** `main` `9558394` on GitHub, deployed on both hosts ([MAIN_CONSOLIDATION.md](MAIN_CONSOLIDATION.md),
+  release manifest `~/quoridor-releases/main-current/manifest.json`).
+- **Platform:** one entry `http://192.168.68.102:8790` for training, diagnosis and play
+  ([design](../documents/system/design/unified-rl-platform.md), phases P0-P8 in
+  [the task record](tasks/20261031-unified-rl-platform.md)): Jobs with live curves and health alerts, MLflow logging,
+  verified model store and merged index, versioned probe suites, gate evaluation, human-confirmed promotion, durable
+  games, Lab.
+- **Integrity audit 2026-12-06:** all release checks and test suites pass; 137 models SHA-verified, Lab lists 129;
+  no model deployed (one authorized promotion drill on 2026-11-22 was withdrawn). Follow-ups: daily state backups
+  ([BACKUP.md](BACKUP.md)), behaviour metrics for the CNN research runner, Job dependencies/priority, generic
+  post-success chains, `collect_holdout`, registration of checkpoints written by cancelled Jobs.
+- **Research note:** the `platform_job_smoke` DQN config does not learn (0 wins against random and greedy; loops or
+  loses quickly); use it only as a pipeline check.
+
+Everything below this section is historical and does not describe the current baseline.
+
+## Historical
 > 2026-11-02 isolated Dev branch: first multi-game foundation completed on codex/multi-game-rl-platform. See [implementation scope, verification and remaining phases](tasks/20261102-multi-game-rl-platform.md). No deployment; this does not supersede the current service baseline.
 
 > Migration update 2026-10-25: use [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for the current candidate baseline. The deployment/preview observations below are historical and do not establish current availability. Existing services have not been switched.
