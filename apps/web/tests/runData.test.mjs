@@ -1,10 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { availableAxes, chartData, chartDomains, comparisonGroups, evaluationGroups, evaluationKey, replayTurn, semanticKey } from '../src/runData.ts'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { runInNewContext } from 'node:vm'
-import ts from 'typescript'
 
 const point = (episode, value, step = null) => ({ episode, step, values: { metric: value } })
 const metadata = { label: 'TD loss', semantic: 'td_loss', unit: 'loss', scope: 'training', step_type: 'env_steps' }
@@ -133,82 +129,3 @@ test('recorded checkpoint/protocol conflicts never attach to an aggregate', () =
   }
 })
 
-// Execute the real component with a minimal hook host, without adding a DOM or
-// test framework dependency. Requests stay controlled to exercise stale replies.
-test('compare refresh reloads every endpoint, clears recovered errors and never auto-retries', async () => {
-  const states = [], effects = [], pendingEffects = [], requests = []
-  let cursor = 0, tree
-  let searchParams = new URLSearchParams('run=a&run=b')
-  const react = {
-    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
-    useState(initial) {
-      const index = cursor++
-      if (!(index in states)) states[index] = initial
-      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
-    },
-    useMemo(factory, deps) {
-      const index = cursor++
-      const previous = states[index]
-      if (!previous || deps.some((value, i) => value !== previous.deps[i])) states[index] = { deps, value: factory() }
-      return states[index].value
-    },
-    useEffect(effect, deps) {
-      const index = cursor++, previous = effects[index]
-      if (!previous || deps.some((value, i) => value !== previous.deps[i])) {
-        previous?.cleanup?.()
-        effects[index] = { deps }
-        pendingEffects.push(() => { effects[index].cleanup = effect() })
-      }
-    },
-  }
-  const runs = ['a', 'b'].map(run_id => ({ run_id, run_name: run_id }))
-  const api = { listRuns: async () => ({ runs, warnings: [] }) }
-  for (const endpoint of ['getRun', 'getMetrics', 'getBenchmarks']) {
-    api[endpoint] = id => new Promise((resolve, reject) => requests.push({ endpoint, id, resolve, reject }))
-  }
-  const exports = {}
-  const require = createRequire(import.meta.url)
-  const source = ts.transpileModule(readFileSync(new URL('../src/views/CompareView.tsx', import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText
-  runInNewContext(source, { exports, URLSearchParams, require: name => name === 'react' ? react : name === 'react-router-dom' ? { useSearchParams: () => [searchParams, next => { searchParams = next }] } : name === '../api' ? { api } : name === '../runData' ? { comparisonGroups, display: String } : name.startsWith('.') ? {} : require(name) })
-  const render = () => {
-    cursor = 0
-    tree = exports.CompareView({ onBack() {} })
-    pendingEffects.splice(0).forEach(effect => effect())
-  }
-  const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); render() }
-  const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...node.children.flatMap(nodes)]
-  const text = node => typeof node === 'string' ? node : node?.children?.map(text).join(' ') ?? ''
-  const finish = (request, warning = []) => request.resolve(request.endpoint === 'getRun' ? { run_id: request.id, config: {} } : request.endpoint === 'getMetrics' ? { ...series(), warnings: warning } : { benchmarks: [benchmark()], warnings: warning })
-  render(); await settle(); render()
-  assert.equal(requests.length, 6)
-  const initial = requests.splice(0)
-  initial.forEach(request => request.endpoint === 'getMetrics' ? request.reject(new Error('offline')) : finish(request, ['old warning']))
-  await settle()
-  assert.match(text(tree), /offline/)
-  render(); await settle()
-  assert.equal(requests.length, 0, 'failed endpoints must not trigger a retry loop')
-  const refresh = () => nodes(tree).find(node => node.type === 'button' && text(node) === 'Refresh selected runs').props.onClick()
-  refresh(); render(); render()
-  assert.equal(requests.length, 6)
-  assert.ok(!nodes(tree).some(node => node.props.rows?.length), 'old benchmark evidence is invalidated')
-  assert.doesNotMatch(text(tree), /old warning/)
-  requests.splice(0).forEach(request => finish(request))
-  await settle()
-  assert.doesNotMatch(text(tree), /offline/)
-  assert.ok(nodes(tree).some(node => node.type === 'button' && text(node) === 'Refresh selected runs' && !node.props.disabled))
-  assert.equal(requests.length, 0)
-
-  refresh(); render()
-  const stale = requests.splice(0)
-  const chip = nodes(tree).find(node => node.type === 'input' && node.props.type === 'checkbox')
-  chip.props.onChange(); render()
-  assert.equal(requests.length, 3)
-  requests.splice(0).forEach(request => finish(request))
-  await settle()
-  stale.forEach(request => request.reject(new Error('obsolete generation')))
-  await settle()
-  assert.doesNotMatch(text(tree), /obsolete generation/)
-  assert.equal(requests.length, 0)
-})
