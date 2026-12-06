@@ -1,0 +1,11 @@
+[Unit]
+Description=Quoridor platform state backup (scripts/backup_state.py)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Per host: BACKUP_PYTHON, BACKUP_SCRIPT and BACKUP_ARGS (see docs/BACKUP.md).
+EnvironmentFile=%h/.config/quoridor-backup.env
+ExecStart=/bin/sh -c 'exec "$BACKUP_PYTHON" "$BACKUP_SCRIPT" $BACKUP_ARGS'
+Nice=10
+IOSchedulingClass=idle
