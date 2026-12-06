@@ -168,3 +168,45 @@ it('shows versioned probe suites in diagnoses',async()=>{
  expect(await screen.findByText('11 / 18')).toBeTruthy()
  expect(screen.getByTitle('must-block/v1 · sha256 '+'b'.repeat(64))).toBeTruthy()
 })
+
+it('shows priority and unfinished prerequisites in the list',async()=>{
+ mock({'/api/v1/jobs':()=>({jobs:[{...job,id:'job-2',name:'gate',status:'queued',priority:3,spec:{...job.spec,after:['job-1']},waiting_on:[{id:'job-1',status:'running'}]},{...job,priority:0,waiting_on:[]}],counts:{queued:1,running:1}}),'/api/v1/jobs/system':()=>({gpu:{available:false},writes_enabled:true})})
+ at('/jobs')
+ expect(await screen.findByText(/job-2 · 优先级 \+3/)).toBeTruthy()
+ expect(screen.getByText(/等待前置任务/).textContent).toBe('等待前置任务：job-1（运行中）')
+ expect(screen.queryByText(/job-1 · 优先级/)).toBeNull()
+})
+
+it('submits priority and prerequisites, offering only Jobs that can still succeed',async()=>{
+ const calls=mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{evaluate_checkpoints:{title:'Eval',gpu:false,format:'json',template:{checkpoints:[],opponents:[]},description:'e'}}}),
+  '/api/v1/jobs':(init?:RequestInit)=>init?.method==='POST'?{...job,status:'queued'}:{jobs:[job,{...job,id:'job-3',name:'broken',status:'failed'},{...job,id:'job-4',name:'done',status:'succeeded'}],counts:{}}})
+ at('/jobs/new?entrypoint=evaluate_checkpoints&after=job-1')
+ const select=await screen.findByLabelText('前置任务') as HTMLSelectElement
+ await waitFor(()=>expect([...select.options].map(o=>o.value)).toEqual(['job-1','job-4']))
+ expect([...select.selectedOptions].map(o=>o.value)).toEqual(['job-1'])
+ select.options[1].selected=true
+ fireEvent.change(select)
+ fireEvent.change(screen.getByLabelText('优先级'),{target:{value:'3'}})
+ fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
+ await waitFor(()=>expect(calls.some(c=>c.init?.method==='POST')).toBe(true))
+ expect(JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string)).toMatchObject({priority:3,after:['job-1','job-4']})
+})
+
+it('reprioritises a queued Job and links its prerequisites and a follow-up',async()=>{
+ localStorage.setItem('quoridor-platform-token','secret')
+ const queued={...job,id:'job-5',status:'queued',started:null,experiment:'exp',priority:0,spec:{...job.spec,after:['job-1']},waiting_on:[{id:'job-1',status:'running'}],events:[],run_id:'job-5',run_files:[]}
+ const calls=mock({'/api/v1/jobs/job-5':()=>queued,'/api/v1/jobs/job-5/metrics':()=>({metrics:[],evaluations:[]}),'/api/v1/jobs/job-5/priority':()=>({...queued,priority:4})})
+ at('/jobs/job-5')
+ const prereq=await screen.findByText(/前置任务：/)
+ expect(prereq.textContent).toBe('前置任务：job-1（运行中，等待中）')
+ expect(prereq.querySelector('a')!.getAttribute('href')).toBe('/jobs/job-1')
+ expect(screen.getByRole('link',{name:'新建后续任务'}).getAttribute('href')).toBe('/jobs/new?after=job-5&experiment=exp')
+ const save=screen.getByRole('button',{name:'保存'}) as HTMLButtonElement
+ expect(save.disabled).toBe(true)
+ fireEvent.change(screen.getByLabelText('任务优先级'),{target:{value:'4'}})
+ fireEvent.click(save)
+ await waitFor(()=>expect(calls.some(c=>c.url==='/api/v1/jobs/job-5/priority')).toBe(true))
+ const post=calls.find(c=>c.url==='/api/v1/jobs/job-5/priority')!
+ expect(JSON.parse(post.init!.body as string)).toEqual({priority:4})
+ expect((post.init!.headers as Record<string,string>)['X-Platform-Token']).toBe('secret')
+})

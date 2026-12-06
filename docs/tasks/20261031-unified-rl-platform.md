@@ -75,6 +75,21 @@ P8 integration and cleanup (2026-11-01), `a0caae5`, `6e84213`:
 - Repository: removed the retired Classic stack (`frontend/`, root Docker/compose/`start.sh`, `k8s/`), the 10-25 release compose files, `start_research_play.sh` and the standalone dashboard Docker files; kept `backend-server/` (imported), `decision-lab/web` (Lab assets), `model-management/` (MLflow) and the `training-dashboard/frontend` symlink. `training-dashboard/` was not renamed: the path is in every image, compose file, test command and PYTHONPATH, and renaming buys no behavior.
 - `deploy/release/` is the release package template (standing checks for artifacts, models and promotions; probe publication hook; `SYNC_COMMAND`); `deploy/RELEASE.md` documents topology and procedure, and AGENTS.md points to it.
 - Not done (needs the user): `loginctl enable-linger jihua` on Dev was refused by the session's permission policy. Without linger the Dev user units (entry is compose, but the mirror timer is a user unit) stop when the last login session ends; Training already has linger.
+Job dependencies and priority (2026-12-06, design 6.1 `after` and 6.2 "FIFO with priority"):
+- Submission takes `after` (up to 20 existing Job ids, kept in `spec.after`; the spec stays immutable) and `priority`
+  (integer -10..10, default 0, column `jobs.priority`, additive migration). A prerequisite that is unknown, failed or
+  cancelled is refused at submission; prerequisites must already exist, so the graph cannot have a cycle.
+- Scheduling: a queued Job is ready once every prerequisite succeeded. If one fails or is cancelled the Job is
+  cancelled without running (`error: prerequisite <id> <status>`), and its own dependents follow on the next tick.
+  Ready Jobs start by priority, then oldest first, under the existing one-GPU / `max_cpu_jobs` limits. Nothing is
+  preempted. The gate follow-up inherits the training Job's priority.
+- `POST /api/v1/jobs/{id}/priority {"priority": n}` (token) changes a queued Job only (422 otherwise). Listing and
+  detail return `waiting_on` (unfinished prerequisites with their status).
+- Job pages: priority and prerequisite selection on 新建任务 (failed/cancelled Jobs are not offered; `?after=` prefills),
+  priority and 等待前置任务 in the list, prerequisite links, priority editing while queued and 新建后续任务 on the detail.
+- Verified: Jobs 37, UI 77, node 20, build, e2e 18 (+1 skipped); a loopback-stack drill with the real controller
+  (B after A: B waited, bad prerequisite / priority refused with 422, a running Job refused reprioritisation, cancelling
+  A cancelled B).
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

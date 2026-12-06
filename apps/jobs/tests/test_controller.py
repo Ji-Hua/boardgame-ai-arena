@@ -1,4 +1,4 @@
-"""Job controller: validation, GPU exclusivity, registration, cancellation, restart reconciliation, token."""
+"""Job controller: validation, GPU exclusivity, dependencies and priority, registration, cancellation, restart reconciliation, token."""
 import hashlib
 import json
 from pathlib import Path
@@ -118,6 +118,57 @@ class ControllerTests(unittest.TestCase):
         self.controller.tick()
         self.assertEqual(self.controller.store.get(first['id'])['status'], 'failed')
         self.assertEqual(self.controller.store.get(second['id'])['status'], 'running')
+
+    def status(self, *jobs):
+        return [self.controller.store.get(j['id'])['status'] for j in jobs]
+
+    def test_higher_priority_starts_first_and_queued_jobs_can_be_reprioritised(self):
+        running = self.submit()
+        self.controller.tick()
+        low, normal, high = self.submit(priority=-3), self.submit(), self.submit(priority=5)
+        self.assertEqual((low['priority'], normal['priority'], high['priority']), (-3, 0, 5))
+        for bad in (11, -11, 1.5, True, '2'):
+            with self.assertRaises(ValueError):
+                self.submit(priority=bad)
+        self.controller.set_priority(low['id'], 9)  # now above high
+        with self.assertRaises(ValueError):
+            self.controller.set_priority(running['id'], 1)  # started Jobs are never reordered or preempted
+        self.finish(self.controller.store.get(running['id']))
+        self.controller.tick()
+        self.assertEqual(self.status(low, normal, high), ['running', 'queued', 'queued'])
+        self.finish(self.controller.store.get(low['id']))
+        self.controller.tick()
+        self.assertEqual(self.status(normal, high), ['queued', 'running'])
+
+    def test_prerequisites_gate_the_start_and_a_broken_chain_is_cancelled(self):
+        train = self.submit()
+        with self.assertRaises(ValueError):
+            self.submit('evaluate_checkpoints', after=['job-missing'])
+        evaluate = self.submit('evaluate_checkpoints', after=[train['id'], train['id']])
+        self.assertEqual(evaluate['spec']['after'], [train['id']])
+        later = self.submit('evaluate_checkpoints', after=[evaluate['id']])
+        self.controller.tick()
+        # The CPU slot is free, but the evaluation waits for its training Job.
+        self.assertEqual(self.status(train, evaluate, later), ['running', 'queued', 'queued'])
+        self.assertEqual(self.controller.detail(evaluate['id'])['waiting_on'], [dict(id=train['id'], status='running')])
+        self.finish(self.controller.store.get(train['id']))
+        self.controller.tick()
+        self.assertEqual(self.status(evaluate, later), ['running', 'queued'])
+        self.finish(self.controller.store.get(evaluate['id']), 1)
+        self.controller.tick()
+        self.controller.tick()
+        self.assertEqual(self.status(evaluate, later), ['failed', 'cancelled'])
+        self.assertEqual(self.controller.store.get(later['id'])['error'], f"prerequisite {evaluate['id']} failed")
+        with self.assertRaises(ValueError):
+            self.submit('evaluate_checkpoints', after=[evaluate['id']])
+        self.assertEqual(len(self.docker.runs), 2)  # the cancelled dependent never started
+
+    def test_cancelled_prerequisite_cancels_waiting_dependents(self):
+        first = self.submit()
+        waiting = self.submit('evaluate_checkpoints', after=[first['id']], priority=4)
+        self.controller.cancel(first['id'])
+        self.controller.tick()
+        self.assertEqual(self.controller.store.get(waiting['id'])['error'], f"prerequisite {first['id']} cancelled")
 
     def test_success_registers_verified_checkpoints_into_discoverable_catalog(self):
         job = self.submit(name='smoke')
@@ -242,7 +293,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual([j['id'] for j in self.controller.store.listing(experiment='exp-1')], [job['id']])
 
     def test_complete_arena_result_is_published_and_gate_follows_training(self):
-        job = self.submit(name='cand', experiment='exp-2', follow_up={'gate': 'gate-v1'})
+        job = self.submit(name='cand', experiment='exp-2', follow_up={'gate': 'gate-v1'}, priority=2)
         with self.assertRaises(ValueError):
             self.submit('evaluate_checkpoints', follow_up={'gate': 'gate-v1'})
         self.controller.tick()
@@ -256,6 +307,7 @@ class ControllerTests(unittest.TestCase):
         gate = next(j for j in self.controller.store.listing() if j['entrypoint'] == 'run_arena_matrix')
         self.assertEqual((gate['name'], gate['experiment'], gate['spec']['source']['commit']), ('cand-gate', 'exp-2', COMMIT))
         self.assertEqual(json.loads(gate['spec']['config'])['candidates'], [sha])
+        self.assertEqual(gate['priority'], 2)
         arena = self.root / 'jobs' / 'runs' / gate['id'] / 'arena'
         (arena / 'blocks').mkdir(parents=True)
         (arena / 'report.json').write_text(json.dumps(dict(status='complete')))
@@ -322,6 +374,14 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(client.get(f'/api/v1/jobs/{created["id"]}').json()['run_id'], created['id'])
         self.assertEqual(client.get('/api/v1/jobs/job-missing').status_code, 404)
         self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/cancel').status_code, 401)
+        self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/priority', json={'priority': 3}).status_code, 401)
+        headers = {'X-Platform-Token': 'secret'}
+        self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/priority', json={'priority': 11}, headers=headers).status_code, 422)
+        self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/priority', json={'priority': 3}, headers=headers).json()['priority'], 3)
+        follower = client.post('/api/v1/jobs', json=dict(body, after=[created['id']]), headers=headers).json()
+        listed = {j['id']: j for j in client.get('/api/v1/jobs').json()['jobs']}
+        self.assertEqual(listed[follower['id']]['waiting_on'], [dict(id=created['id'], status='queued')])
+        self.assertEqual(listed[created['id']]['waiting_on'], [])
 
 
 if __name__ == '__main__':
