@@ -17,6 +17,17 @@ export function ProbeSummary({d}:{d:Obj}){
 export function DiagnosisTable({rows,source=false}:{rows:Obj[];source?:boolean}){
  return <div className="aw-table"><table><thead><tr><th>{source?'来源':'Checkpoint'}</th><th>开发对局 胜 / 负</th><th>探针集</th><th>错过立即获胜</th><th>重复率</th><th>决策耗时</th></tr></thead><tbody>{rows.map((d:Obj,i:number)=>{const c=d.counts??d;return <tr key={(d.source??'')+(d.sha256??d.model_id)+i}><td>{source?<>{d.source}<small>{d.model_id}</small></>:d.sha256?<Link to={'/models/'+d.sha256}>{d.model_id}</Link>:d.model_id}<small>{d.output_semantics??'语义未记录'}{d.search?' · 搜索':''}</small></td><td>{c.wins??'—'} / {c.losses??'—'}<small>{d.games} 局 · {d.unique_openings??'—'} 个开局</small></td><td><ProbeSummary d={d}/></td><td>{c.missed_immediate_win??'—'} / {c.immediate_win_available??'—'}</td><td>{fmt(d.repetition_rate,3)}</td><td>{fmt(d.mean_decision_ms,2)} ms</td></tr>})}</tbody></table></div>
 }
+/** on_success steps: arena:<gate>, diagnose, evaluate, each queued as its own Job on the final registered checkpoint. */
+const STEPS:[string,string][]=[['arena:gate-v1','门槛评测 gate-v1（结果发布为天梯评测批次）'],['diagnose','诊断（开发对局 + 探针集）'],['evaluate','固定对手评测']]
+const stepLabel=(step:string)=>step.startsWith('arena:')?'门槛评测 '+step.slice(6):step==='diagnose'?'诊断':step==='evaluate'?'评测':step
+/** Older records stored the gate as follow_up.gate. */
+const jobSteps=(spec:Obj):string[]=>spec.on_success??(spec.follow_up?.gate?['arena:'+spec.follow_up.gate]:[])
+function OnSuccess({job}:{job:Obj}){
+ const steps=jobSteps(job.spec),done:Obj[]=job.follow_ups??[]
+ if(!steps.length&&!job.spec.parent)return null
+ return <p className="pf-prereq">{job.spec.parent&&<>由 <Link to={'/jobs/'+enc(job.spec.parent.id)}>{job.spec.parent.id}</Link> 成功后自动提交（{stepLabel(job.spec.parent.step)}）</>}
+  {steps.length>0&&<>成功后：{done.length?done.map((f,i)=><span key={f.step}>{i?'、':''}{f.id?<Link to={'/jobs/'+enc(f.id)}>{stepLabel(f.step)}</Link>:<>{stepLabel(f.step)}（未提交：{f.error}）</>}</span>):<>{steps.map(stepLabel).join('、')}{job.spec.on_success&&['failed','cancelled'].includes(job.status)?'（任务未成功，未提交）':''}</>}</>}</p>
+}
 export function JobStatus({status}:{status:string}){return <span className={'pf-job-status '+status}>{STATUS[status]??status}</span>}
 /** Prerequisites of a queued Job that have not succeeded yet (``waiting_on`` from the controller). */
 function Waiting({job}:{job:Obj}){
@@ -70,7 +81,7 @@ export function JobNew(){
  const projectId=params.get('project')??'quoridor-legacy'
  const [entrypoint,setEntrypoint]=useState(params.get('entrypoint')??'train_dqn'),[template,setTemplate]=useState(''),[config,setConfig]=useState('')
  const [name,setName]=useState(''),[experiment,setExperiment]=useState(params.get('experiment')??''),[resources,setResources]=useState<Record<string,string>>({}),[source,setSource]=useState('')
- const [token,setToken]=useState(readToken),[error,setError]=useState(''),[busy,setBusy]=useState(false),[gate,setGate]=useState(false)
+ const [token,setToken]=useState(readToken),[error,setError]=useState(''),[busy,setBusy]=useState(false),[steps,setSteps]=useState<string[]>([])
  const [priority,setPriority]=useState(''),[after,setAfter]=useState<string[]>(()=>(params.get('after')??'').split(',').filter(Boolean))
  const jobs=useV1('/jobs'+(params.get('project')?'?project_id='+enc(projectId):''))
  // A failed or cancelled Job can never satisfy a prerequisite, so only offer the others.
@@ -79,7 +90,7 @@ export function JobNew(){
  useEffect(()=>{if(!entry)return;setTemplate('');if(entry.format==='json'&&entry.template){const value={...entry.template};if(params.get('sha')&&Array.isArray(value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']))value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']=[params.get('sha')];setConfig(JSON.stringify(value,null,2))}else setConfig('')},[entrypoint,meta.data])
  useEffect(()=>{if(!template)return;const c=new AbortController();fetch('/api/v1/jobs/templates/'+enc(entrypoint)+'/'+enc(template),{signal:c.signal}).then(r=>r.ok?r.text():Promise.reject(new Error('模板读取失败'))).then(setConfig).catch(e=>{if(!c.signal.aborted)setError(String(e))});return()=>c.abort()},[template])
  async function submit(){setBusy(true);setError('');try{try{localStorage.setItem(TOKEN_KEY,token)}catch{/* optional */}
-  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,follow_up:gate&&entry?.kind==='train'?{gate:'gate-v1'}:undefined,priority:priority===''?undefined:Number(priority),after:after.length?after:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
+  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,on_success:steps.length&&entry?.kind==='train'?STEPS.map(([k])=>k).filter(k=>steps.includes(k)):undefined,priority:priority===''?undefined:Number(priority),after:after.length?after:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
   const job=await request('/api/v1/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Token':token},body:JSON.stringify(body)});navigate('/jobs/'+enc(job.id))}catch(e){setError(String(e))}finally{setBusy(false)}}
  return <><div className="aw-breadcrumb"><Link to="/jobs">任务</Link> / 新建</div><div className="aw-toolbar"><h1>新建任务</h1></div><ErrorBox text={meta.error} retry={meta.retry}/>{!meta.data&&!meta.error&&<p role="status">读取入口与源码版本…</p>}
  {meta.data&&<div className="pf-form"><p>所属项目：<Link to="/projects">{projectId}</Link></p>
@@ -92,7 +103,7 @@ export function JobNew(){
   <div className="pf-form-row"><label>优先级<input aria-label="优先级" type="number" min={-10} max={10} step={1} value={priority} placeholder="0" onChange={e=>setPriority(e.target.value)}/></label>
    <label>前置任务（全部成功后才开始；任一失败或取消则本任务取消）<select aria-label="前置任务" multiple size={Math.min(6,Math.max(2,candidates.length))} value={after} onChange={e=>setAfter([...e.target.selectedOptions].map(o=>o.value))}>{candidates.slice(0,100).map(j=><option key={j.id} value={j.id}>{j.name} · {STATUS[j.status]??j.status} · {j.id}</option>)}</select></label></div>
   <small>优先级 -10 到 10，数字大的先开始，同级按提交顺序；只决定排队顺序，不会打断运行中的任务。</small>
-  {entry?.kind==='train'&&<label className="pf-check"><input type="checkbox" checked={gate} onChange={e=>setGate(e.target.checked)}/>成功后对最后一个 checkpoint 自动门槛评测（gate-v1，结果发布为天梯评测批次）</label>}
+  {entry?.kind==='train'&&<fieldset className="pf-steps"><legend>成功后对最后注册的 checkpoint 自动提交（各自是一个 CPU 任务，沿用本任务的实验、源码和优先级）</legend>{STEPS.map(([k,label])=><label key={k} className="pf-check"><input type="checkbox" checked={steps.includes(k)} onChange={e=>setSteps(v=>e.target.checked?[...v,k]:v.filter(x=>x!==k))}/>{label}</label>)}</fieldset>}
   <label>写入令牌<input aria-label="写入令牌" type="password" value={token} onChange={e=>setToken(e.target.value)} autoComplete="off"/></label>
   <small>训练镜像 {meta.data.image}；提交后源码固定为当时的完整 commit</small>
   <ErrorBox text={error}/><div className="aw-toolbar"><button disabled={busy||!config.trim()} onClick={()=>void submit()}>{busy?'提交中…':'提交任务'}</button></div>
@@ -122,8 +133,8 @@ export function JobDetail(){
  <div className="aw-toolbar aw-metrics"><span>{j.entrypoint}</span><span>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.resources.cpus} CPU · {j.spec.resources.memory_gb} GB</span><span>源码 {j.spec.source.commit.slice(0,10)}</span><span>用时 {duration(j)}</span>{j.exit_code!=null&&<span>退出码 {j.exit_code}</span>}
   {j.status==='queued'?<span className="pf-inline-form"><label>优先级<input aria-label="任务优先级" type="number" min={-10} max={10} step={1} value={priority} onChange={e=>setPriority(e.target.value)}/></label><button disabled={busy||priority===''||Number(priority)===(j.priority??0)} onClick={()=>void savePriority()}>保存</button></span>:<span>{priorityLabel(j.priority??0)}</span>}</div>
  {(j.spec.after?.length??0)>0&&<p className="pf-prereq">前置任务：{j.spec.after.map((d:string,i:number)=>{const w=(j.waiting_on??[]).find((x:Obj)=>x.id===d);return <span key={d}>{i?'、':''}<Link to={'/jobs/'+enc(d)}>{d}</Link>{w&&<>（{STATUS[w.status]??w.status}，等待中）</>}</span>})}</p>}
- {j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
- <div className="aw-toolbar">{j.run_files.includes('metrics.jsonl')&&<Link to={'/training?run='+enc(j.run_id)}>在训练工作区查看</Link>}{j.registered.map((sha:string)=><Link key={sha} to={'/models/'+sha}>模型 {sha.slice(0,12)}</Link>)}{j.experiment&&<Link to={'/experiments/'+enc(j.experiment)}>实验 {j.experiment}</Link>}{j.mlflow&&<a href={`/mlflow/#/experiments/${enc(j.mlflow.experiment_id)}/runs/${enc(j.mlflow.run_id)}`}>MLflow 运行</a>}{j.season&&<Link to={'/ladder?season='+enc(j.season)}>天梯评测批次 {j.season}</Link>}{j.spec.follow_up?.gate&&<small>成功后门槛评测 {j.spec.follow_up.gate}</small>}</div>
+ <OnSuccess job={j}/>{j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
+ <div className="aw-toolbar">{j.run_files.includes('metrics.jsonl')&&<Link to={'/training?run='+enc(j.run_id)}>在训练工作区查看</Link>}{j.registered.map((sha:string)=><Link key={sha} to={'/models/'+sha}>模型 {sha.slice(0,12)}</Link>)}{j.experiment&&<Link to={'/experiments/'+enc(j.experiment)}>实验 {j.experiment}</Link>}{j.mlflow&&<a href={`/mlflow/#/experiments/${enc(j.mlflow.experiment_id)}/runs/${enc(j.mlflow.run_id)}`}>MLflow 运行</a>}{j.season&&<Link to={'/ladder?season='+enc(j.season)}>天梯评测批次 {j.season}</Link>}</div>
  <div className="aw-tabs" role="tablist" aria-label="任务视图">{[['curves','训练曲线'],['checkpoints',`Checkpoint · ${j.checkpoints?.length??0}`],['evaluation',`评测 · ${metrics.data?.evaluations?.length??0}`],['diagnosis',`诊断 · ${j.diagnoses?.length??0}`],['log','日志'],['events',`事件 · ${j.events.length}`],['spec','规格']].map(([k,label])=><button key={k} role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
  <div className="pf-tab-body" role="tabpanel">
  {tab==='curves'&&(rows.length?<JobCurves rows={rows} source={metrics.data?.metric_source} live={metrics.live}/>:<><ErrorBox text={metrics.error}/><p>{active?'等待第一批训练指标…':'没有训练指标'}</p></>)}

@@ -195,6 +195,7 @@ jobs/<id>/
 - `diagnose:<suite>`：对指定 checkpoint 跑探针集，结果写进 Job 输出，模型页可见。
 - `arena:<protocol>`：生成新的不可变赛季目录；完成后出现在天梯的赛季下拉框中。
 - 晋升（`deployed`）永远是单独的、需要人确认的操作，不放在自动链里。
+- 实现情况（2026-12-06）：训练 Job 的 `on_success` 接受 `arena:<gate>`、`diagnose`、`evaluate`，成功后各自作为独立 CPU Job 跑在最后注册的 checkpoint 上，记录 `spec.parent`，父任务记录 `follow_ups`。`register_checkpoints` 总会执行，不作为步骤；不依赖 checkpoint 的串联用 `after`。
 
 ## 7. 诊断体系
 

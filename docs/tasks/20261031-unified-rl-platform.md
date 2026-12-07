@@ -90,6 +90,19 @@ Job dependencies and priority (2026-12-06, design 6.1 `after` and 6.2 "FIFO with
 - Verified: Jobs 37, UI 77, node 20, build, e2e 18 (+1 skipped); a loopback-stack drill with the real controller
   (B after A: B waited, bad prerequisite / priority refused with 422, a running Job refused reprioritisation, cancelling
   A cancelled B).
+Post-success steps (2026-12-06, design 6.1 `on_success` and 6.6):
+- Training Jobs take `on_success` (up to 5): `arena:<gate id>` (the gate file must exist at the submitted commit),
+  `diagnose` and `evaluate` (the `diagnose_checkpoint` / `evaluate_checkpoints` templates). `register_checkpoints`
+  is refused as a step because registration always runs; promotion is never a step. The old
+  `follow_up: {"gate": id}` is still accepted and stored as `arena:<id>`; older records keep working.
+- When the training Job succeeds, each step is queued as its own CPU Job on the final registered checkpoint, with the
+  parent's experiment, source commit and priority, `spec.parent = {id, step}` and names `<name>-gate|-diagnose|-evaluate`.
+  Steps do not chain further. The parent records `follow_ups` (`[{step, id}]`, or `{step, error}` when nothing was
+  registered or a step could not be queued; column `jobs.follow_ups`, additive migration). A step that cannot be
+  queued never fails the parent. Failed and cancelled Jobs queue nothing.
+- Job pages: 新建任务 offers the three steps for training entrypoints; the detail lists the steps, links the queued
+  Jobs (or shows why one was not queued), and a step Job links back to its parent.
+- Checkpoint-independent chains use `after`; `on_success` only covers what needs the SHA produced by the run.
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

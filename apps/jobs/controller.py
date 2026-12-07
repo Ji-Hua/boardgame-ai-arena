@@ -4,6 +4,12 @@ A queued Job starts once every Job in its ``spec.after`` has succeeded; if one o
 cancelled it is cancelled without running. Ready Jobs start by priority (higher first, -10..10),
 then oldest first. Nothing is preempted: priority only orders the queue.
 
+A training Job may carry ``spec.on_success``, a list of steps run on its final registered checkpoint once it
+succeeds: ``arena:<gate id>`` (gate evaluation, published as a ladder season), ``diagnose`` and ``evaluate``
+(the entrypoint templates). Each step is queued as its own CPU Job with ``spec.parent`` set; the parent records
+what was queued, or why not, in ``follow_ups``. Registration itself always happens and is not a step; promotion
+is never automatic.
+
 Layout under ``<data root>/jobs``:
   jobs.sqlite              Job records
   <id>/job.json            container-facing specification (mounted read-only)
@@ -50,6 +56,9 @@ LIMITS = dict(cpus=(1, 12), memory_gb=(2, 48), timeout_h=(0.05, 72))
 DEFAULTS = dict(gpu=dict(cpus=6, memory_gb=24, timeout_h=12), cpu=dict(cpus=4, memory_gb=8, timeout_h=6))
 PRIORITY = (-10, 10)
 MAX_AFTER = 20
+MAX_STEPS = 5
+GATE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}\Z')
+STEP_ENTRYPOINTS = dict(arena='run_arena_matrix', diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints')
 
 
 def _sha256(path):
@@ -127,8 +136,12 @@ class Controller:
                     raise ValueError(f'{key} must be within [{low}, {high}]')
                 resources[key] = value
         follow_up = payload.get('follow_up') or {}
-        if set(follow_up) - {'gate'} or (follow_up.get('gate') and meta['kind'] != 'train'):
-            raise ValueError('follow_up only supports {"gate": "<gate id>"} for training Jobs')
+        if set(follow_up) - {'gate'}:
+            raise ValueError('follow_up only supports {"gate": "<gate id>"}; use on_success')
+        steps = list(payload.get('on_success') or []) + ([f"arena:{follow_up['gate']}"] if follow_up.get('gate') else [])
+        steps = list(dict.fromkeys(steps))
+        if steps and meta['kind'] != 'train':
+            raise ValueError('on_success only applies to training Jobs (it runs on their registered checkpoint)')
         priority = self._priority(payload.get('priority'))
         after = list(dict.fromkeys(payload.get('after') or []))
         if len(after) > MAX_AFTER:
@@ -140,12 +153,16 @@ class Controller:
             if other['status'] in ('failed', 'cancelled'):
                 raise ValueError(f"Prerequisite Job {dependency} is {other['status']}")
         commit = self.git.resolve(payload.get('source') or self.source_ref)
+        steps = self._steps(steps, commit)
         stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime(self.clock()))
         identifier = f'job-{stamp}-{secrets.token_hex(3)}'
         spec = dict(schema_version=2, project_id=project_id, game_ref=project['game_ref'],
                     entrypoint=entrypoint, config=config, resources=resources, image=self.image,
-                    source=dict(ref=payload.get('source') or self.source_ref, commit=commit),
-                    follow_up={k: v for k, v in follow_up.items() if v})
+                    source=dict(ref=payload.get('source') or self.source_ref, commit=commit))
+        if steps:
+            spec['on_success'] = steps
+        if isinstance(payload.get('_parent'), dict):
+            spec['parent'] = payload['_parent']
         if after:  # prerequisites only exist before this Job, so the graph cannot have a cycle
             spec['after'] = after
         (self.root / identifier).mkdir()
@@ -153,6 +170,56 @@ class Controller:
         self.store.insert(dict(id=identifier, name=name, entrypoint=entrypoint, experiment=experiment, project_id=project_id, spec=spec,
                                status='queued', created=self.clock(), priority=priority))
         return self.store.get(identifier)
+
+    def _steps(self, steps, commit):
+        """Validate on_success steps against the submitted commit; arena gates must exist in that tree."""
+        if len(steps) > MAX_STEPS:
+            raise ValueError(f'At most {MAX_STEPS} on_success steps')
+        for step in steps:
+            kind, _, argument = step.partition(':') if isinstance(step, str) else ('', '', '')
+            if step == 'register_checkpoints':
+                raise ValueError('register_checkpoints always runs; it is not an on_success step')
+            if kind == 'arena':
+                if not GATE_ID.fullmatch(argument):
+                    raise ValueError(f'Invalid gate protocol id in {step!r}')
+                try:
+                    self.git.show(commit, f'agent_system/evaluation/arena/gates/{argument}.json')
+                except KeyError:
+                    raise ValueError(f'Gate protocol {argument} does not exist at {commit[:12]}') from None
+            elif kind not in ('diagnose', 'evaluate') or argument:
+                raise ValueError(f'Unknown on_success step {step!r}: use arena:<gate id>, diagnose or evaluate')
+        return steps
+
+    def _run_steps(self, job, registered):
+        """Queue each on_success step on the final registered checkpoint; never fail the parent."""
+        steps = job['spec'].get('on_success') or ([f"arena:{job['spec']['follow_up']['gate']}"]
+                                                  if job['spec'].get('follow_up', {}).get('gate') else [])
+        if not steps:
+            return None
+        if not registered:
+            return [dict(step=step, error='no registered checkpoint') for step in steps]
+        sha, results = registered[-1], []
+        for step in steps:
+            kind, _, argument = step.partition(':')
+            entrypoint = STEP_ENTRYPOINTS[kind]
+            if kind == 'arena':
+                config = dict(candidates=[sha], names={sha: job['name']}, gate=argument, workers=4)
+            else:
+                config = json.loads(json.dumps(ENTRYPOINTS[entrypoint]['template']))
+                config['checkpoints'] = [sha]
+            suffix = 'gate' if kind == 'arena' else kind
+            try:
+                follow = self.submit(dict(entrypoint=entrypoint, name=f"{job['name'][:70]}-{suffix}", experiment=job['experiment'],
+                                          source=job['spec']['source']['commit'], project_id=job.get('project_id', LEGACY_PROJECT),
+                                          priority=job.get('priority', 0), config=config,
+                                          _parent=dict(id=job['id'], step=step)))
+            except Exception as exc:  # e.g. the commit is gone; the parent result stands
+                log.exception('on_success %s after %s could not be queued', step, job['id'])
+                results.append(dict(step=step, error=str(exc)))
+                continue
+            log.info('queued %s %s after %s', step, follow['id'], job['id'])
+            results.append(dict(step=step, id=follow['id']))
+        return results
 
     @staticmethod
     def _priority(value):
@@ -313,15 +380,11 @@ class Controller:
             threading.Thread(target=self.log_mlflow, args=(identifier,), daemon=True).start()
         if self.model_store and fields.get('registered'):
             threading.Thread(target=self.model_store.refresh, daemon=True).start()
-        gate = job['spec'].get('follow_up', {}).get('gate')
-        if gate and fields.get('status') == 'succeeded' and fields.get('registered'):
-            # Gate the final registered checkpoint; the follow-up Job keeps the source commit and experiment.
-            follow = self.submit(dict(entrypoint='run_arena_matrix', name=f"{job['name']}-gate"[:80], experiment=job['experiment'],
-                                      source=job['spec']['source']['commit'], project_id=job.get('project_id', LEGACY_PROJECT),
-                                      priority=job.get('priority', 0),
-                                      config=dict(candidates=[fields['registered'][-1]], names={fields['registered'][-1]: job['name']},
-                                                  gate=gate, workers=4)))
-            log.info('queued gate %s after %s', follow['id'], identifier)
+        if fields.get('status') == 'succeeded':
+            # Steps keep the source commit, experiment and priority of the training Job.
+            results = self._run_steps(job, fields.get('registered'))
+            if results is not None:
+                self.store.update(identifier, follow_ups=results)
 
     def publish_season(self, job):
         """Copy a complete Arena result to <data root>/arena/<job id>, where the ladder lists it."""
