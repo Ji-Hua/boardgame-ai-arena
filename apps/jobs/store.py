@@ -1,4 +1,5 @@
-"""SQLite record of platform Jobs. Status changes and the priority of a queued Job are the only mutable state."""
+"""SQLite record of platform Jobs. Status changes, the priority of a queued Job and the on_success results
+written when a Job finishes are the only mutable state."""
 from __future__ import annotations
 
 import json
@@ -29,6 +30,8 @@ class Store:
                 self.db.execute("alter table jobs add column project_id text not null default 'quoridor-legacy'")
             if 'priority' not in columns:
                 self.db.execute('alter table jobs add column priority integer not null default 0')
+            if 'follow_ups' not in columns:
+                self.db.execute('alter table jobs add column follow_ups text')
             self.db.execute('create index if not exists jobs_project_experiment on jobs(project_id,experiment)')
 
     @staticmethod
@@ -38,6 +41,7 @@ class Store:
         job = dict(row)
         job['spec'] = json.loads(job['spec'])
         job['registered'] = json.loads(job['registered']) if job['registered'] else []
+        job['follow_ups'] = json.loads(job['follow_ups']) if job.get('follow_ups') else []
         job['cancel_requested'] = bool(job['cancel_requested'])
         return job
 
@@ -51,6 +55,8 @@ class Store:
     def update(self, identifier, **fields):
         if 'registered' in fields:
             fields['registered'] = json.dumps(fields['registered'])
+        if 'follow_ups' in fields:
+            fields['follow_ups'] = json.dumps(fields['follow_ups'])
         columns = ', '.join(f'{k}=?' for k in fields)
         with self.lock:
             self.db.execute(f'update jobs set {columns} where id=?', (*fields.values(), identifier))

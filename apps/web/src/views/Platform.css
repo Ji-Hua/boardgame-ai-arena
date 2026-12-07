@@ -39,3 +39,5 @@
 /* Long option text (e.g. gate season labels) must not widen toolbars beyond the viewport. */
 .agent-workspace .aw-toolbar label{min-width:0;max-width:100%}
 .agent-workspace .aw-toolbar select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.pf-steps{border:1px solid var(--border);border-radius:8px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;min-width:0}
+.pf-steps legend{font-size:12px;color:var(--text-muted);padding:0 4px}

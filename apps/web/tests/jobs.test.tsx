@@ -53,14 +53,30 @@ it('prefills a gate Job and links a published season',async()=>{
  expect((await screen.findByRole('link',{name:'天梯评测批次 job-2'})).getAttribute('href')).toBe('/ladder?season=job-2')
 })
 
-it('sends the gate follow-up for training Jobs',async()=>{
+it('sends the chosen on_success steps for training Jobs',async()=>{
  const calls=mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{train_dqn:{title:'DQN',kind:'train',gpu:true,format:'yaml',templates:[],description:'d'}}}),'/api/v1/jobs':()=>({...job,status:'queued'})})
  at('/jobs/new')
  fireEvent.change(await screen.findByLabelText('任务配置'),{target:{value:'episodes: 1\n'}})
- fireEvent.click(screen.getByRole('checkbox'))
+ fireEvent.click(screen.getByRole('checkbox',{name:/固定对手评测/}))
+ fireEvent.click(screen.getByRole('checkbox',{name:/门槛评测 gate-v1/}))
  fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
  await waitFor(()=>expect(calls.some(c=>c.init?.method==='POST')).toBe(true))
- expect(JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string).follow_up).toEqual({gate:'gate-v1'})
+ const body=JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string)
+ expect(body.on_success).toEqual(['arena:gate-v1','evaluate'])
+ expect(body.follow_up).toBeUndefined()
+})
+
+it('links the Jobs queued on success and the parent of a step',async()=>{
+ const detail=(over:object)=>({...job,status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],...over})
+ mock({'/api/v1/jobs/job-1':()=>detail({spec:{...job.spec,on_success:['diagnose','arena:gate-v1']},follow_ups:[{step:'diagnose',id:'job-2'},{step:'arena:gate-v1',error:'commit gone'}]}),
+  '/api/v1/jobs/job-2':()=>detail({id:'job-2',name:'smoke-diagnose',entrypoint:'diagnose_checkpoint',spec:{...job.spec,parent:{id:'job-1',step:'diagnose'}}}),
+  '/api/v1/jobs/job-1/metrics':()=>({status:'succeeded',metrics:[],alerts:[]}),'/api/v1/jobs/job-2/metrics':()=>({status:'succeeded',metrics:[],alerts:[]})})
+ at('/jobs/job-1')
+ expect((await screen.findByRole('link',{name:'诊断'})).getAttribute('href')).toBe('/jobs/job-2')
+ expect(screen.getByText(/门槛评测 gate-v1（未提交：commit gone）/)).toBeTruthy()
+ cleanup();at('/jobs/job-2')
+ expect((await screen.findByRole('link',{name:'job-1'})).getAttribute('href')).toBe('/jobs/job-1')
+ expect(screen.getByText(/成功后自动提交（诊断）/)).toBeTruthy()
 })
 
 it('prefills an evaluation Job with the model SHA',async()=>{

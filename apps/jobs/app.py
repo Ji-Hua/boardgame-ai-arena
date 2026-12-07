@@ -34,7 +34,8 @@ class Submission(BaseModel):
     experiment: str | None = Field(default=None, max_length=80)
     source: str | None = Field(default=None, max_length=200)
     resources: dict[str, float] | None = None
-    follow_up: dict[str, str] | None = None
+    follow_up: dict[str, str] | None = None  # legacy {"gate": id}, same as on_success ["arena:<id>"]
+    on_success: list[str] | None = Field(default=None, max_length=5)
     project_id: str | None = Field(default=None, max_length=80)
     game_ref: dict | None = None
     priority: int | None = Field(default=None, ge=-10, le=10)

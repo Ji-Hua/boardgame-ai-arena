@@ -1,4 +1,4 @@
-"""Job controller: validation, GPU exclusivity, dependencies and priority, registration, cancellation, restart reconciliation, token."""
+"""Job controller: validation, GPU exclusivity, dependencies and priority, on_success steps, registration, cancellation, restart reconciliation, token."""
 import hashlib
 import json
 from pathlib import Path
@@ -31,6 +31,8 @@ class FakeGit:
             return YAML
         if path.endswith('cnn_x/01-arm.json'):
             return '{"training": {}}'
+        if path == 'agent_system/evaluation/arena/gates/gate-v1.json':
+            return '{"agents": []}'
         raise KeyError(path)
 
 
@@ -308,6 +310,9 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual((gate['name'], gate['experiment'], gate['spec']['source']['commit']), ('cand-gate', 'exp-2', COMMIT))
         self.assertEqual(json.loads(gate['spec']['config'])['candidates'], [sha])
         self.assertEqual(gate['priority'], 2)
+        self.assertEqual((gate['spec']['parent'], self.controller.store.get(job['id'])['follow_ups']),
+                         (dict(id=job['id'], step='arena:gate-v1'), [dict(step='arena:gate-v1', id=gate['id'])]))
+        self.assertEqual(job['spec']['on_success'], ['arena:gate-v1'])  # the legacy follow_up is stored as a step
         arena = self.root / 'jobs' / 'runs' / gate['id'] / 'arena'
         (arena / 'blocks').mkdir(parents=True)
         (arena / 'report.json').write_text(json.dumps(dict(status='complete')))
@@ -319,6 +324,77 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse((published / '.lock').exists())
         self.assertEqual(self.controller.detail(gate['id'])['season'], gate['id'])
         self.assertIsNone(self.controller.detail(job['id'])['season'])
+
+    def train_to_success(self, job, data=b'g'):
+        self.controller.tick()
+        run = self.root / 'jobs' / 'runs' / job['id']
+        (run / 'checkpoints').mkdir()
+        sha = None
+        if data is not None:
+            (run / 'checkpoints' / 'ep1.pt').write_bytes(data)
+            sha = hashlib.sha256(data).hexdigest()
+            (run / 'manifest.json').write_text(json.dumps(dict(checkpoints=[dict(file='checkpoints/ep1.pt', sha256=sha)])))
+        self.finish(self.controller.store.get(job['id']))
+        self.controller.tick()
+        return sha
+
+    def test_on_success_steps_are_validated_at_submission(self):
+        for bad in (['arena:gate-v9'], ['arena:../x'], ['register_checkpoints'], ['promote'], ['diagnose:extra'],
+                    ['diagnose', 'evaluate', 'arena:gate-v1', 'arena:a', 'arena:b', 'arena:c']):
+            with self.assertRaises(ValueError, msg=bad):
+                self.submit(on_success=bad)
+        with self.assertRaises(ValueError):
+            self.submit('evaluate_checkpoints', on_success=['diagnose'])  # nothing is registered by an evaluation
+        with self.assertRaises(ValueError):
+            self.submit(follow_up={'season': 'x'})
+        job = self.submit(on_success=['diagnose', 'diagnose', 'arena:gate-v1'], follow_up={'gate': 'gate-v1'})
+        self.assertEqual(job['spec']['on_success'], ['diagnose', 'arena:gate-v1'])
+        self.assertNotIn('on_success', self.submit()['spec'])
+
+    def test_every_on_success_step_runs_on_the_final_checkpoint(self):
+        job = self.submit(name='cand', experiment='exp-3', priority=-2, on_success=['diagnose', 'evaluate', 'arena:gate-v1'])
+        sha = self.train_to_success(job)
+        follow_ups = self.controller.store.get(job['id'])['follow_ups']
+        self.assertEqual([f['step'] for f in follow_ups], ['diagnose', 'evaluate', 'arena:gate-v1'])
+        children = {f['step']: self.controller.store.get(f['id']) for f in follow_ups}
+        self.assertEqual({k: c['entrypoint'] for k, c in children.items()},
+                         dict(diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints', **{'arena:gate-v1': 'run_arena_matrix'}))
+        diagnose = json.loads(children['diagnose']['spec']['config'])
+        self.assertEqual((diagnose['checkpoints'], diagnose['probe_suites']), ([sha], ['immediate-win/v1', 'must-block/v1']))
+        self.assertEqual(json.loads(children['evaluate']['spec']['config'])['checkpoints'], [sha])
+        for step, child in children.items():
+            self.assertEqual((child['experiment'], child['priority'], child['spec']['source']['commit'], child['spec']['parent']),
+                             ('exp-3', -2, COMMIT, dict(id=job['id'], step=step)))
+            self.assertNotIn('on_success', child['spec'])  # steps do not chain further
+        self.assertEqual(children['diagnose']['name'], 'cand-diagnose')
+        self.assertEqual(self.controller.detail(job['id'])['follow_ups'], follow_ups)
+
+    def test_on_success_is_skipped_without_success_or_checkpoint(self):
+        failed = self.submit(on_success=['diagnose'])
+        self.controller.tick()
+        self.finish(self.controller.store.get(failed['id']), code=1)
+        self.controller.tick()
+        self.assertEqual(self.controller.store.get(failed['id'])['follow_ups'], [])
+        empty = self.submit(on_success=['diagnose'])
+        self.train_to_success(empty, data=None)
+        record = self.controller.store.get(empty['id'])
+        self.assertEqual((record['status'], record['follow_ups']), ('succeeded', [dict(step='diagnose', error='no registered checkpoint')]))
+        self.assertEqual([j['entrypoint'] for j in self.controller.store.listing()].count('diagnose_checkpoint'), 0)
+
+    def test_a_step_that_cannot_be_queued_does_not_fail_the_parent(self):
+        job = self.submit(on_success=['evaluate', 'diagnose'])
+        submit = self.controller.submit
+
+        def flaky(payload):
+            if payload['entrypoint'] == 'evaluate_checkpoints':
+                raise ValueError('source commit is gone')
+            return submit(payload)
+        self.controller.submit = flaky
+        self.train_to_success(job)
+        record = self.controller.store.get(job['id'])
+        self.assertEqual(record['status'], 'succeeded')
+        self.assertEqual(record['follow_ups'][0], dict(step='evaluate', error='source commit is gone'))
+        self.assertEqual(record['follow_ups'][1]['step'], 'diagnose')
 
     def test_tampered_checkpoint_fails_registration(self):
         job = self.submit()
@@ -378,6 +454,10 @@ class ControllerTests(unittest.TestCase):
         headers = {'X-Platform-Token': 'secret'}
         self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/priority', json={'priority': 11}, headers=headers).status_code, 422)
         self.assertEqual(client.post(f'/api/v1/jobs/{created["id"]}/priority', json={'priority': 3}, headers=headers).json()['priority'], 3)
+        steps = client.post('/api/v1/jobs', json=dict(body, on_success=['diagnose']), headers=headers)
+        self.assertEqual(steps.json()['spec']['on_success'], ['diagnose'])
+        self.assertEqual(client.post('/api/v1/jobs', json=dict(body, on_success=['promote']), headers=headers).status_code, 422)
+        self.assertEqual(client.post('/api/v1/jobs', json=dict(body, _parent={'id': 'x'}), headers=headers).status_code, 422)
         follower = client.post('/api/v1/jobs', json=dict(body, after=[created['id']]), headers=headers).json()
         listed = {j['id']: j for j in client.get('/api/v1/jobs').json()['jobs']}
         self.assertEqual(listed[follower['id']]['waiting_on'], [dict(id=created['id'], status='queued')])
