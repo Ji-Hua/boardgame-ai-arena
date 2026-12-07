@@ -79,6 +79,17 @@ it('links the Jobs queued on success and the parent of a step',async()=>{
  expect(screen.getByText(/成功后自动提交（诊断）/)).toBeTruthy()
 })
 
+it('shows the holdout dataset of a collection Job',async()=>{
+ const dataset={path:'/data/jobs/runs/job-1/heldout/heldout.pt',sha256:'e'.repeat(64),training_state_keys:{path:'/data/keys.json',sha256:'f'.repeat(64)},
+  metadata:{source_game_family:'heldout-11',validation_positions:812,validation_symmetry_groups:812,episodes:200,teacher_depth:2,training_symmetry_groups_excluded:68714,isolation:'fresh source-game family'}}
+ mock({'/api/v1/jobs/job-1':()=>({...job,entrypoint:'collect_holdout',status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],dataset}),
+  '/api/v1/jobs/job-1/metrics':()=>({status:'succeeded',metrics:[],alerts:[]})})
+ at('/jobs/job-1')
+ expect(await screen.findByText(/heldout-11 · 812 个局面/)).toBeTruthy()
+ expect(screen.getByText(dataset.path)).toBeTruthy()
+ expect(screen.getByText(/已排除训练对称组 68714 个/)).toBeTruthy()
+})
+
 it('prefills an evaluation Job with the model SHA',async()=>{
  const sha='a'.repeat(64)
  mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{evaluate_checkpoints:{title:'Eval',gpu:false,format:'json',template:{checkpoints:[],opponents:[]},description:'e'}}})})

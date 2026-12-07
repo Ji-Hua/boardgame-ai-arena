@@ -28,6 +28,14 @@ function OnSuccess({job}:{job:Obj}){
  return <p className="pf-prereq">{job.spec.parent&&<>由 <Link to={'/jobs/'+enc(job.spec.parent.id)}>{job.spec.parent.id}</Link> 成功后自动提交（{stepLabel(job.spec.parent.step)}）</>}
   {steps.length>0&&<>成功后：{done.length?done.map((f,i)=><span key={f.step}>{i?'、':''}{f.id?<Link to={'/jobs/'+enc(f.id)}>{stepLabel(f.step)}</Link>:<>{stepLabel(f.step)}（未提交：{f.error}）</>}</span>):<>{steps.map(stepLabel).join('、')}{job.spec.on_success&&['failed','cancelled'].includes(job.status)?'（任务未成功，未提交）':''}</>}</>}</p>
 }
+/** A collect_holdout result: the dataset file, its SHA-256 and what was excluded. */
+function DatasetSummary({d}:{d:Obj}){
+ const m=d.metadata??{}
+ return <div className="pf-dataset"><p><strong>Holdout 数据集</strong> {m.source_game_family} · {m.validation_positions} 个局面 / {m.validation_symmetry_groups} 个对称组 · {m.episodes} 局 · D{m.teacher_depth} 标注 · 已排除训练对称组 {m.training_symmetry_groups_excluded} 个</p>
+  <p><code>{d.path}</code> <small title={d.sha256}>sha256 {String(d.sha256).slice(0,16)}…</small></p>
+  {d.training_state_keys&&<p><small>训练局面键 <code>{d.training_state_keys.path}</code> · sha256 {String(d.training_state_keys.sha256).slice(0,12)}…</small></p>}
+  <p><small>{m.isolation}。只用于最终独立评测；用它调参后就不再算独立。</small></p></div>
+}
 export function JobStatus({status}:{status:string}){return <span className={'pf-job-status '+status}>{STATUS[status]??status}</span>}
 /** Prerequisites of a queued Job that have not succeeded yet (``waiting_on`` from the controller). */
 function Waiting({job}:{job:Obj}){
@@ -133,7 +141,7 @@ export function JobDetail(){
  <div className="aw-toolbar aw-metrics"><span>{j.entrypoint}</span><span>{j.spec.resources.gpu?'GPU':'CPU'} · {j.spec.resources.cpus} CPU · {j.spec.resources.memory_gb} GB</span><span>源码 {j.spec.source.commit.slice(0,10)}</span><span>用时 {duration(j)}</span>{j.exit_code!=null&&<span>退出码 {j.exit_code}</span>}
   {j.status==='queued'?<span className="pf-inline-form"><label>优先级<input aria-label="任务优先级" type="number" min={-10} max={10} step={1} value={priority} onChange={e=>setPriority(e.target.value)}/></label><button disabled={busy||priority===''||Number(priority)===(j.priority??0)} onClick={()=>void savePriority()}>保存</button></span>:<span>{priorityLabel(j.priority??0)}</span>}</div>
  {(j.spec.after?.length??0)>0&&<p className="pf-prereq">前置任务：{j.spec.after.map((d:string,i:number)=>{const w=(j.waiting_on??[]).find((x:Obj)=>x.id===d);return <span key={d}>{i?'、':''}<Link to={'/jobs/'+enc(d)}>{d}</Link>{w&&<>（{STATUS[w.status]??w.status}，等待中）</>}</span>})}</p>}
- <OnSuccess job={j}/>{j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
+ <OnSuccess job={j}/>{j.dataset&&<DatasetSummary d={j.dataset}/>}{j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
  <div className="aw-toolbar">{j.run_files.includes('metrics.jsonl')&&<Link to={'/training?run='+enc(j.run_id)}>在训练工作区查看</Link>}{j.registered.map((sha:string)=><Link key={sha} to={'/models/'+sha}>模型 {sha.slice(0,12)}</Link>)}{j.experiment&&<Link to={'/experiments/'+enc(j.experiment)}>实验 {j.experiment}</Link>}{j.mlflow&&<a href={`/mlflow/#/experiments/${enc(j.mlflow.experiment_id)}/runs/${enc(j.mlflow.run_id)}`}>MLflow 运行</a>}{j.season&&<Link to={'/ladder?season='+enc(j.season)}>天梯评测批次 {j.season}</Link>}</div>
  <div className="aw-tabs" role="tablist" aria-label="任务视图">{[['curves','训练曲线'],['checkpoints',`Checkpoint · ${j.checkpoints?.length??0}`],['evaluation',`评测 · ${metrics.data?.evaluations?.length??0}`],['diagnosis',`诊断 · ${j.diagnoses?.length??0}`],['log','日志'],['events',`事件 · ${j.events.length}`],['spec','规格']].map(([k,label])=><button key={k} role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
  <div className="pf-tab-body" role="tabpanel">

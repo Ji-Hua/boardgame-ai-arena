@@ -152,6 +152,8 @@ class Controller:
                 raise ValueError(f'Unknown prerequisite Job: {dependency!r}')
             if other['status'] in ('failed', 'cancelled'):
                 raise ValueError(f"Prerequisite Job {dependency} is {other['status']}")
+        if entrypoint == 'collect_holdout':
+            self._fresh_holdout_seed(json.loads(config))
         commit = self.git.resolve(payload.get('source') or self.source_ref)
         steps = self._steps(steps, commit)
         stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime(self.clock()))
@@ -170,6 +172,16 @@ class Controller:
         self.store.insert(dict(id=identifier, name=name, entrypoint=entrypoint, experiment=experiment, project_id=project_id, spec=spec,
                                status='queued', created=self.clock(), priority=priority))
         return self.store.get(identifier)
+
+    def _fresh_holdout_seed(self, config):
+        """A holdout is only independent once: refuse a seed another queued, running or finished holdout used."""
+        seed = config.get('seed')
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise ValueError('collect_holdout needs an integer seed')
+        for other in self.store.listing(limit=100000):
+            if other['entrypoint'] == 'collect_holdout' and other['status'] not in ('failed', 'cancelled') \
+                    and json.loads(other['spec']['config']).get('seed') == seed:
+                raise ValueError(f"Holdout seed {seed} was already used by {other['id']}")
 
     def _steps(self, steps, commit):
         """Validate on_success steps against the submitted commit; arena gates must exist in that tree."""
@@ -500,6 +512,12 @@ class Controller:
         except ValueError:
             job['diagnoses'] = []  # rewritten after every checkpoint; may be mid-write
         job['checkpoints'] = self._checkpoints(run)
+        try:
+            job['dataset'] = json.loads((run / 'dataset.json').read_text()) if (run / 'dataset.json').exists() else None
+        except ValueError:
+            job['dataset'] = None
+        if job['dataset'] and job['dataset'].get('file'):
+            job['dataset']['path'] = str(run / job['dataset']['file'])  # host path, for training configs
         try:
             job['mlflow'] = json.loads((run / 'mlflow.json').read_text()) if (run / 'mlflow.json').exists() else None
         except ValueError:
