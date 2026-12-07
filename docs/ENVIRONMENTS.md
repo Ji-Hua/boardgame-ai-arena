@@ -1,6 +1,6 @@
 # Environments
 
-## Current (verified 2026-12-06, main `9558394`)
+## Current (verified 2026-12-06, main `adcc818`)
 
 | Host | Role | Services |
 |---|---|---|

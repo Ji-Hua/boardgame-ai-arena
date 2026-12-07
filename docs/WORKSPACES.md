@@ -1,6 +1,6 @@
 # Workspaces, runtime paths and tests
 
-**Last verified:** 2026-12-06 (main `9558394`). Baseline and rules: [MAIN_CONSOLIDATION.md](MAIN_CONSOLIDATION.md).
+**Last verified:** 2026-12-06 (main `adcc818`). Baseline and rules: [MAIN_CONSOLIDATION.md](MAIN_CONSOLIDATION.md).
 Releases: [deploy/RELEASE.md](../deploy/RELEASE.md). Backups: [BACKUP.md](BACKUP.md).
 
 ## Source checkouts
