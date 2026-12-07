@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 import json
 from pathlib import Path
 import tempfile
-from backend.platform_v1 import TimedCache, alias_legacy, diagnoses_index, install, model_detail, model_listing
+from backend.platform_v1 import TimedCache, alias_legacy, diagnoses_index, holdout_index, install, model_detail, model_listing
 
 A, B = 'a'*64, 'b'*64
 
@@ -65,6 +65,17 @@ class PlatformV1Tests(unittest.TestCase):
             self.assertEqual([(d['source'], d['wins']) for d in index[A]], [('experiments/e1/arm/diagnoses.json', 38), ('jobs/runs/job-1/diagnoses.json', 37)])
             self.assertEqual(len(index[B]), 1)
             self.assertEqual(len(warnings), 1)
+
+    def test_holdout_index_joins_exact_sha_from_job_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'jobs/runs/job-h').mkdir(parents=True)
+            (root / 'jobs/runs/job-h/holdout.json').write_text(json.dumps([dict(sha256=A, strict_action_agreement=0.6), dict(sha256='short')]))
+            (root / 'jobs/runs/job-x').mkdir(parents=True)
+            (root / 'jobs/runs/job-x/holdout.json').write_text('[')
+            index, warnings = holdout_index(root)
+            self.assertEqual(index[A], [dict(sha256=A, strict_action_agreement=0.6, source='jobs/runs/job-h/holdout.json', job='job-h')])
+            self.assertEqual((len(index), len(warnings)), (1, 1))
 
     def test_timed_cache_reuses_value_until_ttl(self):
         now = [0.0]

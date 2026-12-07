@@ -66,6 +66,13 @@ ENTRYPOINTS = {
                     'source-game family (heldout-<seed>), dropping every position whose symmetry group is in the training '
                     'state keys. Choose a seed no Job has used (the controller refuses repeats; 2026102102 was the '
                     'architecture benchmark holdout). Writes heldout/heldout.pt and dataset.json with SHA-256s.'),
+    'evaluate_holdout': dict(
+        kind='evaluate', gpu=False, format='json', title='D2 留出集评测（动作一致率）',
+        template={'checkpoints': [], 'dataset': '', 'dataset_sha256': None},
+        description='agent_system.evaluation.holdout on registered CNN checkpoints (full SHA): strict D2 action agreement, '
+                    'equivalent-optimal action rate, D1 agreement, immediate wins taken, and cross-entropy for policy logits, '
+                    'on a collect_holdout dataset under the data root (dataset_sha256 pins it). For final comparisons only: '
+                    'tuning on a holdout makes it no longer independent, and every evaluation of a dataset is counted.'),
 }
 HOLDOUT_KNOBS = dict(episodes=(1, 5000), workers=(1, 12), max_plies=(1, 3000), random_prefix_max=(0, 200))
 CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_step', 'observation_version',
@@ -289,6 +296,32 @@ def collect_holdout(job: dict, run: Path, events: Events):
     return []
 
 
+def evaluate_holdout(job: dict, run: Path, events: Events):
+    from agent_system.evaluation import holdout
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    shas = config.get('checkpoints') or []
+    if not shas or any(not isinstance(s, str) or len(s) != 64 for s in shas):
+        raise ValueError('checkpoints must be a non-empty list of full SHA-256 identities')
+    dataset = Path(str(config.get('dataset') or ''))
+    if not dataset.is_file() or not dataset.resolve().is_relative_to(Path(job['data_root'])):
+        raise ValueError('dataset must be an existing collect_holdout file under the data root')
+    digest = sha256(dataset)
+    if config.get('dataset_sha256') and config['dataset_sha256'] != digest:
+        raise ValueError(f"dataset SHA-256 is {digest}, not the pinned {config['dataset_sha256']}")
+    data, metadata = holdout.load_dataset(dataset)
+    events.emit('holdout_dataset', sha256=digest, family=metadata.get('source_game_family'), positions=len(data['obs']))
+    rows = []
+    for sha in dict.fromkeys(shas):
+        path = Path(job['data_root']) / 'models' / f'{sha}.pt'
+        if not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Checkpoint {sha} is not a verified registered model')
+        rows.append(dict(sha256=sha, dataset=str(dataset), dataset_sha256=digest, **holdout.score(path, data, metadata)))
+        (run / 'holdout.json').write_text(json.dumps(rows, indent=2))
+        events.emit('holdout', sha256=sha, strict=rows[-1]['strict_action_agreement'],
+                    equivalent=rows[-1]['equivalent_optimal_action_rate'])
+    return []
+
+
 def load_train_script(path='scripts/train_dqn.py'):
     """Import scripts/train_dqn.py as a module (it is a script, not a package member)."""
     spec = importlib.util.spec_from_file_location('train_dqn_script', path)
@@ -339,7 +372,7 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
            'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
-           'collect_holdout': collect_holdout}
+           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout}
 # How each training entrypoint lists what it saved when it is interrupted.
 MANIFESTS = {'train_dqn': dqn_manifest, 'train_cnn_experiment': cnn_manifest}
 

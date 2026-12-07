@@ -98,6 +98,34 @@ it('says which checkpoints a cancelled Job registered',async()=>{
  expect(screen.getByRole('link',{name:/模型 bbbbbb/})).toBeTruthy()
 })
 
+it('shows holdout agreement, dataset reuse and prefills a holdout evaluation',async()=>{
+ const sha='b'.repeat(64),ds='/data/jobs/runs/job-c/heldout/heldout.pt'
+ const row={sha256:sha,dataset:ds,dataset_sha256:'e'.repeat(64),positions:400,output_semantics:'policy_logits',strict_action_agreement:0.5612,equivalent_optimal_action_rate:0.7,d1_agreement:0.4,immediate_win_available:20,immediate_win_taken:19,cross_entropy:1.2,source_game_family:'heldout-11'}
+ mock({'/api/v1/jobs/job-1':()=>({...job,entrypoint:'evaluate_holdout',status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],holdout:[row],holdout_uses:['job-1','job-9']}),
+  '/api/v1/jobs/job-1/metrics':()=>({status:'succeeded',metrics:[],alerts:[]})})
+ at('/jobs/job-1')
+ expect(await screen.findByText('56.1%')).toBeTruthy()
+ expect(screen.getByText('19 / 20')).toBeTruthy()
+ expect(screen.getByText(/已被 2 个评测任务使用/)).toBeTruthy()
+ cleanup();vi.restoreAllMocks()
+ mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{evaluate_holdout:{title:'H',kind:'evaluate',gpu:false,format:'json',template:{checkpoints:[],dataset:'',dataset_sha256:null},description:'h'}}})})
+ at('/jobs/new?'+new URLSearchParams({entrypoint:'evaluate_holdout',sha,dataset:ds,dataset_sha256:'e'.repeat(64)}))
+ await waitFor(()=>expect(JSON.parse((screen.getByLabelText('任务配置') as HTMLTextAreaElement).value)).toEqual({checkpoints:[sha],dataset:ds,dataset_sha256:'e'.repeat(64)}))
+})
+
+it('adds a holdout step from a succeeded collection',async()=>{
+ const calls=mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{train_dqn:{title:'DQN',kind:'train',gpu:true,format:'yaml',templates:[],description:'d'}}}),
+  '/api/v1/jobs':()=>({jobs:[{...job,id:'job-c',name:'ho',entrypoint:'collect_holdout',status:'succeeded'},{...job,id:'job-r',entrypoint:'collect_holdout',status:'running'}],counts:{}})})
+ at('/jobs/new')
+ fireEvent.change(await screen.findByLabelText('任务配置'),{target:{value:'episodes: 1\n'}})
+ await waitFor(()=>expect(screen.getAllByRole('option',{name:/ho · job-c/}).length).toBeGreaterThan(0))
+ expect([...(screen.getByLabelText('成功后留出集评测') as HTMLSelectElement).options].map(o=>o.value)).toEqual(['','job-c'])
+ fireEvent.change(screen.getByLabelText('成功后留出集评测'),{target:{value:'job-c'}})
+ fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
+ await waitFor(()=>expect(calls.some(c=>c.init?.method==='POST')).toBe(true))
+ expect(JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string).on_success).toEqual(['holdout:job-c'])
+})
+
 it('prefills an evaluation Job with the model SHA',async()=>{
  const sha='a'.repeat(64)
  mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{evaluate_checkpoints:{title:'Eval',gpu:false,format:'json',template:{checkpoints:[],opponents:[]},description:'e'}}})})
