@@ -2,8 +2,9 @@
 
 ## Current (2026-12-06)
 
-- **Baseline:** `main` `9558394` on GitHub, deployed on both hosts ([MAIN_CONSOLIDATION.md](MAIN_CONSOLIDATION.md),
-  release manifest `~/quoridor-releases/main-current/manifest.json`).
+- **Baseline:** `main` on GitHub (`adcc818` on 2026-12-06), deployed on both hosts; the deployed commit is the one
+  in `~/quoridor-releases/main-current/manifest.json` ([MAIN_CONSOLIDATION.md](MAIN_CONSOLIDATION.md),
+  [deploy/RELEASE.md](../deploy/RELEASE.md)).
 - **Platform:** one entry `http://192.168.68.102:8790` for training, diagnosis and play
   ([design](../documents/system/design/unified-rl-platform.md), phases P0-P8 in
   [the task record](tasks/20261031-unified-rl-platform.md)): Jobs with live curves and health alerts, MLflow logging,
@@ -13,6 +14,10 @@
   no model deployed (one authorized promotion drill on 2026-11-22 was withdrawn). Follow-ups: daily state backups
   ([BACKUP.md](BACKUP.md), done), behaviour metrics for the CNN research runner (done 2026-12-06), Job
   dependencies/priority (done 2026-12-06), post-success steps (done 2026-12-06), `collect_holdout` (done 2026-12-06), registration of checkpoints written by cancelled Jobs (done 2026-12-06).
+- **Second audit 2026-12-06 (after the follow-ups):** deployment, backups, model store and tests are consistent.
+  Since 2026-11-22 the platform has only run acceptance drills (16 of 18 live Jobs); no model beats the frozen D2
+  policy CNN. Next: D2 holdout agreement as a Job, gate protocol v2 (larger fresh book, search candidates), then
+  research through Jobs. Docker images and old one-off snapshots in `~/quoridor-backups` await a retention decision.
 - **Research note:** the `platform_job_smoke` DQN config does not learn (0 wins against random and greedy; loops or
   loses quickly); use it only as a pipeline check.
 
