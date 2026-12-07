@@ -41,9 +41,11 @@ ENTRYPOINTS = {
                     'diagnosis. output, checkpoint_dir and device are set by the Job; input paths must be under the data root.'),
     'run_arena_matrix': dict(
         kind='evaluate', gpu=False, format='json', title='门槛评测（Arena 评测批次）',
-        template={'candidates': [], 'names': {}, 'gate': 'gate-v1', 'workers': 4},
-        description='Registered checkpoints (full SHA) against a versioned gate protocol with scripts/run_benchmark_matrix.py. '
-                    'A complete result is published as a new ladder season named by the Job id.'),
+        template={'candidates': [], 'names': {}, 'gate': 'gate-v2', 'workers': 4},
+        description='Registered checkpoints against a versioned gate protocol with scripts/run_benchmark_matrix.py. A candidate '
+                    'is a full SHA or {"sha256", "name", "search": {"simulations": 100}} for PUCT over a checkpoint with a '
+                    'calibrated value head. gate-v2: 200 fresh paired openings (gate-v1: 25). A complete result is '
+                    'published as a new ladder season named by the Job id.'),
     'diagnose_checkpoint': dict(
         kind='evaluate', gpu=False, format='json', title='Checkpoint 诊断（开发对局 + 战术题）',
         template={'checkpoints': [], 'book': '/home/jihua/quoridor-data/arena/cnn-architecture-20261021-213018/manifest.json',
@@ -187,32 +189,64 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
     return cnn_manifest(job, run)
 
 
+SEARCH_LIMITS = dict(simulations=(1, 2000), c_puct=(0.01, 20.0), max_depth=(1, 512))
+
+
+def _candidate(item, names):
+    """(sha, search) from a full SHA string or {"sha256", "name"?, "search"?: {"simulations", "c_puct"?, "max_depth"?}}."""
+    if isinstance(item, str):
+        item = dict(sha256=item)
+    if not isinstance(item, dict) or not isinstance(item.get('sha256'), str) or len(item['sha256']) != 64 \
+            or set(item) - {'sha256', 'name', 'search'}:
+        raise ValueError('candidates must be full SHA-256 identities or {sha256, name?, search?} objects')
+    search = item.get('search')
+    if search is not None:
+        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS):
+            raise ValueError('search needs simulations (and optionally c_puct, max_depth)')
+        for key, value in search.items():
+            low, high = SEARCH_LIMITS[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
+                    or (key != 'c_puct' and value != int(value)):
+                raise ValueError(f'search {key} must be within [{low}, {high}]')
+        search = {k: (float(v) if k == 'c_puct' else int(v)) for k, v in sorted(search.items())}
+    sha = item['sha256']
+    name = item.get('name') or (names.get(sha) if search is None else None) or \
+        f"cand-{sha[:12]}" + (f"-mcts{search['simulations']}" if search else '')
+    return sha, search, name
+
+
 def gate_roster(config: dict, data_root: str) -> tuple[dict, dict]:
-    """Candidate AgentSpecs plus the gate opponents, restricted to candidate-versus-gate matchups."""
-    gate_id = config.get('gate', 'gate-v1')
-    if not isinstance(gate_id, str) or not gate_id.replace('-', '').isalnum():
-        raise ValueError('Invalid gate protocol id')
-    gate = json.loads(Path(f'agent_system/evaluation/arena/gates/{gate_id}.json').read_text())
-    shas = config.get('candidates') or []
-    if not shas or any(not isinstance(s, str) or len(s) != 64 for s in shas):
+    """Candidate AgentSpecs plus the gate opponents, restricted to candidate-versus-gate matchups.
+    A candidate with ``search`` plays PUCT over its network (checkpoints with a calibrated or trained value head)."""
+    from agent_system.evaluation.arena.books import load_gate
+    gate = load_gate(config.get('gate', 'gate-v1'))
+    items = config.get('candidates') or []
+    if not items:
         raise ValueError('candidates must be a non-empty list of full SHA-256 identities')
     names = config.get('names') or {}
     taken = {a['id'] for a in gate['agents']}
-    candidates = []
-    for sha in dict.fromkeys(shas):
-        identifier = names.get(sha) or f'cand-{sha[:12]}'
+    candidates, seen = [], set()
+    for item in items:
+        sha, search, identifier = _candidate(item, names)
+        key = (sha, json.dumps(search, sort_keys=True))
+        if key in seen:
+            continue
+        seen.add(key)
         if identifier in taken:
             raise ValueError(f'Candidate name collides with another agent: {identifier}')
         taken.add(identifier)
+        params = dict(checkpoint=f'{data_root}/models/{sha}.pt', sha256=sha, device='cpu')
         candidates.append(dict(id=identifier, display_name=identifier, deterministic=True, policy=dict(type='top_k', k=1),
-                               algo=dict(type='dqn', params=dict(checkpoint=f'{data_root}/models/{sha}.pt', sha256=sha, device='cpu'))))
+                               algo=dict(type='mcts', params=dict(params, **search)) if search else dict(type='dqn', params=params)))
     matchups = [[c['id'], g['id']] for c in candidates for g in gate['agents']]
-    return dict(agents=candidates + gate['agents'], matchups=matchups, gate=gate_id), gate
+    return dict(agents=candidates + gate['agents'], matchups=matchups, gate=gate['id']), gate
 
 
 def run_arena_matrix(job: dict, run: Path, events: Events):
     config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
     roster, gate = gate_roster(config, job['data_root'])
+    if gate.get('book_sha256') and sha256(Path(gate['book'])) != gate['book_sha256']:
+        raise ValueError(f"The {gate['id']} book does not match its protocol SHA-256 (published by the release hook)")
     path = run / 'arena-roster.json'
     path.write_text(json.dumps(roster, indent=2))
     workers = max(1, min(int(config.get('workers', 4)), int(job['resources'].get('cpus', 4))))

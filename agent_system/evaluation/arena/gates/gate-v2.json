@@ -1,0 +1,94 @@
+{
+  "id": "gate-v2",
+  "description": "Candidates against the gate-v1 opponents on 200 fresh paired openings plus the standard opening, both seats (402 games per opponent). The book is generated from book_recipe: it excludes the gate-v1/development book and every opening whose board symmetry group is in the D2 distillation training state keys. Not comparable game for game with gate-v1.",
+  "book": "/home/jihua/quoridor-data/arena/books/gate-v2.json",
+  "book_sha256": "78ffdff128c9c68ac9ae2afd934fb113b260854734513d0535f61531c4f257ce",
+  "book_recipe": {
+    "pairs": 200,
+    "seed": 2026120601,
+    "exclude_books": [
+      "/home/jihua/quoridor-data/arena/cnn-architecture-20261021-213018/manifest.json"
+    ],
+    "exclude_state_keys": [
+      "/home/jihua/quoridor-data/experiments/cnn-distillation-20261020/shared-data/training-state-keys.json"
+    ]
+  },
+  "pairs": 200,
+  "seed": 2026120611,
+  "max_plies": 500,
+  "agents": [
+    {
+      "id": "random_legal",
+      "display_name": "Uniform random",
+      "deterministic": false,
+      "algo": {
+        "type": "random",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 209
+      }
+    },
+    {
+      "id": "greedy",
+      "display_name": "Greedy",
+      "deterministic": true,
+      "algo": {
+        "type": "greedy",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d1",
+      "display_name": "Minimax D1",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 1
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d2",
+      "display_name": "Minimax D2",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "frozen_d2_policy",
+      "display_name": "Frozen D2 policy CNN",
+      "deterministic": true,
+      "algo": {
+        "type": "dqn",
+        "params": {
+          "checkpoint": "/home/jihua/quoridor-data/models/09ce6ba9b46ad1cde01407f8293da41fffe7c44492f41f8bab4850c1a1a0c5a4.pt",
+          "sha256": "09ce6ba9b46ad1cde01407f8293da41fffe7c44492f41f8bab4850c1a1a0c5a4",
+          "device": "cpu"
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    }
+  ]
+}

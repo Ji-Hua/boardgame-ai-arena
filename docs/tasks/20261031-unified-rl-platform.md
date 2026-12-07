@@ -139,6 +139,21 @@ D2 holdout agreement (2026-12-06, design section 7 checkpoint level "D2 留出�
   diagnosis tab and Job detail show the table; collection and evaluation Jobs list every evaluation of the same
   dataset (`holdout_uses`), with the reminder that a holdout used to pick checkpoints is no longer independent.
   New-Job pages prefill from a collection (用这个留出集评测) or a model (新建留出集评测).
+Gate protocol v2 (2026-12-06, design section 8):
+- `agent_system/evaluation/arena/gates/gate-v2.json`: the gate-v1 opponents, 200 pairs, seed 2026120611, max 500
+  plies, book `~/quoridor-data/arena/books/gate-v2.json` pinned by `book_sha256`. The book is generated
+  deterministically from `book_recipe` (`agent_system/evaluation/arena/books.py`, seed 2026120601): it excludes the
+  standard opening, every opening of the gate-v1 book (state hash and geometry, including mirrors), every state of the
+  distillation training set (124,493 groups) and repeats; 116 candidates were skipped. Release hook
+  `hooks.d/gate-books.sh` writes it once (mode 444) and fails on a SHA mismatch; `run_arena_matrix` refuses a book
+  whose SHA differs from the protocol. gate-v1 is unchanged and stays selectable.
+- `run_arena_matrix` candidates may be a SHA or `{sha256, name?, search?}`; `search` (`simulations` 1–2000,
+  `c_puct`, `max_depth`) runs the checkpoint as an MCTS agent (value head must be calibrated or trained). The same
+  checkpoint can enter as argmax and under several budgets (default names `cand-<sha12>`, `cand-<sha12>-mcts<N>`).
+  Template default is now gate-v2; on_success offers `arena:gate-v2` and `arena:gate-v1`.
+- Host smoke (scratch book and output under `~/quoridor-backups/unified-rl-platform-gate-v2/`): rebuilt book SHA
+  equals the protocol; checkpoint `2b82d2d8…` as argmax and MCTS-50 against greedy and minimax D1, 3 pairs: report
+  complete, MCTS row 7,300 simulations at about 40 ms per decision.
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

@@ -59,10 +59,11 @@ it('sends the chosen on_success steps for training Jobs',async()=>{
  fireEvent.change(await screen.findByLabelText('任务配置'),{target:{value:'episodes: 1\n'}})
  fireEvent.click(screen.getByRole('checkbox',{name:/固定对手评测/}))
  fireEvent.click(screen.getByRole('checkbox',{name:/门槛评测 gate-v1/}))
+ fireEvent.click(screen.getByRole('checkbox',{name:/门槛评测 gate-v2/}))
  fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
  await waitFor(()=>expect(calls.some(c=>c.init?.method==='POST')).toBe(true))
  const body=JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string)
- expect(body.on_success).toEqual(['arena:gate-v1','evaluate'])
+ expect(body.on_success).toEqual(['arena:gate-v2','arena:gate-v1','evaluate'])
  expect(body.follow_up).toBeUndefined()
 })
 
