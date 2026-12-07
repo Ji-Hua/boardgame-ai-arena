@@ -1,7 +1,11 @@
 """In-container Job entrypoints: script loading, manifests and validation (CPU only)."""
 import json
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 import torch
@@ -122,6 +126,54 @@ class JobEntrypointTests(unittest.TestCase):
         self.assertEqual(len(data['validation']['obs']), record['metadata']['validation_positions'])
         events = [json.loads(x)['event'] for x in (run / 'events.jsonl').read_text().splitlines()]
         self.assertEqual(events, ['process', 'dataset'])
+
+    def test_interrupted_manifest_skips_unloadable_checkpoints(self):
+        (self.run_dir / 'checkpoints').mkdir()
+        torch.save(dict(observation_version='dqn_obs_v1', model_config=dict(algorithm='dqn')), self.run_dir / 'checkpoints' / 'ep1.pt')
+        (self.run_dir / 'checkpoints' / 'ep2.pt').write_bytes(b'cut off')
+        with self.assertRaises(Exception):
+            jobs.write_manifest(self.run_dir, None)  # a finished run never hides a broken checkpoint
+        rows = jobs.dqn_manifest(dict(config='algorithm: dqn\n'), self.run_dir, interrupted=True)
+        saved = json.loads((self.run_dir / 'manifest.json').read_text())
+        self.assertEqual(([r['file'] for r in rows], saved['interrupted'], saved['skipped']),
+                         (['checkpoints/ep1.pt'], True, ['checkpoints/ep2.pt']))
+        self.assertEqual(rows[0]['output_semantics'], 'q_values')
+
+    def test_sigterm_stops_the_trainer_and_lists_saved_checkpoints(self):
+        run = self.run_dir / 'run'
+        job = dict(id='job-t', entrypoint='train_dqn', config='algorithm: dqn\n', run_dir=str(run), data_root=self.tmp.name,
+                   source=dict(commit='c' * 40), resources=dict(gpu=False))
+        (self.run_dir / 'job.json').write_text(json.dumps(job))
+        script = self.run_dir / 'fake_job.py'
+        script.write_text(f"""import subprocess, sys, torch
+from pathlib import Path
+sys.path.insert(0, {str(ROOT)!r})
+from agent_system.training import jobs
+def trainer(job, run, events):
+    (run / 'checkpoints').mkdir()
+    torch.save(dict(model_config=dict(algorithm='dqn')), run / 'checkpoints' / 'ep1.pt')
+    (run / 'ready').write_text('')
+    subprocess.run(['sleep', '60'], check=True)
+jobs.RUNNERS['train_dqn'] = trainer
+sys.exit(jobs.main(sys.argv[1]))
+""")
+        process = subprocess.Popen([sys.executable, str(script), str(self.run_dir / 'job.json')], cwd=str(ROOT))
+        deadline = time.time() + 60
+        while not (run / 'ready').exists() and time.time() < deadline:
+            time.sleep(0.1)
+        started = time.time()
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=30), jobs.INTERRUPTED_EXIT)
+        self.assertLess(time.time() - started, 20)  # the sleeping trainer was stopped, not waited for
+        manifest = json.loads((run / 'manifest.json').read_text())
+        self.assertEqual((manifest['interrupted'], [c['file'] for c in manifest['checkpoints']]), (True, ['checkpoints/ep1.pt']))
+        events = [json.loads(x) for x in (run / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(events[-1]['event'], 'interrupted')
+        self.assertEqual(events[-1]['checkpoints'], [manifest['checkpoints'][0]['sha256']])
+
+    def test_interrupted_evaluation_writes_no_manifest(self):
+        self.assertNotIn('evaluate_checkpoints', jobs.MANIFESTS)
+        self.assertEqual(set(jobs.MANIFESTS), {k for k, v in jobs.ENTRYPOINTS.items() if v['kind'] == 'train'})
 
     def test_failure_is_recorded_as_an_event(self):
         job = dict(id='job-x', entrypoint='evaluate_checkpoints', config={'checkpoints': []}, run_dir=str(self.run_dir),

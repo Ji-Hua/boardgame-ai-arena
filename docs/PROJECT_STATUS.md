@@ -12,7 +12,7 @@
 - **Integrity audit 2026-12-06:** all release checks and test suites pass; 137 models SHA-verified, Lab lists 129;
   no model deployed (one authorized promotion drill on 2026-11-22 was withdrawn). Follow-ups: daily state backups
   ([BACKUP.md](BACKUP.md), done), behaviour metrics for the CNN research runner (done 2026-12-06), Job
-  dependencies/priority (done 2026-12-06), post-success steps (done 2026-12-06), `collect_holdout` (done 2026-12-06), registration of checkpoints written by cancelled Jobs.
+  dependencies/priority (done 2026-12-06), post-success steps (done 2026-12-06), `collect_holdout` (done 2026-12-06), registration of checkpoints written by cancelled Jobs (done 2026-12-06).
 - **Research note:** the `platform_job_smoke` DQN config does not learn (0 wins against random and greedy; loops or
   loses quickly); use it only as a pipeline check.
 

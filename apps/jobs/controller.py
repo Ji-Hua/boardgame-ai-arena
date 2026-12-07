@@ -19,6 +19,9 @@ Layout under ``<data root>/jobs``:
 Registered checkpoints are copied to ``<data root>/models/<sha>.pt`` and listed in
 ``<data root>/catalog-jobs.json``, which the model index discovers. Registration
 never changes champions, rosters or the MLflow database.
+A cancelled (or timed-out) training Job registers the checkpoints it saved before stopping, from the manifest the
+Job process writes on SIGTERM; those catalog entries carry ``interrupted: true``. The Job stays cancelled and its
+on_success steps do not run.
 """
 from __future__ import annotations
 
@@ -377,6 +380,12 @@ class Controller:
         fields = dict(exit_code=exit_code, finished=self.clock())
         if job['cancel_requested']:
             fields.update(status='cancelled', error=job['error'] or 'cancelled')
+            if (self.runs / identifier / 'manifest.json').is_file():
+                try:
+                    fields['registered'] = self.register(job, interrupted=True)
+                except Exception as exc:
+                    log.exception('registration of interrupted checkpoints failed for %s', identifier)
+                    fields['error'] += f'; saved checkpoints not registered: {exc}'
         elif exit_code == 0:
             try:
                 fields.update(status='succeeded', registered=self.register(job))
@@ -413,7 +422,7 @@ class Controller:
         return job['id']
 
     # ---- registration -----------------------------------------------------------------------
-    def register(self, job):
+    def register(self, job, interrupted=False):
         run = self.runs / job['id']
         manifest = run / 'manifest.json'
         if not manifest.is_file():
@@ -444,7 +453,9 @@ class Controller:
                                 **(dict(run_ref=dict(source='legacy', run_id=job['id'])) if readable else {}),
                                 output_semantics=item.get('output_semantics'),
                                 source_commit=job['spec']['source']['commit'],
-                                selection_reason='registered by platform Job', metadata=item.get('metadata') or {}))
+                                selection_reason='saved before the platform Job was cancelled; training incomplete'
+                                if interrupted else 'registered by platform Job',
+                                **(dict(interrupted=True) if interrupted else {}), metadata=item.get('metadata') or {}))
             registered.append(item['sha256'])
         self._append_catalog(entries)
         return registered

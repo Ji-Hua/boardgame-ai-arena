@@ -116,6 +116,17 @@ Holdout collection (2026-12-06, design 6.5 `collect_holdout`):
   produced nothing). Seeds used outside Jobs (2026102102 for the architecture benchmark) are named in the description.
 - Job detail shows the dataset (family, positions, symmetry groups, exclusions, path, SHA-256) and the rule that a
   holdout used for tuning is no longer independent.
+Checkpoints of cancelled Jobs (2026-12-06, design 6.2 "已写出的 checkpoint 保留并标记为中断"):
+- The Job process handles SIGTERM (cancel or timeout: `docker stop -t 30`, forwarded by `--init`): the trainer
+  subprocess is killed, and `train_dqn` / `train_cnn_experiment` write `manifest.json` with `interrupted: true`
+  listing the checkpoints already saved; a file that cannot be loaded (cut off mid-write) is skipped and named in
+  `skipped`. Exit code 143, event `interrupted`. A finished run still fails on an unreadable checkpoint.
+- The controller registers a cancelled Job's manifest like a successful one (SHA-verified immutable copy, catalog
+  entry) with `interrupted: true` and selection reason "saved before the platform Job was cancelled; training
+  incomplete". The Job stays `cancelled` with `registered` filled; on_success steps do not run. A manifest that fails
+  verification leaves the Job cancelled with `saved checkpoints not registered: ...` in its error.
+- Job detail says how many saved checkpoints were registered; model detail warns that the checkpoint is interrupted
+  and marks the platform Job entry. Failed Jobs (non-zero exit without a cancel) still register nothing.
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

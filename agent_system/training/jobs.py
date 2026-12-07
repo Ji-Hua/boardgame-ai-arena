@@ -11,6 +11,10 @@ everything to the Job run directory (``/job/run``):
 * ``manifest.json`` - every produced checkpoint with its SHA-256, metadata and
   output semantics, used by the controller to register immutable copies.
 
+On SIGTERM (a cancellation or timeout; ``docker run --init`` forwards ``docker stop``) a training entrypoint stops
+its trainer, lists the checkpoints already written in a manifest marked ``interrupted`` (files that cannot be
+loaded, e.g. cut off mid-write, are skipped and named) and exits with 143, so the controller can register them.
+
 ``ENTRYPOINTS`` is plain metadata and imports nothing heavy, so the controller
 can validate submissions without torch.
 """
@@ -20,6 +24,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -67,6 +72,17 @@ CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_s
                        'action_space_version', 'action_count', 'created_at', 'model_config')
 
 
+INTERRUPTED_EXIT = 143
+
+
+class Interrupted(Exception):
+    """Raised in the Job process by SIGTERM."""
+
+
+def _terminate(signum, frame):
+    raise Interrupted()
+
+
 class Events:
     def __init__(self, run: Path):
         self.path = run / 'events.jsonl'
@@ -88,18 +104,45 @@ def infer_semantics(metadata: dict) -> str | None:
     return 'q_values' if 'dqn' in algorithm else 'policy_logits'
 
 
-def write_manifest(run: Path, semantics: str | None, directory: Path | None = None, known: dict | None = None) -> list[dict]:
-    """List checkpoints; semantics come from the caller, a diagnosis of the same SHA, or the recorded algorithm."""
+def write_manifest(run: Path, semantics: str | None, directory: Path | None = None, known: dict | None = None,
+                   interrupted: bool = False) -> list[dict]:
+    """List checkpoints; semantics come from the caller, a diagnosis of the same SHA, or the recorded algorithm.
+    After an interruption a checkpoint that cannot be loaded is skipped (and named) instead of failing."""
     import torch
-    rows = []
+    rows, skipped = [], []
     for path in sorted((directory or run / 'checkpoints').glob('*.pt')):
-        raw = torch.load(path, map_location='cpu', weights_only=True)
+        try:
+            raw = torch.load(path, map_location='cpu', weights_only=True)
+        except Exception:
+            if not interrupted:
+                raise
+            skipped.append(str(path.relative_to(run)))
+            continue
         metadata = {k: raw.get(k) for k in CHECKPOINT_METADATA}
         digest = sha256(path)
         rows.append(dict(file=str(path.relative_to(run)), sha256=digest, metadata=metadata,
                          output_semantics=semantics or (known or {}).get(digest) or infer_semantics(metadata)))
-    (run / 'manifest.json').write_text(json.dumps(dict(checkpoints=rows), indent=2))
+    manifest = dict(checkpoints=rows)
+    if interrupted:
+        manifest.update(interrupted=True, skipped=skipped)
+    (run / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     return rows
+
+
+def dqn_manifest(job: dict, run: Path, interrupted: bool = False) -> list[dict]:
+    import yaml
+    algorithm = str((yaml.safe_load(job['config']) or {}).get('algorithm', 'dqn'))
+    return write_manifest(run, 'q_values' if 'dqn' in algorithm else None, interrupted=interrupted)
+
+
+def cnn_manifest(job: dict, run: Path, interrupted: bool = False) -> list[dict]:
+    output = run / 'experiment'
+    diagnoses = output / 'diagnoses.json'
+    try:
+        known = {d['sha256']: d.get('output_semantics') for d in json.loads(diagnoses.read_text())} if diagnoses.exists() else {}
+    except ValueError:  # rewritten after every checkpoint; may be cut off by the interruption
+        known = {}
+    return write_manifest(run, None, output / 'checkpoints', known, interrupted=interrupted)
 
 
 def train_dqn(job: dict, run: Path, events: Events):
@@ -118,8 +161,7 @@ def train_dqn(job: dict, run: Path, events: Events):
     events.emit('process', command='scripts/train_dqn.py', device=device, template_agent_id=template_agent)
     subprocess.run([sys.executable, '-u', 'scripts/train_dqn.py', '--config', str(path),
                     '--checkpoint-dir', config['checkpoint_dir'], '--device', device], check=True)
-    algorithm = str(config.get('algorithm', 'dqn'))
-    return write_manifest(run, 'q_values' if 'dqn' in algorithm else None)
+    return dqn_manifest(job, run)
 
 
 def train_cnn_experiment(job: dict, run: Path, events: Events):
@@ -135,9 +177,7 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
     events.emit('process', command='scripts/train_cnn_repair.py', method=next(
         (k for k in ('alphazero', 'research', 'distillation', 'teacher') if k in experiment), 'cnn_dqn'))
     subprocess.run([sys.executable, '-u', 'scripts/train_cnn_repair.py', '--config', str(path)], check=True)
-    diagnoses = output / 'diagnoses.json'
-    known = {d['sha256']: d.get('output_semantics') for d in json.loads(diagnoses.read_text())} if diagnoses.exists() else {}
-    return write_manifest(run, None, output / 'checkpoints', known)
+    return cnn_manifest(job, run)
 
 
 def gate_roster(config: dict, data_root: str) -> tuple[dict, dict]:
@@ -300,6 +340,8 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
            'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
            'collect_holdout': collect_holdout}
+# How each training entrypoint lists what it saved when it is interrupted.
+MANIFESTS = {'train_dqn': dqn_manifest, 'train_cnn_experiment': cnn_manifest}
 
 
 def main(path: str) -> int:
@@ -308,8 +350,15 @@ def main(path: str) -> int:
     run.mkdir(parents=True, exist_ok=True)
     events = Events(run)
     events.emit('started', entrypoint=job['entrypoint'], source_commit=job['source']['commit'])
+    signal.signal(signal.SIGTERM, _terminate)
     try:
         checkpoints = RUNNERS[job['entrypoint']](job, run, events)
+    except Interrupted:
+        # subprocess.run has killed the trainer; a second signal must not cut the manifest short.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        rows = MANIFESTS[job['entrypoint']](job, run, interrupted=True) if job['entrypoint'] in MANIFESTS else []
+        events.emit('interrupted', checkpoints=[c['sha256'] for c in rows])
+        return INTERRUPTED_EXIT
     except Exception as exc:
         events.emit('failed', error=f'{type(exc).__name__}: {exc}')
         raise

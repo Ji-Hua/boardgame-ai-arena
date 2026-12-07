@@ -49,13 +49,13 @@ const seasonEntry = { season: 's1', agent: 'C-resnet_seed-42', name: 'C-resnet_s
 const v1Model = { ...model, ranked: true, seasons: [seasonEntry], evidence: [{ record: { training_experiment: '/home/jihua/quoridor-data/experiments/cnn-test/01-arm' } }], warnings: [] }
 const unsupported = { ...model, id: 'b'.repeat(64), sha256: 'b'.repeat(64), aliases: ['Unsupported'], analyzable: false, ranked: false, seasons: [], evidence: [] }
 const jobRow = { id: 'job-1', name: 'repro-A', entrypoint: 'train_cnn_experiment', experiment: 'cnn-test', status: 'succeeded', created: 1761900000, registered: [sha], spec: { source: { commit: 'c'.repeat(40) }, resources: { gpu: true } } }
-function mockV1() {
+function mockV1(detail: object = v1Model) {
   const calls: string[] = []
   const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
   vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
     const url = String(input); calls.push(url)
     if (url === '/api/v1/models') return reply({ models: [v1Model, unsupported], count: 2, sources: [], warnings: [], summary: { total: 2, available: 2, sha_verified: 0, analyzable: 1, playable: 0, research_playable: 0, ranked: 1, deployed: 0 } })
-    if (url === `/api/v1/models/${sha}`) return reply(v1Model)
+    if (url === `/api/v1/models/${sha}`) return reply(detail)
     if (url === `/api/v1/models/${sha}/diagnoses`) return reply({ sha256: sha, warnings: [], diagnoses: [{ source: 'experiments/e/arm/diagnoses.json', model_id: 'arm_ep1', games: 50, wins: 38, losses: 12, tactical_wins: 18, tactical_count: 18, missed_immediate_win: 0, immediate_win_available: 38 }] })
     if (url === '/api/v1/experiments') return reply({ experiments: [{ id: 'cnn-test', modified: 1761900000, arms: ['01-arm'], reports: ['report.md'], has_assessment: true, catalogs: [] }], warnings: [] })
     if (url === '/api/v1/experiments/cnn-test') return reply({ id: 'cnn-test', modified: 1761900000, arms: ['01-arm'], reports: [{ path: 'report.md', size: 8, truncated: false, text: '# Result' }], has_assessment: false, catalogs: [], assessment: null, files: [], models: [{ sha256: sha, aliases: ['C-resnet'], arms: ['01-arm'], architecture: 'cnn', output_semantics: 'policy_logits', ranked: true, seasons: [seasonEntry] }], warnings: [] })
@@ -122,6 +122,15 @@ describe('research shell and URL contracts', () => {
     expect(screen.getByRole('link', { name: 'cnn-test' }).getAttribute('href')).toBe('/experiments/cnn-test')
     expect(screen.getByRole('link', { name: runId }).getAttribute('href')).toContain('run=' + encodeURIComponent(runId))
   })
+  it('marks a checkpoint saved before its training Job was cancelled', async () => {
+    mockV1({ ...v1Model, evidence: [{ record: { training_job: 'job-c', experiment: 'exp-c', source_commit: 'c'.repeat(40), interrupted: true } }] })
+    mount(`/models/${sha}`)
+    expect(await screen.findByText(/中断的 checkpoint：训练任务被取消前保存/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: /训练来源/ }))
+    expect(screen.getByRole('link', { name: 'job-c' }).getAttribute('href')).toBe('/jobs/job-c')
+    expect(screen.getByText(/取消前保存（中断）/)).toBeTruthy()
+  })
+
   it('filters the model library by one capability state without inferring others', async () => {
     mockV1()
     mount('/models?state=ranked')
