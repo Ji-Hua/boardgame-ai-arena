@@ -175,6 +175,37 @@ sys.exit(jobs.main(sys.argv[1]))
         self.assertNotIn('evaluate_checkpoints', jobs.MANIFESTS)
         self.assertEqual(set(jobs.MANIFESTS), {k for k, v in jobs.ENTRYPOINTS.items() if v['kind'] == 'train'})
 
+    def test_holdout_evaluation_scores_registered_cnn_checkpoints(self):
+        from agent_system.training.dqn.checkpoint import save_checkpoint
+        from agent_system.training.dqn.model import CNNQNetwork
+        run = self.run_dir / 'run'
+        run.mkdir()
+        collected = self.holdout_job(seed=8)
+        jobs.collect_holdout(collected, run, jobs.Events(run))
+        dataset = run / 'heldout' / 'heldout.pt'
+        (self.run_dir / 'models').mkdir()
+        network = CNNQNetwork(cnn_channels=[2, 2])
+        staging = self.run_dir / 'policy.pt'
+        save_checkpoint(staging, network, checkpoint_id='c', agent_id='a', training_step=1, episode_count=1,
+                        obs_version='dqn_obs_cnn_v1', algorithm='policy_distillation', model_arch='cnn', cnn_channels=[2, 2])
+        sha = jobs.sha256(staging)
+        staging.rename(self.run_dir / 'models' / f'{sha}.pt')
+        out = self.run_dir / 'eval'
+        out.mkdir()
+        job = dict(config=dict(checkpoints=[sha], dataset=str(dataset), dataset_sha256=jobs.sha256(dataset)), data_root=self.tmp.name)
+        self.assertEqual(jobs.evaluate_holdout(job, out, jobs.Events(out)), [])
+        row = json.loads((out / 'holdout.json').read_text())[0]
+        self.assertEqual((row['sha256'], row['dataset_sha256'], row['output_semantics']), (sha, jobs.sha256(dataset), 'policy_logits'))
+        self.assertEqual(row['positions'], json.loads((run / 'dataset.json').read_text())['metadata']['validation_positions'])
+        for key in ('strict_action_agreement', 'equivalent_optimal_action_rate', 'd1_agreement'):
+            self.assertTrue(0 <= row[key] <= 1)
+        self.assertGreaterEqual(row['equivalent_optimal_action_rate'], row['strict_action_agreement'])
+        self.assertIsNotNone(row['cross_entropy'])
+        for bad in (dict(job['config'], dataset_sha256='0' * 64), dict(job['config'], dataset='/etc/hostname'),
+                    dict(job['config'], checkpoints=['abc']), dict(job['config'], checkpoints=['f' * 64])):
+            with self.assertRaises(ValueError, msg=bad):
+                jobs.evaluate_holdout(dict(job, config=bad), out, jobs.Events(out))
+
     def test_failure_is_recorded_as_an_event(self):
         job = dict(id='job-x', entrypoint='evaluate_checkpoints', config={'checkpoints': []}, run_dir=str(self.run_dir),
                    data_root=self.tmp.name, source=dict(commit='c' * 40), resources=dict(gpu=False))

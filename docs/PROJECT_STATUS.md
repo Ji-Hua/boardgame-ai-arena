@@ -16,7 +16,7 @@
   dependencies/priority (done 2026-12-06), post-success steps (done 2026-12-06), `collect_holdout` (done 2026-12-06), registration of checkpoints written by cancelled Jobs (done 2026-12-06).
 - **Second audit 2026-12-06 (after the follow-ups):** deployment, backups, model store and tests are consistent.
   Since 2026-11-22 the platform has only run acceptance drills (16 of 18 live Jobs); no model beats the frozen D2
-  policy CNN. Next: D2 holdout agreement as a Job, gate protocol v2 (larger fresh book, search candidates), then
+  policy CNN. Next: D2 holdout agreement as a Job (done 2026-12-06), gate protocol v2 (larger fresh book, search candidates), then
   research through Jobs. Docker images and old one-off snapshots in `~/quoridor-backups` await a retention decision.
 - **Research note:** the `platform_job_smoke` DQN config does not learn (0 wins against random and greedy; loops or
   loses quickly); use it only as a pipeline check.

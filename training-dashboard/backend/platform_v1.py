@@ -69,6 +69,23 @@ def diagnoses_index(data_root):
     return index, warnings
 
 
+def holdout_index(data_root):
+    """Checkpoint SHA -> every D2 holdout evaluation (evaluate_holdout Jobs) of exactly that SHA."""
+    root = Path(data_root).resolve()
+    index, warnings = {}, []
+    for path in sorted(root.glob('jobs/runs/*/holdout.json')):
+        try:
+            rows = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            warnings.append(f'{path.relative_to(root)}: {exc}')
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            sha = row.get('sha256') if isinstance(row, dict) else None
+            if isinstance(sha, str) and len(sha) == 64:
+                index.setdefault(sha, []).append(dict(row, source=str(path.relative_to(root)), job=path.parent.name))
+    return index, warnings
+
+
 def _ranked(row, rankings):
     seasons = rankings.get(row['sha256'], [])
     return dict(row, ranked=bool(seasons), seasons=seasons)
@@ -129,8 +146,8 @@ def install(app):
         def find():
             if not (len(sha) == 64 and all(c in '0123456789abcdef' for c in sha)):
                 raise ValueError('Model identity must be a full lowercase SHA-256')
-            index, warnings = diagnosis_cache.get(lambda: diagnoses_index(data_root))
-            return dict(sha256=sha, diagnoses=index.get(sha, []), warnings=warnings)
+            (index, warnings), (holdout, more) = diagnosis_cache.get(lambda: (diagnoses_index(data_root), holdout_index(data_root)))
+            return dict(sha256=sha, diagnoses=index.get(sha, []), holdout=holdout.get(sha, []), warnings=warnings + more)
         return call(find)
 
     @router.get('/experiments')

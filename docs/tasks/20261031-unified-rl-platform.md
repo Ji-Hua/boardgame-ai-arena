@@ -127,6 +127,18 @@ Checkpoints of cancelled Jobs (2026-12-06, design 6.2 "已写出的 checkpoint �
   verification leaves the Job cancelled with `saved checkpoints not registered: ...` in its error.
 - Job detail says how many saved checkpoints were registered; model detail warns that the checkpoint is interrupted
   and marks the platform Job entry. Failed Jobs (non-zero exit without a cancel) still register nothing.
+D2 holdout agreement (2026-12-06, design section 7 checkpoint level "D2 留出集严格/等价最优一致率"):
+- `evaluate_holdout` (CPU) scores registered CNN checkpoints (`dqn_obs_cnn_v1`) on a `collect_holdout` dataset under
+  the data root (`dataset_sha256` pins it): strict D2 agreement, D2 equivalent-optimal rate, D1 agreement, immediate
+  wins taken / available, and cross-entropy for policy logits only (`agent_system/evaluation/holdout.py`). The action is
+  the argmax under the legal mask, as the Arena agent plays, so Q-value checkpoints are scored too. Output
+  `holdout.json`. `evaluate_heldout_policy` (architecture benchmark) is unchanged.
+- on_success step `holdout:<collect_holdout Job id>` (the collection must have succeeded) queues it on the final
+  checkpoint with that dataset's path and SHA.
+- `/api/v1/models/{sha}/diagnoses` returns `holdout` (every `jobs/runs/*/holdout.json` row of the SHA). The model
+  diagnosis tab and Job detail show the table; collection and evaluation Jobs list every evaluation of the same
+  dataset (`holdout_uses`), with the reminder that a holdout used to pick checkpoints is no longer independent.
+  New-Job pages prefill from a collection (用这个留出集评测) or a model (新建留出集评测).
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

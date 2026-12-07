@@ -6,7 +6,7 @@ then oldest first. Nothing is preempted: priority only orders the queue.
 
 A training Job may carry ``spec.on_success``, a list of steps run on its final registered checkpoint once it
 succeeds: ``arena:<gate id>`` (gate evaluation, published as a ladder season), ``diagnose`` and ``evaluate``
-(the entrypoint templates). Each step is queued as its own CPU Job with ``spec.parent`` set; the parent records
+(the entrypoint templates) and ``holdout:<collect_holdout Job id>`` (D2 holdout agreement on that dataset). Each step is queued as its own CPU Job with ``spec.parent`` set; the parent records
 what was queued, or why not, in ``follow_ups``. Registration itself always happens and is not a step; promotion
 is never automatic.
 
@@ -61,7 +61,8 @@ PRIORITY = (-10, 10)
 MAX_AFTER = 20
 MAX_STEPS = 5
 GATE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}\Z')
-STEP_ENTRYPOINTS = dict(arena='run_arena_matrix', diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints')
+STEP_ENTRYPOINTS = dict(arena='run_arena_matrix', diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints',
+                        holdout='evaluate_holdout')
 
 
 def _sha256(path):
@@ -201,9 +202,20 @@ class Controller:
                     self.git.show(commit, f'agent_system/evaluation/arena/gates/{argument}.json')
                 except KeyError:
                     raise ValueError(f'Gate protocol {argument} does not exist at {commit[:12]}') from None
+            elif kind == 'holdout':
+                self._holdout_dataset(argument)
             elif kind not in ('diagnose', 'evaluate') or argument:
-                raise ValueError(f'Unknown on_success step {step!r}: use arena:<gate id>, diagnose or evaluate')
+                raise ValueError(f'Unknown on_success step {step!r}: use arena:<gate id>, diagnose, evaluate or holdout:<Job id>')
         return steps
+
+    def _holdout_dataset(self, identifier):
+        """Path and SHA-256 of the dataset a succeeded collect_holdout Job produced."""
+        other = self.store.get(identifier) if identifier else None
+        record = self.runs / str(identifier) / 'dataset.json'
+        if other is None or other['entrypoint'] != 'collect_holdout' or other['status'] != 'succeeded' or not record.is_file():
+            raise ValueError(f'holdout:{identifier} must name a succeeded collect_holdout Job')
+        dataset = json.loads(record.read_text())
+        return str(self.runs / identifier / dataset['file']), dataset['sha256']
 
     def _run_steps(self, job, registered):
         """Queue each on_success step on the final registered checkpoint; never fail the parent."""
@@ -219,6 +231,13 @@ class Controller:
             entrypoint = STEP_ENTRYPOINTS[kind]
             if kind == 'arena':
                 config = dict(candidates=[sha], names={sha: job['name']}, gate=argument, workers=4)
+            elif kind == 'holdout':
+                try:
+                    path, digest = self._holdout_dataset(argument)
+                except ValueError as exc:
+                    results.append(dict(step=step, error=str(exc)))
+                    continue
+                config = dict(checkpoints=[sha], dataset=path, dataset_sha256=digest)
             else:
                 config = json.loads(json.dumps(ENTRYPOINTS[entrypoint]['template']))
                 config['checkpoints'] = [sha]
@@ -530,10 +549,29 @@ class Controller:
         if job['dataset'] and job['dataset'].get('file'):
             job['dataset']['path'] = str(run / job['dataset']['file'])  # host path, for training configs
         try:
+            job['holdout'] = json.loads((run / 'holdout.json').read_text()) if (run / 'holdout.json').exists() else []
+        except ValueError:
+            job['holdout'] = []  # rewritten after every checkpoint; may be mid-write
+        digest = (job['dataset'] or {}).get('sha256') or (job['holdout'][0]['dataset_sha256'] if job['holdout'] else None)
+        if digest:
+            # Every evaluation of a holdout counts against its independence; show how often this one was used.
+            job['holdout_uses'] = self._holdout_uses(digest)
+        try:
             job['mlflow'] = json.loads((run / 'mlflow.json').read_text()) if (run / 'mlflow.json').exists() else None
         except ValueError:
             job['mlflow'] = None
         return job
+
+    def _holdout_uses(self, digest):
+        uses = []
+        for other in self.store.listing(limit=100000):
+            if other['entrypoint'] != 'evaluate_holdout' or other['status'] in ('failed', 'cancelled'):
+                continue
+            pinned = json.loads(other['spec']['config']).get('dataset_sha256')
+            rows = self.runs / other['id'] / 'holdout.json'
+            if pinned == digest or (pinned is None and rows.is_file() and digest in rows.read_text()):
+                uses.append(other['id'])
+        return uses
 
     def _checkpoints(self, run):
         """Saved checkpoints in training order: the manifest (with SHA-256) once written, the files before that.

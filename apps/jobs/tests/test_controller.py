@@ -417,6 +417,35 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNone(self.controller.detail(first['id'])['dataset'])
         self.assertEqual(detail['dataset']['path'], str(run / 'heldout' / 'heldout.pt'))
 
+    def collected_holdout(self, seed=21):
+        job = self.controller.submit(dict(entrypoint='collect_holdout', config=dict(training_state_keys='/data/k.json', seed=seed)))
+        self.controller.tick()
+        run = self.root / 'jobs' / 'runs' / job['id']
+        (run / 'dataset.json').write_text(json.dumps(dict(file='heldout/heldout.pt', sha256='e' * 64, metadata={})))
+        self.finish(self.controller.store.get(job['id']))
+        self.controller.tick()
+        return job, run
+
+    def test_holdout_step_evaluates_the_final_checkpoint_on_a_collected_dataset(self):
+        with self.assertRaises(ValueError):
+            self.submit(on_success=['holdout:job-missing'])
+        collect, collect_run = self.collected_holdout()
+        job = self.submit(name='cand', on_success=[f"holdout:{collect['id']}"])
+        sha = self.train_to_success(job)
+        follow = self.controller.store.get(job['id'])['follow_ups'][0]
+        child = self.controller.store.get(follow['id'])
+        self.assertEqual(child['entrypoint'], 'evaluate_holdout')
+        self.assertEqual(json.loads(child['spec']['config']),
+                         dict(checkpoints=[sha], dataset=str(collect_run / 'heldout' / 'heldout.pt'), dataset_sha256='e' * 64))
+        self.controller.tick()
+        run = self.root / 'jobs' / 'runs' / child['id']
+        (run / 'holdout.json').write_text(json.dumps([dict(sha256=sha, dataset_sha256='e' * 64, strict_action_agreement=0.5)]))
+        self.finish(self.controller.store.get(child['id']))
+        self.controller.tick()
+        detail = self.controller.detail(child['id'])
+        self.assertEqual((detail['holdout'][0]['strict_action_agreement'], detail['holdout_uses']), (0.5, [child['id']]))
+        self.assertEqual(self.controller.detail(collect['id'])['holdout_uses'], [child['id']])
+
     def test_tampered_checkpoint_fails_registration(self):
         job = self.submit()
         self.controller.tick()
