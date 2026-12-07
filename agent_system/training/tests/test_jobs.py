@@ -92,6 +92,36 @@ class JobEntrypointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jobs.evaluate_checkpoints(dict(config=config, data_root=self.tmp.name), self.run_dir, events)
 
+    def holdout_job(self, **config):
+        keys = self.run_dir / 'keys.json'
+        if not keys.exists():
+            keys.write_text(json.dumps(['0' * 64]))
+        config = dict(dict(training_state_keys=str(keys), seed=7, episodes=2, workers=1, max_plies=4, random_prefix_max=2), **config)
+        return dict(id='job-h', config=config, data_root=self.tmp.name, resources=dict(gpu=False, cpus=4), source=dict(commit='c' * 40))
+
+    def test_holdout_settings_are_validated(self):
+        settings, _ = jobs.holdout_config(self.holdout_job()['config'], self.tmp.name)
+        self.assertEqual((settings['source_game_family'], settings['episode_start'], settings['exploration']), ('heldout-7', 1_000_000, 0.2))
+        for bad in (dict(seed=None), dict(seed=True), dict(seed='7'), dict(training_state_keys='/etc/hostname'),
+                    dict(training_state_keys=self.tmp.name + '/missing.json'), dict(episodes=0), dict(workers=50),
+                    dict(exploration=1.5), dict(max_plies=2.5)):
+            with self.assertRaises(ValueError, msg=bad):
+                jobs.holdout_config(self.holdout_job(**bad)['config'], self.tmp.name)
+
+    def test_holdout_collection_records_dataset_hashes(self):
+        run = self.run_dir / 'run'
+        run.mkdir()
+        self.assertEqual(jobs.collect_holdout(self.holdout_job(), run, jobs.Events(run)), [])
+        record = json.loads((run / 'dataset.json').read_text())
+        self.assertEqual(record['sha256'], jobs.sha256(run / 'heldout' / 'heldout.pt'))
+        self.assertEqual(record['training_state_keys']['sha256'], jobs.sha256(self.run_dir / 'keys.json'))
+        self.assertEqual((record['metadata']['source_game_family'], record['metadata']['teacher_depth']), ('heldout-7', 2))
+        self.assertGreater(record['metadata']['validation_positions'], 0)
+        data = torch.load(record['path'], weights_only=True)
+        self.assertEqual(len(data['validation']['obs']), record['metadata']['validation_positions'])
+        events = [json.loads(x)['event'] for x in (run / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(events, ['process', 'dataset'])
+
     def test_failure_is_recorded_as_an_event(self):
         job = dict(id='job-x', entrypoint='evaluate_checkpoints', config={'checkpoints': []}, run_dir=str(self.run_dir),
                    data_root=self.tmp.name, source=dict(commit='c' * 40), resources=dict(gpu=False))

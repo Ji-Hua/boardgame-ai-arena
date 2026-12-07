@@ -103,6 +103,18 @@ Post-success steps (2026-12-06, design 6.1 `on_success` and 6.6):
 - Job pages: 新建任务 offers the three steps for training entrypoints; the detail lists the steps, links the queued
   Jobs (or shows why one was not queued), and a step Job links back to its parent.
 - Checkpoint-independent chains use `after`; `on_success` only covers what needs the SHA produced by the run.
+Holdout collection (2026-12-06, design 6.5 `collect_holdout`):
+- `collect_holdout` (CPU) runs `collect_heldout_dataset` (the code behind `scripts/collect_cnn_architecture_holdout.py`):
+  fresh D2-labelled games of source-game family `heldout-<seed>` (episodes from 1,000,000), dropping every position
+  whose symmetry group is in `training_state_keys` (a file under the data root). Settings are validated (integer seed,
+  bounded episodes / workers / plies, probabilities in [0, 1]); workers are capped by the Job's CPUs.
+- Output in the run directory: `heldout/heldout.pt`, `metadata.json`, `games.jsonl.gz`, and `dataset.json` with the
+  SHA-256 of the dataset, the games and the training keys, the settings and the source commit. Training configs and
+  `run_cnn_architecture_benchmark.py --holdout` can point at that path (it is under the data root).
+- The controller refuses a seed already used by a queued, running or succeeded holdout Job (a failed or cancelled one
+  produced nothing). Seeds used outside Jobs (2026102102 for the architecture benchmark) are named in the description.
+- Job detail shows the dataset (family, positions, symmetry groups, exclusions, path, SHA-256) and the rule that a
+  holdout used for tuning is no longer independent.
 ## Verification commands and observed results
 - `npm run typecheck`, `npm run test:ui` (55 passed), `npm run build`: passed before and after the split.
 - Backend (documented command, see docs/WORKSPACES.md): 134 run, all passed, 1 optional skip; with `ARENA_REPLAY_TEST_ROOT` set, 0 skipped. An earlier run reported a `backend.test_mlflow` import error only because `training-dashboard` was missing from `PYTHONPATH`; the test imports the local adapter, not the MLflow package. Five new tests pass.

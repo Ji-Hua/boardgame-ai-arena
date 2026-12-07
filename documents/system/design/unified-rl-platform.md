@@ -188,6 +188,7 @@ jobs/<id>/
 
 - 新增 `agent_system/training/jobs.py`：用薄适配器包装现有函数，统一参数（config dict、output dir、event sink、seed），不改训练算法本身。
 - 首批 entrypoint：`train_dqn`、`train_policy_distillation`、`train_policy_rl`（DAgger/PPO/PPO+模仿/自我博弈/DDQN）、`train_alphazero_lite`、`evaluate_checkpoints`（复用 `evaluate_cnn_repair`）、`run_arena_matrix`（复用 `run_benchmark_matrix`）、`diagnose_checkpoint`、`collect_holdout`。
+- 实现情况（2026-12-06）：`collect_holdout` 已作为 CPU Job 上线，产出 `heldout/heldout.pt` 和带 SHA 的 `dataset.json`；同一种子只能成功采集一次。
 
 ### 6.6 后处理链
 

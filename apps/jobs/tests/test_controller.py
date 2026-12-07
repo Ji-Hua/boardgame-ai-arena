@@ -396,6 +396,26 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(record['follow_ups'][0], dict(step='evaluate', error='source commit is gone'))
         self.assertEqual(record['follow_ups'][1]['step'], 'diagnose')
 
+    def test_holdout_seeds_are_used_once_and_the_dataset_is_shown(self):
+        keys = {'training_state_keys': '/data/keys.json'}
+        first = self.controller.submit(dict(entrypoint='collect_holdout', config=dict(keys, seed=11)))
+        self.assertFalse(first['spec']['resources']['gpu'])
+        for bad in (dict(keys, seed=11), dict(keys, seed=None), dict(keys, seed=True)):
+            with self.assertRaises(ValueError, msg=bad):
+                self.controller.submit(dict(entrypoint='collect_holdout', config=bad))
+        with self.assertRaises(ValueError):
+            self.controller.submit(dict(entrypoint='collect_holdout', config=dict(keys, seed=12), on_success=['diagnose']))
+        self.controller.cancel(first['id'])
+        again = self.controller.submit(dict(entrypoint='collect_holdout', config=dict(keys, seed=11)))  # the cancelled one produced nothing
+        self.controller.tick()
+        run = self.root / 'jobs' / 'runs' / again['id']
+        (run / 'dataset.json').write_text(json.dumps(dict(sha256='d' * 64, metadata=dict(validation_positions=5))))
+        self.finish(self.controller.store.get(again['id']))
+        self.controller.tick()
+        detail = self.controller.detail(again['id'])
+        self.assertEqual((detail['status'], detail['registered'], detail['dataset']['sha256']), ('succeeded', [], 'd' * 64))
+        self.assertIsNone(self.controller.detail(first['id'])['dataset'])
+
     def test_tampered_checkpoint_fails_registration(self):
         job = self.submit()
         self.controller.tick()

@@ -52,7 +52,17 @@ ENTRYPOINTS = {
                                                    {'name': 'minimax_d1', 'type': 'minimax', 'depth': 1}],
                   'games_per_opponent': 20, 'max_steps': 3000, 'seed': 42},
         description='Registered checkpoints (full SHA) against fixed opponents; DQN checkpoint agents, argmax.'),
+    'collect_holdout': dict(
+        kind='collect', gpu=False, format='json', title='Holdout 数据集采集（D2 标注，排除训练局面）',
+        template={'training_state_keys': '/home/jihua/quoridor-data/experiments/cnn-distillation-20261020/shared-data/training-state-keys.json',
+                  'seed': None, 'episodes': 200, 'workers': 4, 'max_plies': 3000, 'random_prefix_max': 24,
+                  'exploration': 0.2, 'random_pawn_probability': 0.7},
+        description='agent_system.training.dqn.distillation.collect_heldout_dataset: fresh D2-labelled games of a new '
+                    'source-game family (heldout-<seed>), dropping every position whose symmetry group is in the training '
+                    'state keys. Choose a seed no Job has used (the controller refuses repeats; 2026102102 was the '
+                    'architecture benchmark holdout). Writes heldout/heldout.pt and dataset.json with SHA-256s.'),
 }
+HOLDOUT_KNOBS = dict(episodes=(1, 5000), workers=(1, 12), max_plies=(1, 3000), random_prefix_max=(0, 200))
 CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_step', 'observation_version',
                        'action_space_version', 'action_count', 'created_at', 'model_config')
 
@@ -196,6 +206,48 @@ def diagnose_checkpoints(job: dict, run: Path, events: Events):
     return []
 
 
+def holdout_config(config: dict, data_root: str) -> tuple[dict, Path]:
+    """Validated collection settings; the source-game family and episode offset follow from the seed."""
+    seed = config.get('seed')
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError('seed must be an integer (choose one no other holdout used)')
+    keys = Path(str(config.get('training_state_keys') or ''))
+    if not keys.is_file() or not keys.resolve().is_relative_to(Path(data_root)):
+        raise ValueError('training_state_keys must be an existing file under the data root')
+    template = ENTRYPOINTS['collect_holdout']['template']
+    settings = dict(seed=seed, episode_start=1_000_000, source_game_family=f'heldout-{seed}')
+    for key, (low, high) in HOLDOUT_KNOBS.items():
+        value = config.get(key, template[key])
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f'{key} must be an integer within [{low}, {high}]')
+        settings[key] = value
+    for key in ('exploration', 'random_pawn_probability'):
+        value = config.get(key, template[key])
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+            raise ValueError(f'{key} must be within [0, 1]')
+        settings[key] = float(value)
+    return settings, keys
+
+
+def collect_holdout(job: dict, run: Path, events: Events):
+    from agent_system.training.dqn.distillation import collect_heldout_dataset
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    settings, keys = holdout_config(config, job['data_root'])
+    settings['workers'] = min(settings['workers'], max(1, int(job['resources'].get('cpus', 4))))
+    events.emit('process', command='collect_heldout_dataset', family=settings['source_game_family'],
+                episodes=settings['episodes'], workers=settings['workers'])
+    folder = run / 'heldout'
+    metadata = collect_heldout_dataset(settings, folder, keys)
+    record = dict(path=str(folder / 'heldout.pt'), sha256=sha256(folder / 'heldout.pt'), metadata=metadata,
+                  games=dict(path=str(folder / 'games.jsonl.gz'), sha256=sha256(folder / 'games.jsonl.gz')),
+                  training_state_keys=dict(path=str(keys), sha256=sha256(keys)), settings=settings,
+                  source_commit=job['source']['commit'])
+    (run / 'dataset.json').write_text(json.dumps(record, indent=2))
+    events.emit('dataset', sha256=record['sha256'], positions=metadata['validation_positions'],
+                groups=metadata['validation_symmetry_groups'])
+    return []
+
+
 def load_train_script(path='scripts/train_dqn.py'):
     """Import scripts/train_dqn.py as a module (it is a script, not a package member)."""
     spec = importlib.util.spec_from_file_location('train_dqn_script', path)
@@ -245,7 +297,8 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 
 
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
-           'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints}
+           'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
+           'collect_holdout': collect_holdout}
 
 
 def main(path: str) -> int:
