@@ -439,6 +439,46 @@ class ControllerTests(unittest.TestCase):
         self.controller.tick()
         self.assertEqual(self.controller.store.get(running['id'])['status'], 'cancelled')
 
+    def test_cancelled_training_registers_the_checkpoints_it_saved(self):
+        job = self.submit(name='stopped', experiment='exp-c', on_success=['diagnose'])
+        self.controller.tick()
+        self.controller.cancel(job['id'])
+        run = self.root / 'jobs' / 'runs' / job['id']
+        (run / 'checkpoints').mkdir()
+        (run / 'checkpoints' / 'ep1.pt').write_bytes(b'i')
+        sha = hashlib.sha256(b'i').hexdigest()
+        (run / 'manifest.json').write_text(json.dumps(dict(interrupted=True, skipped=[], checkpoints=[dict(file='checkpoints/ep1.pt', sha256=sha)])))
+        self.finish(self.controller.store.get(job['id']), 143)
+        self.controller.tick()
+        record = self.controller.store.get(job['id'])
+        self.assertEqual((record['status'], record['registered'], record['follow_ups']), ('cancelled', [sha], []))
+        self.assertTrue((self.root / 'models' / f'{sha}.pt').exists())
+        entry = json.loads((self.root / 'catalog-jobs.json').read_text())['models'][0]
+        self.assertEqual((entry['sha256'], entry['interrupted'], entry['training_job']), (sha, True, job['id']))
+        self.assertIn('cancelled', entry['selection_reason'])
+        self.assertEqual([j['entrypoint'] for j in self.controller.store.listing()].count('diagnose_checkpoint'), 0)
+
+    def test_cancelled_job_without_or_with_a_bad_manifest(self):
+        plain = self.submit()
+        self.controller.tick()
+        self.controller.cancel(plain['id'])
+        self.finish(self.controller.store.get(plain['id']), 143)
+        bad = self.submit()
+        self.controller.tick()
+        self.controller.tick()
+        self.controller.cancel(bad['id'])
+        run = self.root / 'jobs' / 'runs' / bad['id']
+        (run / 'checkpoints').mkdir()
+        (run / 'checkpoints' / 'ep1.pt').write_bytes(b'x')
+        (run / 'manifest.json').write_text(json.dumps(dict(interrupted=True, checkpoints=[dict(file='checkpoints/ep1.pt', sha256='0' * 64)])))
+        self.controller.tick()
+        self.assertEqual(self.controller.store.get(plain['id'])['registered'], [])
+        self.finish(self.controller.store.get(bad['id']), 143)
+        self.controller.tick()
+        record = self.controller.store.get(bad['id'])
+        self.assertEqual((record['status'], record['registered']), ('cancelled', []))
+        self.assertIn('saved checkpoints not registered', record['error'])
+
     def test_restart_reconciles_running_lost_and_interrupted_jobs(self):
         alive, lost = self.submit(), self.submit('evaluate_checkpoints')
         self.controller.tick()

@@ -90,6 +90,14 @@ it('shows the holdout dataset of a collection Job',async()=>{
  expect(screen.getByText(/已排除训练对称组 68714 个/)).toBeTruthy()
 })
 
+it('says which checkpoints a cancelled Job registered',async()=>{
+ mock({'/api/v1/jobs/job-1':()=>({...job,status:'cancelled',error:'cancelled',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],registered:['b'.repeat(64)]}),
+  '/api/v1/jobs/job-1/metrics':()=>({status:'cancelled',metrics:[],alerts:[]})})
+ at('/jobs/job-1')
+ expect(await screen.findByText(/取消前已保存的 1 个 checkpoint 已登记/)).toBeTruthy()
+ expect(screen.getByRole('link',{name:/模型 bbbbbb/})).toBeTruthy()
+})
+
 it('prefills an evaluation Job with the model SHA',async()=>{
  const sha='a'.repeat(64)
  mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{evaluate_checkpoints:{title:'Eval',gpu:false,format:'json',template:{checkpoints:[],opponents:[]},description:'e'}}})})
