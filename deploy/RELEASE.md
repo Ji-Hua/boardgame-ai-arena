@@ -26,7 +26,9 @@ tests while building), gateway `quoridor-agent-preview-ui:platform-<commit>` (`d
    (with `VERIFY_JOBS_DATA` pointing at a throwaway directory: only one controller may use a data root).
 2. On Training from a clean worktree at the commit: `npm run build`, then build the two images.
 3. `cp -r deploy/release ~/quoridor-releases/<name>`, write `release.env` from `release.env.example`, add
-   release-specific checks to `checks.d/` and one-off steps to `hooks.d/` if needed.
+   release-specific checks to `checks.d/` and one-off steps to `hooks.d/` if needed. Standing hooks ship with the
+   template: `probes.sh` (probe suites) and `gate-books.sh` (opening books of gate protocols with a `book_recipe`);
+   both write once and fail the deploy if an existing file differs.
 4. `~/quoridor-releases/<name>/deploy.sh`. It refuses while a Job is preparing or running, saves the current unit,
    compose files and env files (both hosts) in `previous/` once, exports the source snapshot, runs hooks, restarts the
    controller, recreates platform/gateway/redirect (and the Lab when `LAB_CATALOG` is set), restarts the Training

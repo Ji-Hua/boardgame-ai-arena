@@ -80,6 +80,37 @@ class JobEntrypointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jobs.gate_roster(bad, '/data')
 
+    def test_gate_v2_candidates_may_search_with_several_budgets(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        a = 'a' * 64
+        roster, gate = jobs.gate_roster({'gate': 'gate-v2', 'names': {a: 'az'}, 'candidates': [
+            a, {'sha256': a, 'search': {'simulations': 50}}, {'sha256': a, 'search': {'simulations': 200, 'c_puct': 2}},
+            {'sha256': a, 'search': {'simulations': 50}}]}, '/data')
+        self.assertEqual((gate['id'], gate['pairs'], len(gate['book_sha256'])), ('gate-v2', 200, 64))
+        agents = roster['agents'][:3]
+        self.assertEqual([x['id'] for x in agents], ['az', 'cand-aaaaaaaaaaaa-mcts50', 'cand-aaaaaaaaaaaa-mcts200'])
+        self.assertEqual([x['algo']['type'] for x in agents], ['dqn', 'mcts', 'mcts'])
+        self.assertEqual(agents[2]['algo']['params'], dict(checkpoint=f'/data/models/{a}.pt', sha256=a, device='cpu', c_puct=2.0, simulations=200))
+        self.assertEqual(len(roster['matchups']), 3 * len(gate['agents']))
+        for bad in ({'sha256': a, 'search': {}}, {'sha256': a, 'search': {'simulations': 0}}, {'sha256': a, 'search': {'simulations': 10.5}},
+                    {'sha256': a, 'search': {'simulations': 10, 'temperature': 1}}, {'sha256': 'abc'}, {'sha256': a, 'extra': 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
+
+    def test_gate_book_must_match_the_protocol(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        job = dict(config={'gate': 'gate-v2', 'candidates': ['a' * 64]}, data_root='/data', resources=dict(cpus=4))
+        from unittest import mock
+        with mock.patch.object(jobs, 'sha256', return_value='0' * 64), self.assertRaises(ValueError) as caught:
+            jobs.run_arena_matrix(job, self.run_dir, jobs.Events(self.run_dir))
+        self.assertIn('does not match its protocol', str(caught.exception))
+
     def test_diagnosis_validates_identities_and_book_location(self):
         events = jobs.Events(self.run_dir)
         for config in ({'checkpoints': []}, {'checkpoints': ['a' * 64], 'book': '/etc/passwd'}):

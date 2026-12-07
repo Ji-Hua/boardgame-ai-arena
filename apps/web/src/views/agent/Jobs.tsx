@@ -18,7 +18,7 @@ export function DiagnosisTable({rows,source=false}:{rows:Obj[];source?:boolean})
  return <div className="aw-table"><table><thead><tr><th>{source?'来源':'Checkpoint'}</th><th>开发对局 胜 / 负</th><th>探针集</th><th>错过立即获胜</th><th>重复率</th><th>决策耗时</th></tr></thead><tbody>{rows.map((d:Obj,i:number)=>{const c=d.counts??d;return <tr key={(d.source??'')+(d.sha256??d.model_id)+i}><td>{source?<>{d.source}<small>{d.model_id}</small></>:d.sha256?<Link to={'/models/'+d.sha256}>{d.model_id}</Link>:d.model_id}<small>{d.output_semantics??'语义未记录'}{d.search?' · 搜索':''}</small></td><td>{c.wins??'—'} / {c.losses??'—'}<small>{d.games} 局 · {d.unique_openings??'—'} 个开局</small></td><td><ProbeSummary d={d}/></td><td>{c.missed_immediate_win??'—'} / {c.immediate_win_available??'—'}</td><td>{fmt(d.repetition_rate,3)}</td><td>{fmt(d.mean_decision_ms,2)} ms</td></tr>})}</tbody></table></div>
 }
 /** on_success steps: arena:<gate>, diagnose, evaluate, each queued as its own Job on the final registered checkpoint. */
-const STEPS:[string,string][]=[['arena:gate-v1','门槛评测 gate-v1（结果发布为天梯评测批次）'],['diagnose','诊断（开发对局 + 探针集）'],['evaluate','固定对手评测']]
+const STEPS:[string,string][]=[['arena:gate-v2','门槛评测 gate-v2（200 对新开局，结果发布为天梯评测批次）'],['arena:gate-v1','门槛评测 gate-v1（旧协议，便于和历史批次对比）'],['diagnose','诊断（开发对局 + 探针集）'],['evaluate','固定对手评测']]
 const stepLabel=(step:string)=>step.startsWith('arena:')?'门槛评测 '+step.slice(6):step.startsWith('holdout:')?'留出集评测 '+step.slice(8):step==='diagnose'?'诊断':step==='evaluate'?'评测':step
 const pct=(v:unknown)=>typeof v==='number'?(v*100).toFixed(1)+'%':'—'
 /** D2 holdout agreement rows (evaluate_holdout). Rates are of the argmax action under the legal mask. */
