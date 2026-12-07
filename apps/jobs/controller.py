@@ -516,6 +516,8 @@ class Controller:
             job['dataset'] = json.loads((run / 'dataset.json').read_text()) if (run / 'dataset.json').exists() else None
         except ValueError:
             job['dataset'] = None
+        if job['dataset'] and job['dataset'].get('file'):
+            job['dataset']['path'] = str(run / job['dataset']['file'])  # host path, for training configs
         try:
             job['mlflow'] = json.loads((run / 'mlflow.json').read_text()) if (run / 'mlflow.json').exists() else None
         except ValueError:

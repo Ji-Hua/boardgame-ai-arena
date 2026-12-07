@@ -409,12 +409,13 @@ class ControllerTests(unittest.TestCase):
         again = self.controller.submit(dict(entrypoint='collect_holdout', config=dict(keys, seed=11)))  # the cancelled one produced nothing
         self.controller.tick()
         run = self.root / 'jobs' / 'runs' / again['id']
-        (run / 'dataset.json').write_text(json.dumps(dict(sha256='d' * 64, metadata=dict(validation_positions=5))))
+        (run / 'dataset.json').write_text(json.dumps(dict(file='heldout/heldout.pt', sha256='d' * 64, metadata=dict(validation_positions=5))))
         self.finish(self.controller.store.get(again['id']))
         self.controller.tick()
         detail = self.controller.detail(again['id'])
         self.assertEqual((detail['status'], detail['registered'], detail['dataset']['sha256']), ('succeeded', [], 'd' * 64))
         self.assertIsNone(self.controller.detail(first['id'])['dataset'])
+        self.assertEqual(detail['dataset']['path'], str(run / 'heldout' / 'heldout.pt'))
 
     def test_tampered_checkpoint_fails_registration(self):
         job = self.submit()

@@ -238,8 +238,9 @@ def collect_holdout(job: dict, run: Path, events: Events):
                 episodes=settings['episodes'], workers=settings['workers'])
     folder = run / 'heldout'
     metadata = collect_heldout_dataset(settings, folder, keys)
-    record = dict(path=str(folder / 'heldout.pt'), sha256=sha256(folder / 'heldout.pt'), metadata=metadata,
-                  games=dict(path=str(folder / 'games.jsonl.gz'), sha256=sha256(folder / 'games.jsonl.gz')),
+    # Files are relative to the run directory (mounted elsewhere in the container); the controller resolves them.
+    record = dict(file='heldout/heldout.pt', sha256=sha256(folder / 'heldout.pt'), metadata=metadata,
+                  games=dict(file='heldout/games.jsonl.gz', sha256=sha256(folder / 'games.jsonl.gz')),
                   training_state_keys=dict(path=str(keys), sha256=sha256(keys)), settings=settings,
                   source_commit=job['source']['commit'])
     (run / 'dataset.json').write_text(json.dumps(record, indent=2))

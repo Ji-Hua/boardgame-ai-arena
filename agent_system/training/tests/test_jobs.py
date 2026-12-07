@@ -117,7 +117,8 @@ class JobEntrypointTests(unittest.TestCase):
         self.assertEqual(record['training_state_keys']['sha256'], jobs.sha256(self.run_dir / 'keys.json'))
         self.assertEqual((record['metadata']['source_game_family'], record['metadata']['teacher_depth']), ('heldout-7', 2))
         self.assertGreater(record['metadata']['validation_positions'], 0)
-        data = torch.load(record['path'], weights_only=True)
+        self.assertEqual((record['file'], record['games']['file']), ('heldout/heldout.pt', 'heldout/games.jsonl.gz'))
+        data = torch.load(run / record['file'], weights_only=True)
         self.assertEqual(len(data['validation']['obs']), record['metadata']['validation_positions'])
         events = [json.loads(x)['event'] for x in (run / 'events.jsonl').read_text().splitlines()]
         self.assertEqual(events, ['process', 'dataset'])

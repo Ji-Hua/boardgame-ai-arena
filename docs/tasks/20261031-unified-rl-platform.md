@@ -109,8 +109,9 @@ Holdout collection (2026-12-06, design 6.5 `collect_holdout`):
   whose symmetry group is in `training_state_keys` (a file under the data root). Settings are validated (integer seed,
   bounded episodes / workers / plies, probabilities in [0, 1]); workers are capped by the Job's CPUs.
 - Output in the run directory: `heldout/heldout.pt`, `metadata.json`, `games.jsonl.gz`, and `dataset.json` with the
-  SHA-256 of the dataset, the games and the training keys, the settings and the source commit. Training configs and
-  `run_cnn_architecture_benchmark.py --holdout` can point at that path (it is under the data root).
+  files (relative to the run directory), the SHA-256 of the dataset, the games and the training keys, the settings and
+  the source commit. Job detail resolves the host path (`<data root>/jobs/runs/<id>/heldout/heldout.pt`), which training
+  configs and `run_cnn_architecture_benchmark.py --holdout` can use (it is under the data root).
 - The controller refuses a seed already used by a queued, running or succeeded holdout Job (a failed or cancelled one
   produced nothing). Seeds used outside Jobs (2026102102 for the architecture benchmark) are named in the description.
 - Job detail shows the dataset (family, positions, symmetry groups, exclusions, path, SHA-256) and the rule that a
