@@ -13,7 +13,7 @@ from agent_system.analysis.state import ENGINE, Move, Position, build_state
 from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, backup, search_batch
 from agent_system.training.dqn.action_space import encode_engine_action
 from agent_system.training.dqn.alphazero_lite import (
-    actor_hash, collect, initialize, policy_value_loss, reflect_examples, train_alphazero,
+    actor_hash, calibrate, collect, initialize, policy_value_loss, reflect_examples, train_alphazero,
 )
 from agent_system.training.dqn.checkpoint import load_checkpoint, save_checkpoint
 from agent_system.training.dqn.model import CNNQNetwork
@@ -232,3 +232,54 @@ def test_collection_terminal_targets_follow_each_recorded_player():
         assert episode_rows[-1]['outcome'] == 1.
         assert episode_rows[-2]['outcome'] == -1.
         assert all(r['outcome'] == (1. if r['player'] == winner else -1.) for r in episode_rows)
+
+
+@pytest.mark.parametrize('arch', [{'source': 'hidden', 'width': 4}, {'source': 'conv', 'width': 3}])
+def test_value_arch_keeps_actor_and_round_trips(tmp_path, arch):
+    torch.manual_seed(0)
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    path = tmp_path/'parent.pt'
+    save_checkpoint(path, parent, model_arch='cnn', algorithm='policy_distillation')
+    network = initialize(path, hashlib.sha256(path.read_bytes()).hexdigest(), arch)
+    assert network.value_arch == arch and actor_hash(network) == actor_hash(parent)
+    x = torch.randn(3, 7, 9, 9)
+    policy, value = network.forward_policy_value(x)
+    assert torch.equal(policy, parent(x)) and bool((value == 0).all())  # zero output layer
+    torch.nn.init.normal_(network.value_head[2].weight)
+    saved = tmp_path/'valued.pt'
+    save_checkpoint(saved, network, model_arch='cnn', algorithm='value_calibration')
+    loaded = load_checkpoint(saved)
+    assert loaded.model_config['cnn_value_arch'] == arch and loaded.network.value_arch == arch
+    assert torch.allclose(loaded.network.forward_policy_value(x)[1], network.forward_policy_value(x)[1])
+    with pytest.raises(ValueError, match='value_arch differs'):
+        initialize(saved, hashlib.sha256(saved.read_bytes()).hexdigest(), {'source': 'conv', 'width': 9})
+
+
+def test_value_arch_validation():
+    for bad in ({'source': 'policy', 'width': 4}, {'source': 'conv', 'width': 0}, {'width': True}, {'source': 'conv', 'width': 4, 'x': 1}):
+        with pytest.raises(ValueError):
+            CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch=bad)
+    legacy = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True)
+    assert legacy.value_arch is None and isinstance(legacy.value_head, torch.nn.Linear)
+
+
+@pytest.mark.parametrize('arch', [None, {'source': 'conv', 'width': 8}])
+def test_calibrate_fits_a_learnable_target_without_touching_the_actor(arch):
+    torch.manual_seed(1)
+    network = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch=arch)
+    n = 800
+    # Reflection-symmetric observations, so all four calibration views share the target; the target is a
+    # fixed linear function of the value head's own input features, hence learnable by either head.
+    obs = torch.randn(n, 7, 9, 9)
+    obs = (obs + obs.flip(-1) + obs.flip(-2) + obs.flip(-1, -2)) / 2
+    with torch.no_grad():
+        features = network.value_features(obs)
+        score = features @ torch.randn(features.shape[1])
+    outcome = torch.sign(score - score.median())
+    data = {'obs': obs, 'legal': torch.ones(n, 209, dtype=torch.bool), 'pi': torch.full((n, 209), 1 / 209),
+            'outcome': outcome, 'episode': torch.arange(n) // 4}
+    before = actor_hash(network)
+    report = calibrate(network, data, {'calibration_lr': .01, 'calibration_epochs': 60}, 'cpu', ComputeMeter('cpu'))
+    assert actor_hash(network) == before and report['value_arch'] == arch
+    assert report['fallback'] is None and report['heldout']['mse'] < report['history'][0]['zero_mse']
+    assert report['value_parameters'] == sum(p.numel() for p in network.value_head.parameters())

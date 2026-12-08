@@ -27,7 +27,7 @@ from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
 from .demonstrations import symmetry_key
 from .distillation import reflect_batch, reflection_permutation
-from .model import CNNQNetwork
+from .model import CNNQNetwork, normalize_value_arch, value_output_layer
 from .opponent import GreedyOpponent
 from .policy_research import ComputeMeter, observation, mask, write_json
 
@@ -53,19 +53,21 @@ def prefix_action(engine, state, rng):
     return rng.choice(pawns if pawns and (not walls or rng.random() < .7) else walls)
 
 
-def initialize(parent_path, parent_sha256):
+def initialize(parent_path, parent_sha256, value_arch=None):
     if hashlib.sha256(Path(parent_path).read_bytes()).hexdigest() != parent_sha256:
         raise ValueError("Parent checkpoint checksum mismatch")
     parent = load_checkpoint(parent_path).network
     if not isinstance(parent, CNNQNetwork) or parent.hierarchical:
         raise ValueError("AlphaZero-lite requires the existing flat CNN policy")
     if parent.value_head is not None:
+        if value_arch is not None and normalize_value_arch(value_arch) != parent.value_arch:
+            raise ValueError("value_arch differs from the parent's value head; calibrate from an actor-only checkpoint")
         return parent
     network = CNNQNetwork(in_channels=parent.in_channels, cnn_channels=parent.cnn_channels,
         action_count=parent.action_count, dense_width=parent.dense_width,
-        activation=parent.activation, value_head=True)
+        activation=parent.activation, value_head=True, value_arch=value_arch)
     missing, unexpected = network.load_state_dict(parent.state_dict(), strict=False)
-    if set(missing) != {"value_head.weight", "value_head.bias"} or unexpected:
+    if not missing or any(not k.startswith("value_head.") for k in missing) or unexpected:
         raise ValueError("Unexpected parent parameter mismatch")
     assert actor_hash(network) == actor_hash(parent)
     return network
@@ -205,22 +207,30 @@ def calibrate(network, data, config, device, meter):
     for p in network.value_head.parameters():
         p.requires_grad_(True)
     x, targets = data["obs"], data["outcome"].to(device)
-    features = []
-    with torch.inference_mode(), meter.measure("calibration_features_seconds"):
-        for fx, fy in ((False, False), (True, False), (False, True), (True, True)):
-            blocks = []
-            for start in range(0, len(x), 512):
-                subset = slice(start, start + 512)
-                obs, _, _ = reflect_examples(x[subset].to(device), data["legal"][subset].to(device), data["pi"][subset].to(device), fx, fy)
-                hidden = network.head[1](network.head[0](network.conv(obs).flatten(1)))
-                blocks.append(hidden.detach())
-            features.append(torch.cat(blocks))
-    # Clone outside inference_mode so linear autograd can save these constants.
-    features = [v.clone() for v in features]
+    reflections = ((False, False), (True, False), (False, True), (True, True))
+    cache = network.value_arch is None  # 256-d hidden features fit in memory; conv features are computed per batch
+
+    def features_for(ids, reflection):
+        fx, fy = reflections[reflection]
+        rows = ids.cpu()
+        with torch.no_grad():
+            obs, _, _ = reflect_examples(x[rows].to(device), data["legal"][rows].to(device), data["pi"][rows].to(device), fx, fy)
+            return network.value_features(obs)
+
+    if cache:
+        with meter.measure("calibration_features_seconds"):
+            everything = torch.arange(len(x), device=device)
+            cached = [torch.cat([features_for(everything[s:s + 512], r) for s in range(0, len(x), 512)]) for r in range(4)]
+        features_for = lambda ids, reflection: cached[reflection][ids]  # noqa: E731
+
+    def predict(ids):
+        return torch.cat([network.value_head(features_for(ids[s:s + 4096], 0)).squeeze(-1).tanh()
+                          for s in range(0, len(ids), 4096)])
     train_ids = torch.where(~validation)[0].to(device)
     val_ids = torch.where(validation)[0].to(device)
     mean = float(targets[train_ids].mean())
-    optimizer = torch.optim.Adam(network.value_head.parameters(), lr=config["calibration_lr"])
+    optimizer = torch.optim.AdamW(network.value_head.parameters(), lr=config["calibration_lr"],
+                                  weight_decay=config.get("calibration_weight_decay", 0.))
     best, selected_epoch, history = float("inf"), 0, []
     best_state = copy.deepcopy(network.value_head.state_dict())
     updates = 0
@@ -230,8 +240,7 @@ def calibrate(network, data, config, device, meter):
             with meter.measure("calibration_update_seconds"):
                 for offset in range(0, len(order), 512):
                     ids = order[offset:offset + 512]
-                    hidden = features[(updates % 4)][ids]
-                    pred = network.value_head(hidden).squeeze(-1).tanh()
+                    pred = network.value_head(features_for(ids, updates % 4)).squeeze(-1).tanh()
                     loss = (pred - targets[ids]).square().mean()
                     optimizer.zero_grad(set_to_none=True)
                     loss.backward()
@@ -239,7 +248,7 @@ def calibrate(network, data, config, device, meter):
                     optimizer.step()
                     updates += 1
         with torch.no_grad():
-            prediction = network.value_head(features[0][val_ids]).squeeze(-1).tanh()
+            prediction = predict(val_ids)
             metrics = value_metrics(prediction, targets[val_ids], mean)
         history.append({"epoch": epoch, **metrics})
         if metrics["mse"] < best:
@@ -252,10 +261,11 @@ def calibrate(network, data, config, device, meter):
     if selected_epoch == 0 or best >= reference:
         fallback = "training_outcome_mean" if history[0]["train_mean_mse"] < history[0]["zero_mse"] else "zero"
         with torch.no_grad():
-            network.value_head.weight.zero_()
-            network.value_head.bias.fill_(float(np.arctanh(np.clip(mean, -.999, .999))) if fallback == "training_outcome_mean" else 0.)
+            for p in network.value_head.parameters():
+                p.zero_()
+            value_output_layer(network.value_head).bias.fill_(float(np.arctanh(np.clip(mean, -.999, .999))) if fallback == "training_outcome_mean" else 0.)
     with torch.no_grad():
-        final = value_metrics(network.value_head(features[0][val_ids]).squeeze(-1).tanh(), targets[val_ids], mean)
+        final = value_metrics(predict(val_ids), targets[val_ids], mean)
     assert actor_hash(network) == before, "Calibration modified the policy"
     for p in network.parameters():
         p.requires_grad_(True)
@@ -263,7 +273,8 @@ def calibrate(network, data, config, device, meter):
         "train_examples": len(train_ids), "validation_examples": len(val_ids),
         "train_games": len(data["episode"][~validation].unique()),
         "validation_games": len(data["episode"][validation].unique()),
-        "gradient_updates": updates, "actor_sha256": before, "history": history}
+        "gradient_updates": updates, "actor_sha256": before, "history": history,
+        "value_arch": network.value_arch, "value_parameters": sum(p.numel() for p in network.value_head.parameters())}
 
 
 def train_alphazero(cfg, config, output, checkpoint_callback):
@@ -271,7 +282,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     np.random.seed(cfg.seed)
     rng = random.Random(config["batch_seed"])
     device, meter = cfg.device, ComputeMeter(cfg.device)
-    network = initialize(config["parent_checkpoint"], config["parent_sha256"]).to(device).eval()
+    network = initialize(config["parent_checkpoint"], config["parent_sha256"], config.get("value_arch")).to(device).eval()
     initial_actor = actor_hash(network)
     calibration_mode = config["phase"] == "calibration"
     if not calibration_mode:
