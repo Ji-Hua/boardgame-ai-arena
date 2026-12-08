@@ -44,7 +44,9 @@ ENTRYPOINTS = {
         template={'candidates': [], 'names': {}, 'gate': 'gate-v2', 'workers': 4},
         description='Registered checkpoints against a versioned gate protocol with scripts/run_benchmark_matrix.py. A candidate '
                     'is a full SHA or {"sha256", "name", "search": {"simulations": 100}} for PUCT over a checkpoint with a '
-                    'calibrated value head. gate-v2: 200 fresh paired openings (gate-v1: 25). A complete result is '
+                    'calibrated value head; "search": {..., "value": "path-v1"} keeps the policy priors and uses the fixed '
+                    'shortest-path leaf value instead (any policy-logit checkpoint). gate-v2: 200 fresh paired openings '
+                    '(gate-v1: 25). A complete result is '
                     'published as a new ladder season named by the Job id.'),
     'diagnose_checkpoint': dict(
         kind='evaluate', gpu=False, format='json', title='Checkpoint 诊断（开发对局 + 战术题）',
