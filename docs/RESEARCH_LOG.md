@@ -67,3 +67,12 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 - Conclusion: value accuracy is not the bottleneck; the search-versus-D2 regression must be diagnosed
   before further value work. No promotion. Details:
   [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+- Step 3, diagnosis (read-only on Dev): the search-versus-D2 "regression" came from search breaking
+  deterministic cycle draws; wins against D2 were 2–12 of 400 for every candidate. A three-parameter
+  shortest-path value (`path-v1`) beats every network value head on validation MSE (0.427 vs Cmlp 0.559).
+- gate-v3 (`4780e94`): gate-v2 book and seed, no Minimax D1, a tie-randomised D2 (`minimax_d2_ties`),
+  and reports split wins, decisive win rate, cycle draws and other draws.
+- Step 4, Job `job-20261208-174749-f64163` on gate-v3: with the frozen actor's priors and the path value,
+  PUCT improves monotonically with budget. Decisive win rate against `minimax_d2_ties`: argmax 0.7%,
+  MCTS50 20.4%, MCTS100 33.4%, MCTS200 54.0% (201–171); the network value (Cmlp + MCTS100) reaches 4.0%.
+  The value network's features, not search, are the bottleneck. No promotion.
