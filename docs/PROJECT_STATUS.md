@@ -18,6 +18,7 @@
   Since 2026-11-22 the platform has only run acceptance drills (16 of 18 live Jobs); no model beats the frozen D2
   policy CNN. Next: D2 holdout agreement as a Job (done 2026-12-06), gate protocol v2 (larger fresh book, search candidates; done 2026-12-06, book published by the release hook), then
   research through Jobs. Docker images and old one-off snapshots in `~/quoridor-backups` await a retention decision.
+- **Research (2026-12-08):** AlphaZero-lite round 2 ran through Jobs (value data, then MLP value capacity). Value fit improved, play did not: against Minimax D2 PUCT search scores below the actor-only D2 CNN and gets worse with more simulations. Next: diagnose that regression with a network-free heuristic value ([alphazero-lite.md](../documents/agent/training/alphazero-lite.md)). The frozen D2 policy CNN is still the best model.
 - **Research note:** the `platform_job_smoke` DQN config does not learn (0 wins against random and greedy; loops or
   loses quickly); use it only as a pipeline check.
 
