@@ -50,3 +50,20 @@ The planned A/B/C comparison is **architecture-only**:
 
 See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 [policy-distillation document](../documents/agent/training/cnn-policy-distillation.md).
+
+## 2026-12-07/08 — AlphaZero-lite round 2 (actor frozen, platform Jobs)
+
+- Experiment `alphazero-lite-r2` (MLflow `platform/alphazero-lite-r2`), configs in
+  `agent_system/training/configs/cnn_alphazero_lite_r2/`, all evaluated on gate-v2
+  (200 fresh paired openings, 400 games per pairing, pair-level CI about ±0.096).
+- Step 1, value data: 4,096 calibration games (prefix 24 or 48) improved validation MSE only slightly over
+  the 1,024-game linear head; no measurable difference in games.
+- Step 2, value capacity: MLP value heads on the frozen hidden layer (`2456f419…`) and conv features
+  (`285d900a…`) cut validation MSE by 13.4% and 16.9% relative to constant 0 (linear: 7.0%) on the same
+  games. Against Greedy no candidate is distinguishable from the actor-only D2 CNN (0.608). Against
+  Minimax D2 every search candidate scores below the actor-only CNN (0.163) and the MLP heads degrade
+  monotonically with simulations (Hmlp 0.121 → 0.066 from 50 to 200). Conclusions hold on the 130 openings
+  not touched by calibration self-play.
+- Conclusion: value accuracy is not the bottleneck; the search-versus-D2 regression must be diagnosed
+  before further value work. No promotion. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
