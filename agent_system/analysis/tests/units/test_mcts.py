@@ -1,6 +1,7 @@
 """Decision Lab / Arena share the search, checkpoint and outcome perspective."""
 import hashlib
 import json
+import math
 
 import pytest
 import torch
@@ -79,3 +80,56 @@ def test_uncalibrated_checkpoint_rejected_and_arena_cost_counts(model, tmp_path)
     assert report['status'] == 'complete'
     assert report['matrix']['test_az']['greedy']['decision_diagnostics']['simulations'] == 24
     json.dumps(report, allow_nan=False)
+
+
+def _policy_checkpoint(tmp_path, algorithm='policy_distillation', semantics='policy_logits'):
+    torch.manual_seed(0)
+    network = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    path = tmp_path / f'{algorithm}.pt'
+    summary = {'output_semantics': semantics} if semantics else {}
+    save_checkpoint(path, network, model_arch='cnn', algorithm=algorithm, eval_summary=summary)
+    return str(path), hashlib.sha256(path.read_bytes()).hexdigest(), network
+
+
+@pytest.mark.parametrize('seat', [1, 2])
+def test_path_value_uses_rust_distances_from_the_player_to_move(seat):
+    from quoridor_engine import RuleEngine
+    from agent_system.runtime.search.puct import PATH_VALUES, path_value
+    a, b, c = weights = PATH_VALUES['path-v1']
+    topology = RuleEngine.standard().topology
+    # P1 two steps from its goal row, P2 eight; P1 has placed two walls.
+    state = build_state(Position(pawns=((4, 6), (4, 8)), walls_remaining=(8, 10), turn=seat,
+                                 walls=[{'x': 0, 'y': 3, 'orientation': 'horizontal'},
+                                        {'x': 6, 'y': 3, 'orientation': 'horizontal'}]))
+    expected = math.tanh(a * 6 - b * 2 + c) if seat == 1 else math.tanh(-a * 6 + b * 2 + c)
+    assert path_value(state, weights, topology) == pytest.approx(expected)
+    start = build_state(Position(turn=seat))
+    assert path_value(start, weights, topology) == pytest.approx(math.tanh(c))
+
+
+def test_path_value_search_keeps_network_priors_without_a_value_head(tmp_path):
+    from agent_system.runtime.search.puct import PathValueEvaluator, Node
+    from quoridor_engine import RuleEngine
+    checkpoint, digest, network = _policy_checkpoint(tmp_path)
+    scorer = MCTSScorer(checkpoint, digest, simulations=9, value='path-v1')
+    assert isinstance(scorer.evaluator, PathValueEvaluator)
+    position = Position(pawns=((4, 6), (4, 8)), walls_remaining=(10, 10))
+    candidates = scorer.score(_serialize_state(build_state(position)))
+    assert sum(v for _, v in candidates) == 9
+    assert scorer.last_stats['simulations'] == 9 and scorer.last_stats['forward_batches'] >= 1
+    root = Node(build_state(position), RuleEngine.standard())
+    (prior, value), = scorer.evaluator([root])
+    with torch.inference_mode():
+        logits = network(torch.from_numpy(root.obs)[None])[0]
+    expected = logits.masked_fill(~torch.from_numpy(root.legal), -torch.inf).softmax(-1).numpy()
+    assert prior == pytest.approx(expected, abs=1e-6) and value > 0
+    with pytest.raises(ValueError, match='Unknown path value'):
+        MCTSScorer(checkpoint, digest, value='path-v0')
+
+
+def test_path_value_search_rejects_action_value_checkpoints(tmp_path):
+    checkpoint, digest, _ = _policy_checkpoint(tmp_path, algorithm='dqn', semantics=None)
+    with pytest.raises(ValueError, match='policy logits'):
+        MCTSScorer(checkpoint, digest, value='path-v1')
+    with pytest.raises(ValueError, match='calibration'):
+        MCTSScorer(checkpoint, digest)

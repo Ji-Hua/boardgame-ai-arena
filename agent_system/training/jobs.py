@@ -190,6 +190,7 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
 
 
 SEARCH_LIMITS = dict(simulations=(1, 2000), c_puct=(0.01, 20.0), max_depth=(1, 512))
+SEARCH_VALUES = ('network', 'path-v1')  # leaf values: the value head, or a fixed PATH_VALUES formula
 
 
 def _candidate(item, names):
@@ -201,17 +202,23 @@ def _candidate(item, names):
         raise ValueError('candidates must be full SHA-256 identities or {sha256, name?, search?} objects')
     search = item.get('search')
     if search is not None:
-        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS):
-            raise ValueError('search needs simulations (and optionally c_puct, max_depth)')
+        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value'}:
+            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value)')
+        if search.get('value', 'network') not in SEARCH_VALUES:
+            raise ValueError(f'search value must be one of {SEARCH_VALUES}')
+        leaf = search.get('value')
+        search = {k: v for k, v in search.items() if k != 'value'}
         for key, value in search.items():
             low, high = SEARCH_LIMITS[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
                     or (key != 'c_puct' and value != int(value)):
                 raise ValueError(f'search {key} must be within [{low}, {high}]')
         search = {k: (float(v) if k == 'c_puct' else int(v)) for k, v in sorted(search.items())}
+        if leaf not in (None, 'network'):
+            search['value'] = leaf
     sha = item['sha256']
     name = item.get('name') or (names.get(sha) if search is None else None) or \
-        f"cand-{sha[:12]}" + (f"-mcts{search['simulations']}" if search else '')
+        f"cand-{sha[:12]}" + (f"-mcts{search['simulations']}" + (f"-{search['value']}" if 'value' in search else '') if search else '')
     return sha, search, name
 
 

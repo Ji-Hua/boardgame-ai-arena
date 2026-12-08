@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 import torch
-from quoridor_engine import RuleEngine
+from quoridor_engine import RuleEngine, calculation
 
 from agent_system.training.dqn.action_space import ACTION_COUNT, encode_engine_action
 from agent_system.training.dqn.observation_cnn import encode_observation_cnn
@@ -101,6 +101,50 @@ class TorchEvaluator:
                 raise ValueError("Non-finite policy/value output")
             probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
             values = value.cpu().numpy()
+        self.stats.update(model_evaluations=len(nodes), forward_batches=1,
+                          inference_wall_seconds=time.monotonic() - start)
+        return list(zip(probs, values))
+
+
+# Network-free leaf values: tanh(a * (opponent distance - own distance) + b * (own walls - opponent walls) + c),
+# from the player to move. Shortest paths come from the Rust engine. Weights are fixed per version so results
+# stay reproducible; documents/agent/training/alphazero-lite.md records how each version was fitted.
+PATH_VALUES = {"path-v1": (0.0999, 0.0435, 0.0352)}
+
+
+def path_value(state, weights, topology):
+    a, b, c = weights
+    me = state.current_player
+    them = me.opponent()
+    own = calculation.shortest_path_len(state, me, topology)
+    other = calculation.shortest_path_len(state, them, topology)
+    if own is None or other is None:
+        raise ValueError("Path value needs a path to goal for both players")
+    return math.tanh(a * (other - own) + b * (state.walls_remaining(me) - state.walls_remaining(them)) + c)
+
+
+class PathValueEvaluator:
+    """Policy priors from a network, leaf values from shortest paths: isolates the search from any value head."""
+
+    def __init__(self, network, value="path-v1", device="cpu", engine=None):
+        if value not in PATH_VALUES:
+            raise ValueError(f"Unknown path value {value!r}; known: {sorted(PATH_VALUES)}")
+        self.network, self.device, self.weights = network, device, PATH_VALUES[value]
+        self.topology = (engine or RuleEngine.standard()).topology
+        self.stats = Counter()
+
+    def __call__(self, nodes):
+        if not nodes:
+            return []
+        start = time.monotonic()
+        with torch.inference_mode():
+            obs = torch.from_numpy(np.stack([n.obs for n in nodes])).to(self.device)
+            legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
+            logits = self.network(obs)
+            if not bool(torch.isfinite(logits).all()):
+                raise ValueError("Non-finite policy output")
+            probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
+        values = [path_value(n.state, self.weights, self.topology) for n in nodes]
         self.stats.update(model_evaluations=len(nodes), forward_batches=1,
                           inference_wall_seconds=time.monotonic() - start)
         return list(zip(probs, values))

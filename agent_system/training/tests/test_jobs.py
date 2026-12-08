@@ -100,6 +100,27 @@ class JobEntrypointTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
 
+    def test_gate_v2_search_candidates_may_use_a_path_value(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        a = 'a' * 64
+        roster, gate = jobs.gate_roster({'gate': 'gate-v2', 'candidates': [
+            {'sha256': a, 'search': {'simulations': 50, 'value': 'network'}},
+            {'sha256': a, 'search': {'simulations': 50}},
+            {'sha256': a, 'search': {'simulations': 50, 'value': 'path-v1'}},
+            {'sha256': a, 'name': 'A-path-mcts200', 'search': {'simulations': 200, 'value': 'path-v1'}}]}, '/data')
+        agents = roster['agents'][:3]
+        self.assertEqual([x['id'] for x in agents], ['cand-aaaaaaaaaaaa-mcts50', 'cand-aaaaaaaaaaaa-mcts50-path-v1', 'A-path-mcts200'])
+        self.assertNotIn('value', agents[0]['algo']['params'])
+        self.assertEqual(agents[2]['algo']['params'], dict(checkpoint=f'/data/models/{a}.pt', sha256=a, device='cpu',
+                                                           simulations=200, value='path-v1'))
+        for bad in ({'sha256': a, 'search': {'simulations': 50, 'value': 'path-v0'}},
+                    {'sha256': a, 'search': {'simulations': 50, 'value': 1}}):
+            with self.assertRaises(ValueError, msg=bad):
+                jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
+
     def test_gate_book_must_match_the_protocol(self):
         import os
         cwd = os.getcwd()
