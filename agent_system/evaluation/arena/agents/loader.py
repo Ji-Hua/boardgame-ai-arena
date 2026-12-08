@@ -15,7 +15,7 @@ from agent_system.definition.agent_spec import (
     load_agent_spec as _load_shared_spec,
     load_agent_specs_from_dir as _load_shared_specs_from_dir,
 )
-from agent_system.evaluation.arena.agents.core import Agent, Policy, Scorer, TopKPolicy
+from agent_system.evaluation.arena.agents.core import Agent, Policy, Scorer, TopKPolicy, TopTiesPolicy
 from agent_system.evaluation.arena.agents.scorers import GreedyScorer, MinimaxScorer, RandomScorer
 
 # ---------------------------------------------------------------------------
@@ -67,8 +67,10 @@ def build_policy(policy_type: str, policy_params: dict[str, Any]) -> Policy:
     if policy_type == "top_k":
         k = policy_params.get("k", 1)
         return TopKPolicy(k=k)
+    if policy_type == "top_ties":
+        return TopTiesPolicy(same_kind=policy_params.get("same_kind", False))
     raise ValueError(
-        f"Unknown policy type '{policy_type}'. Available: ['top_k']"
+        f"Unknown policy type '{policy_type}'. Available: ['top_k', 'top_ties']"
     )
 
 

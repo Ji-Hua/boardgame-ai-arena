@@ -109,8 +109,12 @@ class MinimaxScorer(Scorer):
         depth: search depth (default 2).
     """
 
-    def __init__(self, depth: int = 2) -> None:
+    def __init__(self, depth: int = 2, exact_ties: bool = False) -> None:
+        """``exact_ties`` re-searches every root action whose (possibly bounded) score equals the best with a
+        full window, so actions that only reached the best as an alpha-beta bound drop to their exact value.
+        A policy that breaks ties at random then only chooses among truly equal-best moves."""
         self._depth = depth
+        self._exact_ties = bool(exact_ties)
 
     def score(self, state: dict) -> list[tuple[dict, float]]:
         raw = _build_state(state)
@@ -122,6 +126,7 @@ class MinimaxScorer(Scorer):
         beta = float("inf")
 
         results: list[tuple[dict, float]] = []
+        children = []
         for engine_action in all_engine_actions:
             try:
                 next_state = _ENGINE.apply_action(raw, engine_action)
@@ -137,8 +142,16 @@ class MinimaxScorer(Scorer):
                 maximizing_player,
             )
             results.append((_engine_action_to_wire(engine_action, seat), value))
+            children.append(next_state)
             alpha = max(alpha, value)
 
+        if self._exact_ties and results:
+            best = max(value for _, value in results)
+            for index, (wire, value) in enumerate(results):
+                if value == best:
+                    exact = _alphabeta(children[index], self._depth - 1, float("-inf"), float("inf"),
+                                       False, maximizing_player)
+                    results[index] = (wire, exact)
         return results
 
 

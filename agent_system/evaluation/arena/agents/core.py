@@ -69,6 +69,29 @@ class TopKPolicy(Policy):
         return chosen
 
 
+class TopTiesPolicy(Policy):
+    """Uniform choice among the actions sharing the highest score: argmax with random tie-breaking.
+
+    Unlike top_k with k > 1 it never plays a lower-scored action, so a scorer keeps its strength while
+    its play stops being a fixed function of the state (no deterministic cycles against fixed agents).
+    """
+
+    def __init__(self, same_kind: bool = False) -> None:
+        # same_kind: only ties of the kind (pawn move or wall) that the deterministic argmax would play, so a
+        # scorer whose tie order encodes a preference (Minimax lists pawn moves first) keeps it.
+        self._same_kind = bool(same_kind)
+
+    def select(
+        self, scored_actions: list[tuple[dict, float]], rng: random.Random
+    ) -> dict:
+        best = max(score for _, score in scored_actions)
+        ties = [action for action, score in scored_actions if score == best]
+        if self._same_kind:
+            kind = ties[0].get("type") == "pawn"
+            ties = [action for action in ties if (action.get("type") == "pawn") == kind]
+        return rng.choice(ties)
+
+
 @dataclass
 class Agent:
     """Complete agent definition: Scorer + Policy.

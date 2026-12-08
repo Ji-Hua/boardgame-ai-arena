@@ -121,6 +121,28 @@ class JobEntrypointTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
 
+    def test_gate_v3_reuses_the_gate_v2_book_and_adds_a_tie_randomised_d2(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        from agent_system.evaluation.arena.books import load_gate
+        v2, v3 = load_gate('gate-v2'), load_gate('gate-v3')
+        for key in ('book', 'book_sha256', 'book_recipe', 'pairs', 'seed', 'max_plies'):
+            self.assertEqual(v3[key], v2[key], key)
+        ids = [a['id'] for a in v3['agents']]
+        self.assertEqual(ids, ['random_legal', 'greedy', 'minimax_d2', 'minimax_d2_ties', 'frozen_d2_policy'])
+        ties = v3['agents'][3]
+        self.assertFalse(ties['deterministic'])
+        self.assertEqual((ties['algo']['params'], ties['policy']), ({'depth': 2, 'exact_ties': True}, {'type': 'top_ties', 'same_kind': True}))
+        for opponent in v3['agents']:
+            if opponent['id'] in ('greedy', 'minimax_d2', 'frozen_d2_policy'):
+                self.assertEqual(opponent, next(a for a in v2['agents'] if a['id'] == opponent['id']))
+        self.assertTrue(set(v3['primary_opponents']) <= set(ids))
+        roster, gate = jobs.gate_roster({'gate': 'gate-v3', 'candidates': ['a' * 64]}, '/data')
+        self.assertEqual(len(roster['matchups']), len(ids))
+        self.assertEqual(jobs.ENTRYPOINTS['run_arena_matrix']['template']['gate'], 'gate-v3')
+
     def test_gate_book_must_match_the_protocol(self):
         import os
         cwd = os.getcwd()

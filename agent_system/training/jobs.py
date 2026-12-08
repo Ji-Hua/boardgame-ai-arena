@@ -41,11 +41,13 @@ ENTRYPOINTS = {
                     'diagnosis. output, checkpoint_dir and device are set by the Job; input paths must be under the data root.'),
     'run_arena_matrix': dict(
         kind='evaluate', gpu=False, format='json', title='门槛评测（Arena 评测批次）',
-        template={'candidates': [], 'names': {}, 'gate': 'gate-v2', 'workers': 4},
+        template={'candidates': [], 'names': {}, 'gate': 'gate-v3', 'workers': 4},
         description='Registered checkpoints against a versioned gate protocol with scripts/run_benchmark_matrix.py. A candidate '
                     'is a full SHA or {"sha256", "name", "search": {"simulations": 100}} for PUCT over a checkpoint with a '
                     'calibrated value head; "search": {..., "value": "path-v1"} keeps the policy priors and uses the fixed '
-                    'shortest-path leaf value instead (any policy-logit checkpoint). gate-v2: 200 fresh paired openings '
+                    'shortest-path leaf value instead (any policy-logit checkpoint). gate-v3 (default): gate-v2\'s 200 '
+                    'paired openings against Random, Greedy, Minimax D2, a tie-randomised D2 and the frozen D2 CNN; '
+                    'read wins and decisive_win_rate, not cycle draws. gate-v2: 200 fresh paired openings '
                     '(gate-v1: 25). A complete result is '
                     'published as a new ladder season named by the Job id.'),
     'diagnose_checkpoint': dict(
@@ -265,7 +267,12 @@ def run_arena_matrix(job: dict, run: Path, events: Events):
                     '--pairs', str(gate['pairs']), '--seed', str(gate['seed']), '--max-plies', str(gate['max_plies']),
                     '--workers', str(workers), '--book', gate['book']], check=True)
     report = json.loads((run / 'arena' / 'report.json').read_text())
-    events.emit('arena', status=report.get('status'), ranking=[(r.get('id'), r.get('rank'), r.get('elo')) for r in report.get('ranking', [])])
+    names = [a['id'] for a in roster['agents'][:len(roster['agents']) - len(gate['agents'])]]
+    cells = [dict(candidate=c, opponent=o['id'], **{k: cell.get(k) for k in (
+                 'wins', 'draws', 'losses', 'cycle_draws', 'decisive_games', 'decisive_win_rate', 'score')})
+             for c in names for o in gate['agents'] if (cell := (report.get('matrix', {}).get(c) or {}).get(o['id']))]
+    events.emit('arena', status=report.get('status'), ranking=[(r.get('id'), r.get('rank'), r.get('elo')) for r in report.get('ranking', [])],
+                cells=cells)
     return []
 
 
