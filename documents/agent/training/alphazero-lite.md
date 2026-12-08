@@ -25,6 +25,8 @@
 
 本次校准验证 MSE：恒定 0 为 **0.662156**，拟合 head 为 **0.637254**；非和局样本的符号正确率 **59.16%**，选中 epoch 11。无需常数回退，但预测能力有限。Actor 参数哈希仍为 `7987e2456e8e279248d713e3b5f8c36d2ae1dd163f7b521169337b1adeb491c9`。
 
+可选 Value 结构（2026-12-07）：`alphazero.value_arch` 为 `{"source": "hidden" | "conv", "width": N}` 时，Value Head 改为 `Linear(输入, N) + ReLU + Linear(N, 1) + tanh`，输入是策略隐藏层（256 维）或卷积特征（5,184 维）；输出层权重和偏置置零，未校准时预测 0。不设置时仍是原来的 `Linear(256, 1)`，旧 checkpoint 按原方式加载。checkpoint 的 `model_config.cnn_value_arch` 记录结构；校准只更新 Value Head，actor 哈希检查不变；卷积输入的特征按批次现算，不整体缓存。`calibration_weight_decay`（默认 0）可选。Arena、Decision Lab 和搜索共用 `forward_policy_value`，无需单独适配。
+
 ## 搜索与训练
 
 `agent_system/runtime/search/puct.py` 是训练、Arena 和 Decision Lab 共用的实现。

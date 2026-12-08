@@ -284,6 +284,7 @@ def save_checkpoint(
             "cnn_variant": getattr(network, "variant", "baseline"),
             "cnn_hierarchical": getattr(network, "hierarchical", False),
             "cnn_value_head": getattr(network, "value_head", None) is not None,
+            "cnn_value_arch": getattr(network, "value_arch", None),
             "action_count": _action_count,
             "observation_shape": _obs_shape,
             "algorithm": algorithm,
@@ -408,6 +409,7 @@ def load_checkpoint(
             hierarchical=cfg.get("cnn_hierarchical", False),
             value_head=cfg.get("cnn_value_head", False),
             variant=cfg.get("cnn_variant", "baseline"),
+            value_arch=cfg.get("cnn_value_arch"),
         )
     else:
         # MLP — fall back for old checkpoints that only store hidden_size

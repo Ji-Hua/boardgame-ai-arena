@@ -202,7 +202,8 @@ def analyze(position, model_id):
             "neural": {"model": identity(entry, runner), "input": {"shape": list(x.shape), "values": x.detach().tolist(),
                        "views": input_views(x), "perspective": snap["position"]["turn"], "axes": "[x,y], a1 bottom-left; no board flip"},
                        "outputs": outputs, "layers": layers, "raw_best": raw_best, "hierarchy": hierarchy,
-                       "value": next((math.tanh(l["activation"]["mean"]) for l in layers if l["name"] == "value_head"), None),
+                       "value": next((math.tanh(l["activation"]["mean"]) for l in reversed(layers)
+                                      if l["name"] in ("value_head", "value_head.2")), None),
                        "legal_margin": ranked[0]["value"]-ranked[1]["value"] if len(ranked) > 1 else None,
                        "illegal_above_selected": sum(not r["legal"] and r["value"] > chosen["value"] for r in outputs) if chosen else 0},
             "stats": {"nodes": 0, "cutoffs": 0, "forward_passes": 1, "seconds": time.monotonic()-start}}
