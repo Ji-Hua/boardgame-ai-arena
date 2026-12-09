@@ -327,6 +327,20 @@ fn shortest_path_len(state: &PyRawState, player: PyPlayer, topology: &PyTopology
     calculation::shortest_path_len(&state.inner, player.inner, &topology.inner)
 }
 
+/// Steps from every square to the player's goal row, ignoring pawns; index ``y * n + x``,
+/// ``None`` where the goal row is unreachable. Equals ``shortest_path_len`` at the player's pawn.
+#[pyfunction]
+fn goal_distance_map(state: &PyRawState, player: PyPlayer, topology: &PyTopology) -> Vec<Option<u32>> {
+    calculation::goal_distance_map(&state.inner, player.inner, &topology.inner)
+}
+
+/// Steps from the player's pawn to every square, ignoring pawns; index ``y * n + x``,
+/// ``None`` where unreachable.
+#[pyfunction]
+fn pawn_distance_map(state: &PyRawState, player: PyPlayer, topology: &PyTopology) -> Vec<Option<u32>> {
+    calculation::pawn_distance_map(&state.inner, player.inner, &topology.inner)
+}
+
 // ---------------------------------------------------------------------------
 // Error conversion
 // ---------------------------------------------------------------------------
@@ -351,6 +365,8 @@ pub fn quoridor_engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Add calculation submodule
     let calc_module = PyModule::new(m.py(), "calculation")?;
     calc_module.add_function(wrap_pyfunction!(shortest_path_len, &calc_module)?)?;
+    calc_module.add_function(wrap_pyfunction!(goal_distance_map, &calc_module)?)?;
+    calc_module.add_function(wrap_pyfunction!(pawn_distance_map, &calc_module)?)?;
     m.add_submodule(&calc_module)?;
 
     Ok(())
