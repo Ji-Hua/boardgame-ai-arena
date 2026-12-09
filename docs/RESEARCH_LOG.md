@@ -89,3 +89,18 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   54.0%. Learned path values match the formula within noise; the value line is exhausted. Next: distil a
   policy from path-MCTS self-play. No promotion. Details:
   [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
+## 2026-12-09 — AlphaZero-lite round 3 step 2: policy distillation from path-MCTS
+
+- New `alphazero.phase: "distillation"` (code `c99a7dc`, config
+  `cnn_alphazero_lite_r3/04-distill-pmlp-mcts200.json`): a fixed teacher (A + path-only value Pmlp,
+  MCTS200, no root noise) plays 4,096 self-play games; students train only the actor on the visit
+  distributions, with the value head kept byte for byte. Job `job-20261209-134828-15dc85`.
+- Held-out KL to the teacher fell from 0.571 to 0.327, but top-1 agreement stayed at about 70% and the
+  argmax wall rate at 11% (teacher 18.6%).
+- gate-v3 (`job-20261209-155248-5aaeb6`): student argmax beats A 118–19 in decisive games but still wins
+  only 2–3% against Minimax D2. Student + MCTS100 wins 38.5% of decisive games against
+  `minimax_d2_ties` (Pmlp + MCTS100: 32.2%; teacher MCTS200: 48.2%) and 34.5% against Minimax D2
+  (24.7%), with the same value head and latency: a better prior makes equal-budget search stronger.
+  Next: iterate the teacher (expert iteration), sharper targets, recalibrate the value on the new data.
+  No promotion. Details: [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
