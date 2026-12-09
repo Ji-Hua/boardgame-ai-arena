@@ -104,7 +104,10 @@ class Runner:
                 for name, module in self.modules.items():
                     hooks.append(module.register_forward_hook(lambda m, i, o, name=name: observe(name, m, i, o)))
             with torch.set_grad_enabled(gradients):
-                if getattr(self.network, "value_head", None) is not None:
+                if getattr(self.network, "value_path", False):
+                    q = self.network(x)  # policy logits; a path-aware value head needs the state, not just x
+                    type_q = None
+                elif getattr(self.network, "value_head", None) is not None:
                     q, _ = self.network.forward_policy_value(x)
                     type_q = None
                 else:

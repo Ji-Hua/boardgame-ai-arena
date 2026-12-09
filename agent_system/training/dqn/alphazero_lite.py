@@ -21,7 +21,7 @@ from torch import nn
 from quoridor_engine import Player, RuleEngine
 
 from agent_system.analysis.state import to_position, wire_action
-from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, search_batch
+from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, path_features, search_batch
 from .action_space import decode_action_id, encode_engine_action
 from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
@@ -154,6 +154,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                         totals[key] += value
             totals["wall_actions"] += chosen >= 81
             row = {"obs": obs[i], "legal": legal[i], "pi": pi.astype(np.float32),
+                   "path": path_features(state, engine.topology),
                    "player": state.current_player, "episode": game["episode"]}
             game["rows"].append(row)
             action = decode_action_id(chosen, state.current_player)
@@ -186,7 +187,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
 def row_tensors(rows):
     return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype))
             for key, dtype in (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32),
-                               ("outcome", np.float32), ("episode", np.int64))}
+                               ("path", np.float32), ("outcome", np.float32), ("episode", np.int64))}
 
 
 def value_metrics(pred, target, train_mean):
@@ -207,20 +208,27 @@ def calibrate(network, data, config, device, meter):
     for p in network.value_head.parameters():
         p.requires_grad_(True)
     x, targets = data["obs"], data["outcome"].to(device)
-    reflections = ((False, False), (True, False), (False, True), (True, True))
-    cache = network.value_arch is None  # 256-d hidden features fit in memory; conv features are computed per batch
+    uses_path = network.value_path
+    if uses_path and "path" not in data:
+        raise ValueError("A path-aware value head needs path features in the calibration data")
+    # Path features are fixed per state; only the left-right reflection keeps both goal rows, so a
+    # path-aware head trains on the identity and that reflection alone.
+    reflections = ((False, False), (True, False)) if uses_path else ((False, False), (True, False), (False, True), (True, True))
+    # Hidden and path-only features fit in memory; conv features are computed per batch.
+    cache = network.value_source != "conv"
 
     def features_for(ids, reflection):
         fx, fy = reflections[reflection]
         rows = ids.cpu()
         with torch.no_grad():
             obs, _, _ = reflect_examples(x[rows].to(device), data["legal"][rows].to(device), data["pi"][rows].to(device), fx, fy)
-            return network.value_features(obs)
+            return network.value_features(obs, data["path"][rows].to(device) if uses_path else None)
 
     if cache:
         with meter.measure("calibration_features_seconds"):
             everything = torch.arange(len(x), device=device)
-            cached = [torch.cat([features_for(everything[s:s + 512], r) for s in range(0, len(x), 512)]) for r in range(4)]
+            cached = [torch.cat([features_for(everything[s:s + 512], r) for s in range(0, len(x), 512)])
+                      for r in range(len(reflections))]
         features_for = lambda ids, reflection: cached[reflection][ids]  # noqa: E731
 
     def predict(ids):
@@ -240,7 +248,7 @@ def calibrate(network, data, config, device, meter):
             with meter.measure("calibration_update_seconds"):
                 for offset in range(0, len(order), 512):
                     ids = order[offset:offset + 512]
-                    pred = network.value_head(features_for(ids, updates % 4)).squeeze(-1).tanh()
+                    pred = network.value_head(features_for(ids, updates % len(reflections))).squeeze(-1).tanh()
                     loss = (pred - targets[ids]).square().mean()
                     optimizer.zero_grad(set_to_none=True)
                     loss.backward()
@@ -344,9 +352,12 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                     for _ in range(config["updates_per_batch"]):
                         ids = torch.randint(len(replay["obs"]), (cfg.batch_size,))
                         x, legal, pi = [replay[k][ids].to(device) for k in ("obs", "legal", "pi")]
-                        x, legal, pi = reflect_examples(x, legal, pi, rng.random() < .5, rng.random() < .5)
+                        flip_x, flip_y = rng.random() < .5, rng.random() < .5
+                        # Path features only survive the left-right reflection (see calibrate).
+                        x, legal, pi = reflect_examples(x, legal, pi, flip_x, flip_y and not network.value_path)
                         target = replay["outcome"][ids].to(device)
-                        logits, value = network.forward_policy_value(x)
+                        path = replay["path"][ids].to(device) if network.value_path else None
+                        logits, value = network.forward_policy_value(x, path)
                         loss, pl, vl = policy_value_loss(logits, value, legal, pi, target, config.get("value_weight", 1.))
                         optimizer.zero_grad(set_to_none=True)
                         loss.backward()

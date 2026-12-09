@@ -184,23 +184,54 @@ class ResidualCNNBlock(nn.Module):
         return self.activation(self.convs(obs) + self.skip(obs))
 
 
-VALUE_SOURCES = ("hidden", "conv")
+VALUE_SOURCES = ("hidden", "conv", "none")
+# Shortest-path features from the player to move (agent_system.runtime.search.puct.path_features).
+PATH_FEATURES = 6
 
 
 def normalize_value_arch(arch: dict | None) -> dict | None:
-    """None (original linear head) or {"source", "width"} with width >= 1."""
+    """None (original linear head) or {"source", "width"[, "path": True]} with width >= 1.
+
+    ``path`` appends the shortest-path features to the head's input; source "none" uses them alone.
+    """
     if arch is None:
         return None
-    if not isinstance(arch, dict) or set(arch) - {"source", "width"} or arch.get("source", "hidden") not in VALUE_SOURCES:
-        raise ValueError(f"value_arch must be {{source: {'|'.join(VALUE_SOURCES)}, width: int}}")
+    if not isinstance(arch, dict) or set(arch) - {"source", "width", "path"} or arch.get("source", "hidden") not in VALUE_SOURCES:
+        raise ValueError(f"value_arch must be {{source: {'|'.join(VALUE_SOURCES)}, width: int, path: bool}}")
     width = arch.get("width")
     if isinstance(width, bool) or not isinstance(width, int) or not 1 <= width <= 1024:
         raise ValueError("value_arch width must be an integer in [1, 1024]")
-    return {"source": arch.get("source", "hidden"), "width": width}
+    path = arch.get("path", False)
+    if not isinstance(path, bool):
+        raise ValueError("value_arch path must be a boolean")
+    source = arch.get("source", "hidden")
+    if source == "none" and not path:
+        raise ValueError("value_arch source 'none' needs path features")
+    return {"source": source, "width": width, **({"path": True} if path else {})}
+
+
+class PathValueHead(nn.Module):
+    """MLP over [network features, path features] plus a linear skip on the path features.
+
+    Both output layers start at zero, so an untrained head predicts 0 like every other value head.
+    """
+
+    def __init__(self, inputs: int, width: int) -> None:
+        super().__init__()
+        self.mlp = nn.Sequential(nn.Linear(inputs + PATH_FEATURES, width), nn.ReLU(), nn.Linear(width, 1))
+        self.skip = nn.Linear(PATH_FEATURES, 1)
+        for layer in (self.mlp[2], self.skip):
+            nn.init.zeros_(layer.weight)
+            nn.init.zeros_(layer.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.mlp(x) + self.skip(x[:, -PATH_FEATURES:])
 
 
 def build_value_head(arch: dict | None, dense_width: int, flat_size: int) -> nn.Module:
     """Zero output layer: an untrained head predicts 0, never arbitrary leaf values."""
+    if arch is not None and arch.get("path"):
+        return PathValueHead({"conv": flat_size, "hidden": dense_width, "none": 0}[arch["source"]], arch["width"])
     if arch is None:
         head: nn.Module = nn.Linear(dense_width, 1)
         last = head
@@ -214,6 +245,8 @@ def build_value_head(arch: dict | None, dense_width: int, flat_size: int) -> nn.
 
 
 def value_output_layer(head: nn.Module) -> nn.Linear:
+    if isinstance(head, PathValueHead):
+        return head.mlp[-1]
     return head if isinstance(head, nn.Linear) else head[-1]
 
 
@@ -317,26 +350,47 @@ class CNNQNetwork(nn.Module):
         self.value_arch = normalize_value_arch(value_arch) if value_head else None
         self.value_head = build_value_head(self.value_arch, dense_width, flat_size) if value_head else None
 
-    def forward_policy_value(self, obs: torch.Tensor):
-        """Policy logits and bounded outcome from the observation player's view."""
+    def forward_policy_value(self, obs: torch.Tensor, path: torch.Tensor | None = None):
+        """Policy logits and bounded outcome from the observation player's view.
+
+        ``path`` holds the shortest-path features of the same states; only path-aware value heads use it.
+        """
         if self.value_head is None:
             raise ValueError("Checkpoint has no value head")
         single = obs.dim() == 3
         x = obs.unsqueeze(0) if single else obs
+        if single and path is not None:
+            path = path.unsqueeze(0)
         conv = self.conv(x).flatten(1)
         hidden = self.head[1](self.head[0](conv))
         policy = self.head[2](hidden)
-        value = self.value_head(conv if self.value_source == "conv" else hidden).squeeze(-1).tanh()
+        value = self.value_head(self._value_input(conv, hidden, path)).squeeze(-1).tanh()
         return (policy[0], value[0]) if single else (policy, value)
 
     @property
     def value_source(self) -> str:
         return (self.value_arch or {}).get("source", "hidden")
 
-    def value_features(self, obs: torch.Tensor) -> torch.Tensor:
-        """The value head's input for a batch (actor layers only)."""
+    @property
+    def value_path(self) -> bool:
+        """Whether the value head also reads shortest-path features."""
+        return bool((self.value_arch or {}).get("path"))
+
+    def _value_input(self, conv, hidden, path):
+        source = self.value_source
+        features = conv if source == "conv" else hidden if source == "hidden" else conv[:, :0]
+        if not self.value_path:
+            return features
+        if path is None or path.shape != (len(features), PATH_FEATURES):
+            raise ValueError(f"This value head needs {PATH_FEATURES} path features per state "
+                             "(agent_system.runtime.search.puct.path_features)")
+        return torch.cat((features, path.to(features.dtype)), 1)
+
+    def value_features(self, obs: torch.Tensor, path: torch.Tensor | None = None) -> torch.Tensor:
+        """The value head's input for a batch (actor layers, plus path features for path-aware heads)."""
         conv = self.conv(obs).flatten(1)
-        return conv if self.value_source == "conv" else self.head[1](self.head[0](conv))
+        hidden = self.head[1](self.head[0](conv)) if self.value_source == "hidden" else None
+        return self._value_input(conv, hidden, path)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         """Compute Q-values for a single observation or a batch.

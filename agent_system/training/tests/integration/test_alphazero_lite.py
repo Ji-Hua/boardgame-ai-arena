@@ -283,3 +283,138 @@ def test_calibrate_fits_a_learnable_target_without_touching_the_actor(arch):
     assert actor_hash(network) == before and report['value_arch'] == arch
     assert report['fallback'] is None and report['heldout']['mse'] < report['history'][0]['zero_mse']
     assert report['value_parameters'] == sum(p.numel() for p in network.value_head.parameters())
+
+
+# ---- path-aware value heads -------------------------------------------------------------------------
+
+def _mirror(position):
+    """Left-right mirror: pawn x -> 8 - x, wall head x -> 7 - x; goal rows are unchanged."""
+    return Position(pawns=tuple((8 - x, y) for x, y in position["pawns"]),
+                    walls_remaining=tuple(position["walls_remaining"]),
+                    walls=[{**w, "x": 7 - w["x"]} for w in position["walls"]], turn=position["turn"])
+
+
+def _random_states(count, seed=5, plies=30):
+    import random
+    from agent_system.analysis.state import to_position
+    from agent_system.training.dqn.alphazero_lite import prefix_action
+    rng, states = random.Random(seed), []
+    for _ in range(count):
+        state = ENGINE.initial_state()
+        for _ in range(rng.randrange(plies)):
+            action = prefix_action(ENGINE, state, rng)
+            if action is None:
+                break
+            state = ENGINE.apply_action(state, action)
+        states.append((state, to_position(state)))
+    return states
+
+
+def test_path_features_follow_rust_distances_and_survive_the_left_right_reflection():
+    from agent_system.analysis.state import distances
+    from agent_system.runtime.search.puct import path_features
+    np.testing.assert_allclose(path_features(ENGINE.initial_state(), ENGINE.topology), [1, 1, 0, 1, 1, 0])
+    for state, position in _random_states(40):
+        features = path_features(state, ENGINE.topology)
+        d1, d2 = distances(state)
+        own, other = (d1, d2) if state.current_player == Player.P1 else (d2, d1)
+        np.testing.assert_allclose(features[:3] * 8, [own, other, other - own], atol=1e-5)
+        mirrored = build_state(_mirror(position))
+        np.testing.assert_allclose(path_features(mirrored, ENGINE.topology), features)
+        # The calibration reflection used for path-aware heads is exactly this mirror.
+        obs = torch.from_numpy(observation(state))[None]
+        legal = torch.ones(1, 209, dtype=torch.bool)
+        flipped, _, _ = reflect_examples(obs, legal, torch.full((1, 209), 1 / 209), True, False)
+        np.testing.assert_array_equal(flipped[0].numpy(), observation(mirrored))
+
+
+def test_path_value_arch_validation():
+    for arch in ({'source': 'none', 'width': 4, 'path': True}, {'source': 'hidden', 'width': 4, 'path': True},
+                 {'source': 'conv', 'width': 4, 'path': True}):
+        network = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch=arch)
+        assert network.value_arch == arch and network.value_path
+    plain = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch={'source': 'conv', 'width': 4, 'path': False})
+    assert plain.value_arch == {'source': 'conv', 'width': 4} and not plain.value_path
+    for bad in ({'source': 'none', 'width': 4}, {'source': 'hidden', 'width': 4, 'path': 1}):
+        with pytest.raises(ValueError):
+            CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch=bad)
+
+
+@pytest.mark.parametrize('source', ['none', 'hidden', 'conv'])
+def test_path_value_head_needs_path_features_and_round_trips(tmp_path, source):
+    torch.manual_seed(0)
+    arch = {'source': source, 'width': 4, 'path': True}
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    saved = tmp_path/'parent.pt'
+    save_checkpoint(saved, parent, model_arch='cnn', algorithm='policy_distillation')
+    network = initialize(saved, hashlib.sha256(saved.read_bytes()).hexdigest(), arch)
+    assert actor_hash(network) == actor_hash(parent)
+    x, path = torch.randn(3, 7, 9, 9), torch.randn(3, 6)
+    with pytest.raises(ValueError, match='path features'):
+        network.forward_policy_value(x)
+    policy, value = network.forward_policy_value(x, path)
+    assert torch.equal(policy, parent(x)) and bool((value == 0).all())
+    single_policy, single_value = network.forward_policy_value(x[0], path[0])
+    assert torch.allclose(single_policy, policy[0], atol=1e-6) and single_value.shape == ()
+    for p in network.value_head.parameters():
+        torch.nn.init.normal_(p)
+    out = tmp_path/'valued.pt'
+    save_checkpoint(out, network, model_arch='cnn', algorithm='value_calibration')
+    loaded = load_checkpoint(out)
+    assert loaded.network.value_arch == arch
+    assert torch.allclose(loaded.network.forward_policy_value(x, path)[1], network.forward_policy_value(x, path)[1])
+    # The skip sees exactly the path features: changing them changes the value even with a zero MLP.
+    with torch.no_grad():
+        for p in network.value_head.mlp.parameters():
+            p.zero_()
+    assert not torch.allclose(network.forward_policy_value(x, path)[1], network.forward_policy_value(x, path + 1)[1])
+
+
+def test_calibrate_fits_a_path_target_without_touching_the_actor():
+    torch.manual_seed(2)
+    network = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True,
+                          value_arch={'source': 'none', 'width': 8, 'path': True})
+    n = 1200
+    path = torch.randn(n, 6)
+    outcome = torch.sign(path[:, 2] + .3 * path[:, 5])
+    data = {'obs': torch.randn(n, 7, 9, 9), 'legal': torch.ones(n, 209, dtype=torch.bool),
+            'pi': torch.full((n, 209), 1 / 209), 'path': path, 'outcome': outcome, 'episode': torch.arange(n) // 4}
+    before = actor_hash(network)
+    report = calibrate(network, data, {'calibration_lr': .01, 'calibration_epochs': 40}, 'cpu', ComputeMeter('cpu'))
+    assert actor_hash(network) == before and report['fallback'] is None
+    assert report['heldout']['mse'] < .5 * report['history'][0]['zero_mse']
+    assert report['heldout']['sign_accuracy_nondraw'] > .9
+    del data['path']
+    with pytest.raises(ValueError, match='path features'):
+        calibrate(network, data, {'calibration_lr': .01, 'calibration_epochs': 1}, 'cpu', ComputeMeter('cpu'))
+
+
+def test_collected_rows_carry_path_features_and_search_passes_them(tmp_path):
+    from agent_system.runtime.search.puct import path_features
+    torch.set_num_threads(1)
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    saved = tmp_path/'parent.pt'
+    save_checkpoint(saved, parent, model_arch='cnn', algorithm='policy_distillation')
+    network = initialize(saved, hashlib.sha256(saved.read_bytes()).hexdigest(), {'source': 'none', 'width': 4, 'path': True})
+    config = {'rollout_seed': 9, 'random_prefix_max': 4, 'max_plies': 6, 'search': {'simulations': 2},
+              'temperature_plies': 2, 'calibration_temperature': .8}
+    rows, _, traces, _ = collect(network, config, 0, 2, 'cpu', ComputeMeter('cpu'), calibration=True)
+    offset = 0
+    for game in traces:
+        state = build_state(Position(**game['opening']))
+        for wire in game['actions']:
+            np.testing.assert_array_equal(rows[offset]['path'], path_features(state, ENGINE.topology))
+            state = ENGINE.apply_action(state, Move(**wire).engine_action())
+            offset += 1
+    assert offset == len(rows)
+    with torch.no_grad():
+        network.value_head.skip.weight[0, 2] = 5.  # value = tanh(5 * (opponent - own distance) / 8)
+    evaluator = TorchEvaluator(network)
+    root = ENGINE.initial_state()
+    ahead = ENGINE.apply_action(root, next(a for a in ENGINE.legal_actions(root)
+                                           if a.kind == 'MovePawn' and a.target_y == 1))
+    nodes = [SimpleNamespace(state=s, obs=observation(s), legal=np.ones(209, dtype=bool)) for s in (root, ahead)]
+    (_, v_root), (_, v_ahead) = evaluator(nodes)
+    # After P1 steps forward, P2 (to move) is one step behind.
+    assert v_root == pytest.approx(0, abs=1e-6) and v_ahead == pytest.approx(np.tanh(-5 / 8), abs=1e-5)
+    search_batch([root], evaluator, SearchConfig(simulations=3))

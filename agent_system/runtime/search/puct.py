@@ -86,6 +86,8 @@ class TorchEvaluator:
         if getattr(network, "value_head", None) is None:
             raise ValueError("MCTS requires an explicit calibrated/trained value head")
         self.network, self.device, self.meter = network, device, meter
+        # Path-aware value heads also read shortest-path features computed by the Rust engine.
+        self.topology = RuleEngine.standard().topology if getattr(network, "value_path", False) else None
         self.stats = Counter()
 
     def __call__(self, nodes):
@@ -96,7 +98,10 @@ class TorchEvaluator:
         with torch.inference_mode(), (self.meter.measure("search_inference_seconds") if self.meter else nullcontext()):
             obs = torch.from_numpy(np.stack([n.obs for n in nodes])).to(self.device)
             legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
-            logits, value = self.network.forward_policy_value(obs)
+            path = None
+            if self.topology is not None:
+                path = torch.from_numpy(np.stack([path_features(n.state, self.topology) for n in nodes])).to(self.device)
+            logits, value = self.network.forward_policy_value(obs) if path is None else self.network.forward_policy_value(obs, path)
             if not bool(torch.isfinite(logits).all()) or not bool(torch.isfinite(value).all()):
                 raise ValueError("Non-finite policy/value output")
             probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
@@ -121,6 +126,23 @@ def path_value(state, weights, topology):
     if own is None or other is None:
         raise ValueError("Path value needs a path to goal for both players")
     return math.tanh(a * (other - own) + b * (state.walls_remaining(me) - state.walls_remaining(them)) + c)
+
+
+def path_features(state, topology):
+    """Shortest-path features from the player to move, for path-aware value heads (6 floats).
+
+    [own distance, opponent distance, opponent - own] / 8 and [own walls, opponent walls, own - opponent] / 10.
+    Board symmetries that keep each player's goal row (left-right reflection) leave them unchanged.
+    """
+    me = state.current_player
+    them = me.opponent()
+    own = calculation.shortest_path_len(state, me, topology)
+    other = calculation.shortest_path_len(state, them, topology)
+    if own is None or other is None:
+        raise ValueError("Path features need a path to goal for both players")
+    walls_own, walls_other = state.walls_remaining(me), state.walls_remaining(them)
+    return np.array([own / 8, other / 8, (other - own) / 8,
+                     walls_own / 10, walls_other / 10, (walls_own - walls_other) / 10], dtype=np.float32)
 
 
 class PathValueEvaluator:
