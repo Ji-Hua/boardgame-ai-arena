@@ -24,7 +24,7 @@ earlier backups and unused images).
 | Python for the controller and tests (Training) | `~/quoridor-runtime/python/bin/python` |
 | Node for frontend builds (Training) | `~/quoridor-runtime/node22/bin` |
 | Platform write token | `~/quoridor-runtime/private/token` |
-| GPU worker dependency image | `quoridor-train-gpu:39aba9c` (`sha256:9f6e5604…`) |
+| GPU worker dependency image | `quoridor-train-gpu:d940db1` (`sha256:1c80e553…`): engine with per-square distance maps; previous `quoridor-train-gpu:39aba9c` (`sha256:9f6e5604…`) |
 | Dev evidence mirror | user units `quoridor-mirror.timer` / `.service`, script in `~/quoridor-releases/main-current` |
 | State backups | `~/quoridor-backups/state/<host>/`, copies under `state-remote/` on the other host |
 

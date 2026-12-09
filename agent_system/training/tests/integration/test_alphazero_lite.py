@@ -468,16 +468,19 @@ def test_distillation_phase_uses_a_fixed_teacher_and_saves_each_student(tmp_path
         'value_arch': {'source': 'none', 'width': 4, 'path': True},
         'batch_seed': 4, 'rollout_seed': 13, 'random_prefix_max': 4, 'max_plies': 6, 'games_per_batch': 5,
         'search': {'simulations': 3, 'noise_fraction': 0.}, 'temperature_plies': 2, 'checkpoint_episodes': [10],
-        'students': [{'name': 'lr-a', 'lr': 1e-3, 'epochs': 2}, {'name': 'lr-b', 'lr': 1e-2, 'epochs': 1}]}
+        'students': [{'name': 'lr-a', 'lr': 1e-3, 'epochs': 2}, {'name': 'lr-b', 'lr': 1e-2, 'epochs': 1},
+                     {'name': 'dist', 'lr': 1e-3, 'epochs': 2, 'input': 'distance'}]}
     cfg = TrainConfig(seed=42, episodes=10, model_arch='cnn', device='cpu', batch_size=8, lr=1e-4, grad_clip_norm=1.)
     output = tmp_path/'distill'
     output.mkdir()
     diagnosed = []
     result = train_alphazero(cfg, config, output, lambda p, r: diagnosed.append((p, r)))
     assert result['actor_sha256'] == result['initial_actor_sha256'] == actor_hash(network)
-    assert [p.name for p, _ in diagnosed] == ['ep00010-lr-a.pt', 'ep00010-lr-b.pt']
+    assert [p.name for p, _ in diagnosed] == ['ep00010-lr-a.pt', 'ep00010-lr-b.pt', 'ep00010-dist.pt']
     reports = json.loads((output/'distillation.json').read_text())
-    assert [r['student']['name'] for r in reports] == ['lr-a', 'lr-b']
+    assert [r['student']['name'] for r in reports] == ['lr-a', 'lr-b', 'dist']
+    assert [r['input'] for r in reports] == ['board', 'board', 'distance']
+    assert [load_checkpoint(p).observation_version for p, _ in diagnosed] == ['dqn_obs_cnn_v1'] * 2 + ['dqn_obs_cnn_v2']
     assert result['totals']['distillation_gradient_updates'] == sum(r['gradient_updates'] for r in reports) > 0
     for (path, summary), report in zip(diagnosed, reports):
         loaded = load_checkpoint(path)
@@ -486,9 +489,77 @@ def test_distillation_phase_uses_a_fixed_teacher_and_saves_each_student(tmp_path
         assert value_head_hash(loaded.network) == value_head_hash(network)
         assert loaded.training_step == report['gradient_updates']
     data = [torch.load(f) for f in sorted((output/'training-data').glob('*.pt'))]
+    assert all(d['distance'].shape == (len(d['obs']), 4, 9, 9) for d in data)
     assert sum(len(d['obs']) for d in data) == reports[0]['train_examples'] + reports[0]['validation_examples']
     assert all(bool(torch.allclose(d['pi'].sum(-1), torch.ones(len(d['pi'])))) for d in data)
     for bad in ({'checkpoint_episodes': [5, 10]}, {'students': []},
-                {'students': [{'name': 'x', 'lr': 1e-3, 'epochs': 1}] * 2}, {'phase': 'other'}):
+                {'students': [{'name': 'x', 'lr': 1e-3, 'epochs': 1}] * 2}, {'phase': 'other'},
+                {'students': [{'name': 'x', 'lr': 1e-3, 'epochs': 1, 'input': 'paths'}]}):
         with pytest.raises(ValueError):
             train_alphazero(cfg, {**config, **bad}, tmp_path/'unused', lambda p, r: None)
+
+
+# ---- dqn_obs_cnn_v2: engine distance planes --------------------------------------------------------
+
+def _flip_y(position):
+    """Top-bottom mirror with the seats swapped: the player to move keeps a goal row on the far side."""
+    (x1, y1), (x2, y2) = position["pawns"]
+    w1, w2 = position["walls_remaining"]
+    return Position(pawns=((x2, 8 - y2), (x1, 8 - y1)), walls_remaining=(w2, w1),
+                    walls=[{**w, "y": 7 - w["y"]} for w in position["walls"]], turn=3 - position["turn"])
+
+
+def test_distance_planes_follow_the_engine_and_reflect_with_the_board():
+    from quoridor_engine import calculation
+    from agent_system.training.dqn.distillation import reflect_batch
+    from agent_system.training.dqn.observation_cnn import (CNN_V2_CHANNELS, DISTANCE_SCALE, distance_planes,
+                                                           encode_observation_cnn_v2)
+    planes = distance_planes(ENGINE.initial_state())
+    # P1 to move from (4, 0): goal row y = 8; the only shortest path is the x = 4 column.
+    np.testing.assert_allclose(planes[0], np.tile((8 - np.arange(9)) / DISTANCE_SCALE, (9, 1)))
+    np.testing.assert_allclose(planes[1], np.tile(np.arange(9) / DISTANCE_SCALE, (9, 1)))
+    assert planes[2].sum() == planes[3].sum() == 9 and planes[2][4].all() and planes[3][4].all()
+    walled = 0
+    for state, position in _random_states(60, seed=11, plies=60):
+        planes = distance_planes(state)
+        for k, player in enumerate((state.current_player, state.current_player.opponent())):
+            x, y = state.pawn_pos(player)
+            best = calculation.shortest_path_len(state, player, ENGINE.topology)
+            assert planes[k][x][y] * DISTANCE_SCALE == pytest.approx(best)
+            assert planes[2 + k][x][y] == 1 and planes[2 + k].sum() >= best + 1
+        walled += len(position["walls"]) > 4
+        obs = torch.tensor([encode_observation_cnn_v2(state)])
+        assert obs.shape == (1, CNN_V2_CHANNELS, 9, 9)
+        legal = torch.zeros(1, 209, dtype=torch.bool)
+        for flip_x, flip_y, mirror in ((True, False, _mirror), (False, True, _flip_y)):
+            expected = torch.tensor([encode_observation_cnn_v2(build_state(mirror(position)))])
+            reflected, _, _ = reflect_batch(obs, legal, torch.zeros(1, dtype=torch.long), flip_x, flip_y)
+            torch.testing.assert_close(reflected, expected)
+    assert walled >= 10
+
+
+def test_widened_networks_match_their_parent_and_round_trip_as_v2():
+    from agent_system.runtime.inference.dqn import DQNInference
+    from agent_system.training.dqn.alphazero_lite import widen_input
+    from agent_system.training.dqn.observation_cnn import encode_observation_cnn_v2
+    torch.manual_seed(3)
+    for variant, channels in (("baseline", [4, 4]), ("deep", [4, 4, 4]), ("resnet", [4, 4, 4])):
+        parent = CNNQNetwork(cnn_channels=channels, dense_width=8, variant=variant, value_head=True,
+                             value_arch={"source": "none", "width": 4, "path": True})
+        wide = widen_input(parent, 11)
+        x = torch.randn(5, 7, 9, 9)
+        torch.testing.assert_close(wide(torch.cat((x, torch.randn(5, 4, 9, 9)), 1)), parent(x))
+        assert value_head_hash(wide) == value_head_hash(parent)
+    import tempfile, pathlib
+    path = pathlib.Path(tempfile.mkdtemp()) / 'wide.pt'
+    save_checkpoint(path, wide, model_arch='cnn', algorithm='alphazero_lite',
+                    eval_summary={'value_head_status': 'calibrated'})
+    loaded = load_checkpoint(path)
+    assert loaded.observation_version == 'dqn_obs_cnn_v2' and loaded.network.in_channels == 11
+    inference = DQNInference(path, hashlib.sha256(path.read_bytes()).hexdigest(), 'cpu')
+    assert inference.encoder is encode_observation_cnn_v2
+    state = ENGINE.initial_state()
+    [result] = search_batch([state], TorchEvaluator(wide), SearchConfig(simulations=4), engine=ENGINE)
+    assert result.distribution.sum() == pytest.approx(1)
+    with pytest.raises(ValueError):
+        widen_input(wide, 7)

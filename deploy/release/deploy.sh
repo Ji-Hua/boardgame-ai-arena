@@ -33,6 +33,8 @@ sed -e "s#^WorkingDirectory=.*#WorkingDirectory=$SRC#" \
   -e "s#^Description=.*#Description=Quoridor main $COMMIT#" \
   -e '/^Environment=JOBS_MLFLOW_URI=/d' -e '/^Environment=JOBS_MODEL_INDEX=/d' -e '/JOBS_SYNC_COMMAND=/d' \
   "$P/quoridor-jobs.service" >"$UNIT.partial"
+# A new engine build ships in a new GPU Job image; rollback.sh restores the saved unit and its image.
+[ -z "${JOBS_IMAGE:-}" ] || sed -i "s#^Environment=JOBS_IMAGE=.*#Environment=JOBS_IMAGE=$JOBS_IMAGE#" "$UNIT.partial"
 for pair in ${MLFLOW_URI:+JOBS_MLFLOW_URI=$MLFLOW_URI} ${JOBS_ENV:-}; do
   sed -i "/^Environment=JOBS_MAX_CPU_JOBS=/a Environment=$pair" "$UNIT.partial"
 done

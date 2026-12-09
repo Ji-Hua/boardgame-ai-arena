@@ -45,7 +45,8 @@ def reflect_batch(obs, legal, expert, flip_x, flip_y):
     if not axes:
         return obs, legal, expert
     result = obs.clone()
-    for channel in (0, 1, 6):
+    # Square planes, including the dqn_obs_cnn_v2 distance planes (7+), flip as they are.
+    for channel in (0, 1, 6, *range(7, obs.shape[1])):
         result[:, channel] = obs[:, channel].flip(axes)
     for channel in (2, 3):
         result[:, channel] = 0

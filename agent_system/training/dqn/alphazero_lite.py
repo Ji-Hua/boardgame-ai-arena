@@ -28,6 +28,7 @@ from .checkpoint import load_checkpoint, save_checkpoint
 from .demonstrations import symmetry_key
 from .distillation import reflect_batch, reflection_permutation
 from .model import CNNQNetwork, normalize_value_arch, value_output_layer
+from .observation_cnn import CNN_CHANNELS, CNN_V2_CHANNELS, distance_planes
 from .opponent import GreedyOpponent
 from .policy_research import ComputeMeter, observation, mask, write_json
 
@@ -71,6 +72,40 @@ def initialize(parent_path, parent_sha256, value_arch=None):
         raise ValueError("Unexpected parent parameter mismatch")
     assert actor_hash(network) == actor_hash(parent)
     return network
+
+
+STUDENT_INPUTS = {"board": CNN_CHANNELS, "distance": CNN_V2_CHANNELS}
+
+
+def widen_input(network, channels):
+    """Copy of ``network`` that reads ``channels`` input planes. Weights on the added planes start
+    at zero, so the copy computes exactly what the original does until it trains."""
+    if network.in_channels == channels:
+        return copy.deepcopy(network)
+    if network.in_channels > channels:
+        raise ValueError(f"Cannot narrow a {network.in_channels}-plane network to {channels} planes")
+    wide = CNNQNetwork(in_channels=channels, cnn_channels=network.cnn_channels, action_count=network.action_count,
+        dense_width=network.dense_width, activation=network.activation, hierarchical=network.hierarchical,
+        value_head=network.value_head is not None, variant=network.variant, value_arch=network.value_arch)
+    state = wide.state_dict()
+    for key, value in network.state_dict().items():
+        if state[key].shape != value.shape:
+            # Only layers that read the input planes differ, and only along the input axis.
+            if value.dim() != 4 or state[key].shape[1] != channels or state[key].shape[:1] + state[key].shape[2:] != value.shape[:1] + value.shape[2:]:
+                raise ValueError(f"Unexpected shape change in {key}")
+            padded = torch.zeros_like(state[key])
+            padded[:, :value.shape[1]] = value
+            value = padded
+        state[key] = value
+    wide.load_state_dict(state)
+    return wide.to(next(network.parameters()).device)
+
+
+def student_data(data, channels):
+    """Rows as the student sees them: v1 planes, plus the stored distance planes for v2 inputs."""
+    if channels == CNN_CHANNELS:
+        return data
+    return {**data, "obs": torch.cat((data["obs"], data["distance"]), 1)}
 
 
 def reflect_examples(obs, legal, pi, flip_x, flip_y):
@@ -239,6 +274,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             totals["wall_actions"] += chosen >= 81
             row = {"obs": obs[i], "legal": legal[i], "pi": pi.astype(np.float32),
                    "path": path_features(state, engine.topology),
+                   "distance": distance_planes(state, engine.topology),
                    "player": state.current_player, "episode": game["episode"]}
             game["rows"].append(row)
             action = decode_action_id(chosen, state.current_player)
@@ -271,7 +307,8 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
 def row_tensors(rows):
     return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype))
             for key, dtype in (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32),
-                               ("path", np.float32), ("outcome", np.float32), ("episode", np.int64))}
+                               ("path", np.float32), ("distance", np.float32), ("outcome", np.float32),
+                               ("episode", np.int64))}
 
 
 def value_metrics(pred, target, train_mean):
@@ -388,6 +425,14 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             raise ValueError("Distillation needs students with unique names")
         if list(config["checkpoint_episodes"]) != [cfg.episodes]:
             raise ValueError("Distillation saves students only after the last game")
+        for student in config["students"]:
+            if student.get("input", "board") not in STUDENT_INPUTS:
+                raise ValueError(f"Unknown student input {student.get('input')!r}; known: {sorted(STUDENT_INPUTS)}")
+            if STUDENT_INPUTS[student.get("input", "board")] < network.in_channels:
+                raise ValueError("A student cannot read fewer planes than its teacher")
+    elif network.in_channels != CNN_CHANNELS:
+        # Calibration and self-play train on the stored v1 planes only.
+        raise ValueError("Distance-plane (dqn_obs_cnn_v2) networks are supported in distillation only")
     if not calibration_mode:
         parent = load_checkpoint(config["parent_checkpoint"])
         if parent.eval_summary.get("value_head_status") not in {"calibrated", "trained"}:
@@ -480,9 +525,12 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 reports = []
                 for index, student in enumerate(config["students"]):
                     torch.manual_seed(cfg.seed + index)
-                    model = copy.deepcopy(network)
-                    reports.append(distill(model, data, student, cfg.batch_size, config.get("weight_decay", 1e-4),
-                                           device, meter, random.Random(config["batch_seed"] + index)))
+                    channels = STUDENT_INPUTS[student.get("input", "board")]
+                    model = widen_input(network, channels)
+                    reports.append(distill(model, student_data(data, channels), student, cfg.batch_size,
+                                           config.get("weight_decay", 1e-4), device, meter,
+                                           random.Random(config["batch_seed"] + index)))
+                    reports[-1]["input"] = student.get("input", "board")
                     students[student["name"]] = (model.eval(), reports[-1])
                     totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
                 write_json(output / "distillation.json", reports)

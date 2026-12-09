@@ -17,7 +17,7 @@ import torch
 from quoridor_engine import RuleEngine, calculation
 
 from agent_system.training.dqn.action_space import ACTION_COUNT, encode_engine_action
-from agent_system.training.dqn.observation_cnn import encode_observation_cnn
+from agent_system.training.dqn.observation_cnn import CNN_V2_CHANNELS, distance_planes, encode_observation_cnn
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,7 @@ class Node:
         self.value_sum = np.zeros(len(self.ids), dtype=np.float64)
         self.children = [None] * len(self.ids)
         self.value = self.terminal_value
+        self.distance = None  # dqn_obs_cnn_v2 planes, filled on first use
 
     def expand(self, probabilities, value):
         probabilities = np.asarray(probabilities, dtype=np.float64)
@@ -81,6 +82,18 @@ def backup(path, leaf_player, value):
         player = node.player
 
 
+def network_obs(network, nodes):
+    """Stacked inputs for ``network``: node observations (v1 planes), plus the engine distance
+    planes for a ``dqn_obs_cnn_v2`` network. Node keys stay the v1 planes, which fix the state."""
+    obs = np.stack([n.obs for n in nodes])
+    if getattr(network, "in_channels", None) == CNN_V2_CHANNELS:
+        for n in nodes:
+            if getattr(n, "distance", None) is None:
+                n.distance = distance_planes(n.state)
+        obs = np.concatenate((obs, np.stack([n.distance for n in nodes])), axis=1)
+    return obs
+
+
 class TorchEvaluator:
     def __init__(self, network, device="cpu", meter=None):
         if getattr(network, "value_head", None) is None:
@@ -96,7 +109,7 @@ class TorchEvaluator:
         from contextlib import nullcontext
         start = time.monotonic()
         with torch.inference_mode(), (self.meter.measure("search_inference_seconds") if self.meter else nullcontext()):
-            obs = torch.from_numpy(np.stack([n.obs for n in nodes])).to(self.device)
+            obs = torch.from_numpy(network_obs(self.network, nodes)).to(self.device)
             legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
             path = None
             if self.topology is not None:
@@ -160,7 +173,7 @@ class PathValueEvaluator:
             return []
         start = time.monotonic()
         with torch.inference_mode():
-            obs = torch.from_numpy(np.stack([n.obs for n in nodes])).to(self.device)
+            obs = torch.from_numpy(network_obs(self.network, nodes)).to(self.device)
             legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
             logits = self.network(obs)
             if not bool(torch.isfinite(logits).all()):

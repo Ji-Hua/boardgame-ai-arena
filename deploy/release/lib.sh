@@ -6,6 +6,7 @@
 #   JOBS_ENV         extra controller environment, space-separated KEY=VALUE (e.g. JOBS_MODEL_INDEX=1)
 #   SYNC_COMMAND     run by the controller after each model store refresh (one command line; may contain spaces)
 #   LAB_CATALOG      Lab model catalog path (Training release.env LAB_MODEL_CATALOG); empty keeps the current one
+#   JOBS_IMAGE       GPU Job image (sha256:... of quoridor-train-gpu:<commit>, holds the compiled engine); empty keeps the current one
 B=$(cd "$(dirname "$0")" && pwd)
 . "$B/release.env"
 DEV=jihua@192.168.68.102

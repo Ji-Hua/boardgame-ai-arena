@@ -67,6 +67,10 @@ from agent_system.training.dqn.observation_cnn import (
     CNN_OBSERVATION_SHAPE,
     CNN_OBSERVATION_SIZE,
     CNN_OBSERVATION_VERSION,
+    CNN_V2_CHANNELS,
+    CNN_V2_OBSERVATION_SHAPE,
+    CNN_V2_OBSERVATION_SIZE,
+    CNN_V2_OBSERVATION_VERSION,
 )
 
 # ---------------------------------------------------------------------------
@@ -259,8 +263,9 @@ def save_checkpoint(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
+    _wide = model_arch == "cnn" and getattr(network, "in_channels", CNN_CHANNELS) == CNN_V2_CHANNELS
     _obs_version = obs_version if obs_version is not None else (
-        CNN_OBSERVATION_VERSION if model_arch == "cnn" else OBSERVATION_VERSION
+        CNN_V2_OBSERVATION_VERSION if _wide else CNN_OBSERVATION_VERSION if model_arch == "cnn" else OBSERVATION_VERSION
     )
     _param_count = param_count if param_count is not None else network.parameter_count()
 
@@ -273,8 +278,8 @@ def save_checkpoint(
             or CNN_DEFAULT_CHANNELS
         )
         _action_count = getattr(network, "action_count", ACTION_COUNT)
-        _obs_shape = list(CNN_OBSERVATION_SHAPE)
-        _obs_size = CNN_OBSERVATION_SIZE
+        _obs_shape = list(CNN_V2_OBSERVATION_SHAPE if _wide else CNN_OBSERVATION_SHAPE)
+        _obs_size = CNN_V2_OBSERVATION_SIZE if _wide else CNN_OBSERVATION_SIZE
         _model_config: dict = {
             "model_arch": model_arch,
             "in_channels": _in_channels,
@@ -390,7 +395,9 @@ def load_checkpoint(
     # everything else validates against OBSERVATION_VERSION.
     if expected_obs_version is None:
         _arch = raw.get("model_config", {}).get("model_arch", "mlp")
-        _expected = CNN_OBSERVATION_VERSION if _arch == "cnn" else OBSERVATION_VERSION
+        _cnn_version = (CNN_V2_OBSERVATION_VERSION if raw.get("model_config", {}).get("in_channels") == CNN_V2_CHANNELS
+                        else CNN_OBSERVATION_VERSION)
+        _expected = _cnn_version if _arch == "cnn" else OBSERVATION_VERSION
     else:
         _expected = expected_obs_version
     _validate_compatibility(raw, path, expected_obs_version=_expected)
@@ -477,6 +484,8 @@ def _validate_compatibility(
     saved_obs_size = raw["observation_size"]
     if saved_obs_version == CNN_OBSERVATION_VERSION:
         _expected_size = CNN_OBSERVATION_SIZE
+    elif saved_obs_version == CNN_V2_OBSERVATION_VERSION:
+        _expected_size = CNN_V2_OBSERVATION_SIZE
     else:
         _expected_size = OBSERVATION_SIZE
     if saved_obs_size != _expected_size:
