@@ -138,21 +138,33 @@ def value_head_hash(network):
 
 def policy_metrics(network, data, ids, device):
     """Held-out agreement of the network's policy logits with the search visit distributions."""
-    sums = Counter()
+    sums, walls = Counter(), Counter()
     with torch.no_grad():
         for offset in range(0, len(ids), 2048):
             rows = ids[offset:offset + 2048]
             x, legal, pi = [data[k][rows].to(device) for k in ("obs", "legal", "pi")]
             logp = network(x).masked_fill(~legal, -torch.inf).log_softmax(-1)
             student, teacher = logp.argmax(-1), pi.argmax(-1)
+            # Rank of the teacher's first choice among the student's top five (illegal moves rank last).
+            hit = logp.topk(min(5, logp.shape[-1]), -1).indices == teacher[:, None]
             sums["cross_entropy"] += float(-(pi * logp.masked_fill(~legal, 0.)).sum())
             sums["teacher_entropy"] += float(-(pi * pi.clamp_min(1e-12).log()).sum())
             sums["top1_agreement"] += int((student == teacher).sum())
+            sums["top3_agreement"] += int(hit[:, :3].any(-1).sum())
+            sums["top5_agreement"] += int(hit.any(-1).sum())
             # Action ids >= 81 are walls in the flat action space.
             sums["student_wall_rate"] += int((student >= 81).sum())
             sums["teacher_wall_rate"] += int((teacher >= 81).sum())
+            wall = teacher >= 81
+            walls["top1"] += int((student == teacher)[wall].sum())
+            walls["top5"] += int(hit.any(-1)[wall].sum())
     metrics = {k: v / len(ids) for k, v in sums.items()}
     metrics["kl"] = metrics["cross_entropy"] - metrics["teacher_entropy"]
+    teacher_walls = sums["teacher_wall_rate"]
+    # On positions where the teacher's search chose a wall: does the student rank that wall first / in its top 5?
+    metrics["teacher_wall_positions"] = teacher_walls
+    metrics["wall_top1_agreement"] = walls["top1"] / teacher_walls if teacher_walls else None
+    metrics["wall_top5_agreement"] = walls["top5"] / teacher_walls if teacher_walls else None
     return metrics
 
 

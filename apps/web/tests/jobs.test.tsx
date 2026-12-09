@@ -301,3 +301,20 @@ it('renders a play diagnosis with wall usage, prior ranks, choices and examples'
  expect(screen.getByText('2 / 2')).toBeTruthy()
 })
 
+it('a policy held-out Job compares models on the teacher\'s held-out games',async()=>{
+ const row=(name:string,version:string,kl:number,top1:number)=>({name,sha256:name.padEnd(64,'0'),observation_version:version,kl,cross_entropy:kl+1,
+  top1_agreement:top1,top3_agreement:.9,top5_agreement:.95,wall_top1_agreement:.4,wall_top5_agreement:.7,student_wall_rate:.14,teacher_wall_rate:.18,teacher_wall_positions:812})
+ const report={version:1,source:'job-d',teacher:'t'.repeat(64),games:819,positions:65000,
+  models:[row('board','dqn_obs_cnn_v1',.229,.756),row('dist','dqn_obs_cnn_v2',.192,.788)]}
+ mock({'/api/v1/jobs/job-1':()=>({...job,entrypoint:'evaluate_policy_heldout',status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],policy_heldout:report}),'/api/v1/jobs/job-1/metrics':()=>({metrics:[],evaluations:[]})})
+ at('/jobs/job-1')
+ expect(await screen.findByRole('tab',{name:'策略留出评测',selected:true})).toBeTruthy()
+ expect(screen.getByRole('link',{name:'job-d'}).getAttribute('href')).toBe('/jobs/job-d')
+ expect(screen.getByText('11 平面（距离图）')).toBeTruthy()
+ // The best value of each column is bold: the lower KL, the higher top-1.
+ expect(screen.getByText('0.192').tagName).toBe('B')
+ expect(screen.getByText('0.229').tagName).toBe('TD')
+ expect(screen.getByText('78.8%').tagName).toBe('B')
+ expect(screen.getByText(/老师放墙的局面：812/)).toBeTruthy()
+})
+

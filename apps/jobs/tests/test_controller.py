@@ -217,6 +217,9 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNone(self.controller.detail(job['id'])['play_diagnosis'])
         (run / 'play-diagnosis.json').write_text(json.dumps({'version': 1, 'reference': 'minimax_d2'}))
         self.assertEqual(self.controller.detail(job['id'])['play_diagnosis']['reference'], 'minimax_d2')
+        self.assertIsNone(self.controller.detail(job['id'])['policy_heldout'])
+        (run / 'policy-heldout.json').write_text(json.dumps({'version': 1, 'models': []}))
+        self.assertEqual(self.controller.detail(job['id'])['policy_heldout']['models'], [])
 
     def test_every_cnn_method_metric_file_is_read_and_feeds_the_alerts(self):
         for name in ('az-metrics', 'teacher-metrics', 'distillation-metrics', 'demo-metrics'):

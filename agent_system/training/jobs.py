@@ -88,6 +88,13 @@ ENTRYPOINTS = {
                     'network in models ({"name": full SHA}) ranks the moves the deterministic reference actually played, '
                     'and the reference\'s recomputed choice on a bounded sample of each candidate\'s positions. '
                     'Writes play-diagnosis.json, shown on the Job page.'),
+    'evaluate_policy_heldout': dict(
+        kind='evaluate', gpu=False, format='json', title='策略留出评测（与老师搜索的一致率）',
+        template={'data_job': '', 'models': {}},
+        description='agent_system.evaluation.policy_heldout: every model in models ({"name": full SHA}) is scored on '
+                    'the held-out games (episode % 5 == 0) recorded by an AlphaZero-lite Job (data_job): KL and '
+                    'cross-entropy to the teacher\'s visit distributions, top-1/3/5 agreement with its most visited '
+                    'move, and the same on positions where that move is a wall. Writes policy-heldout.json.'),
 }
 HOLDOUT_KNOBS = dict(episodes=(1, 5000), workers=(1, 12), max_plies=(1, 3000), random_prefix_max=(0, 200))
 CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_step', 'observation_version',
@@ -412,6 +419,28 @@ def diagnose_play(job: dict, run: Path, events: Events):
     return []
 
 
+def evaluate_policy_heldout(job: dict, run: Path, events: Events):
+    from agent_system.evaluation.policy_heldout import evaluate
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    root = Path(job['data_root'])
+    source = config.get('data_job')
+    if not isinstance(source, str) or not re.fullmatch(r'job-[0-9a-z-]+', source):
+        raise ValueError('data_job must be the id of a finished AlphaZero-lite Job')
+    models = {}
+    for name, sha in (config.get('models') or {}).items():
+        path = root / 'models' / f'{sha}.pt'
+        if not isinstance(sha, str) or len(sha) != 64 or not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Model {name} is not a verified registered checkpoint')
+        models[name] = path
+    if not models:
+        raise ValueError('models must name at least one registered checkpoint')
+    report = evaluate(root / 'jobs' / 'runs' / source, models,
+                      progress=lambda message: events.emit('progress', message=message))
+    (run / 'policy-heldout.json').write_text(json.dumps(report, ensure_ascii=False))
+    events.emit('policy_heldout', positions=report['positions'], models=len(report['models']))
+    return []
+
+
 def load_train_script(path='scripts/train_dqn.py'):
     """Import scripts/train_dqn.py as a module (it is a script, not a package member)."""
     spec = importlib.util.spec_from_file_location('train_dqn_script', path)
@@ -462,7 +491,8 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
            'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
-           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout, 'diagnose_play': diagnose_play}
+           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout, 'diagnose_play': diagnose_play,
+           'evaluate_policy_heldout': evaluate_policy_heldout}
 # How each training entrypoint lists what it saved when it is interrupted.
 MANIFESTS = {'train_dqn': dqn_manifest, 'train_cnn_experiment': cnn_manifest}
 
