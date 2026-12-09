@@ -79,16 +79,100 @@ def reflect_examples(obs, legal, pi, flip_x, flip_y):
     return obs, legal, pi[:, reflection_permutation(flip_x, flip_y, obs.device)]
 
 
-def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
+def policy_loss(logits, legal, pi):
+    """Masked soft cross-entropy against visit distributions."""
     if not bool(legal.any(-1).all()) or not bool(torch.isfinite(pi).all()) or bool((pi < 0).any()):
         raise ValueError("Invalid legal mask or visit targets")
-    if bool((pi.masked_select(~legal) != 0).any()) or not torch.allclose(pi.sum(-1), torch.ones_like(outcomes), atol=1e-5):
+    if bool((pi.masked_select(~legal) != 0).any()) or not torch.allclose(pi.sum(-1), torch.ones(len(pi), device=pi.device), atol=1e-5):
         raise ValueError("Visit targets must normalize over legal actions only")
     # Avoid 0 * -inf when illegal targets are zero.
     logp = logits.masked_fill(~legal, -torch.inf).log_softmax(-1).masked_fill(~legal, 0.)
-    policy = -(pi * logp).sum(-1).mean()
+    return -(pi * logp).sum(-1).mean()
+
+
+def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
+    policy = policy_loss(logits, legal, pi)
     value = (values - outcomes).square().mean()
     return policy + value_weight * value, policy, value
+
+
+def value_head_hash(network):
+    return hashlib.sha256(b"".join(t.detach().cpu().numpy().tobytes()
+        for name, t in network.state_dict().items() if name.startswith("value_head."))).hexdigest()
+
+
+def policy_metrics(network, data, ids, device):
+    """Held-out agreement of the network's policy logits with the search visit distributions."""
+    sums = Counter()
+    with torch.no_grad():
+        for offset in range(0, len(ids), 2048):
+            rows = ids[offset:offset + 2048]
+            x, legal, pi = [data[k][rows].to(device) for k in ("obs", "legal", "pi")]
+            logp = network(x).masked_fill(~legal, -torch.inf).log_softmax(-1)
+            student, teacher = logp.argmax(-1), pi.argmax(-1)
+            sums["cross_entropy"] += float(-(pi * logp.masked_fill(~legal, 0.)).sum())
+            sums["teacher_entropy"] += float(-(pi * pi.clamp_min(1e-12).log()).sum())
+            sums["top1_agreement"] += int((student == teacher).sum())
+            # Action ids >= 81 are walls in the flat action space.
+            sums["student_wall_rate"] += int((student >= 81).sum())
+            sums["teacher_wall_rate"] += int((teacher >= 81).sum())
+    metrics = {k: v / len(ids) for k, v in sums.items()}
+    metrics["kl"] = metrics["cross_entropy"] - metrics["teacher_entropy"]
+    return metrics
+
+
+def distill(network, data, student, batch_size, weight_decay, device, meter, rng):
+    """Train the actor on search visit distributions with the value head frozen.
+
+    Validation games (``episode % 5 == 0``) are wholly withheld; the epoch with the lowest
+    held-out cross-entropy is kept, and epoch 0 (the parent policy) is a valid choice.
+    """
+    validation = data["episode"] % 5 == 0
+    if not bool(validation.any()) or not bool((~validation).any()):
+        raise ValueError("Policy distillation needs both training and validation games")
+    value_before = value_head_hash(network)
+    actor = [p for name, p in network.named_parameters() if not name.startswith("value_head.")]
+    for p in network.parameters():
+        p.requires_grad_(False)
+    for p in actor:
+        p.requires_grad_(True)
+    train_ids, val_ids = torch.where(~validation)[0], torch.where(validation)[0]
+    optimizer = torch.optim.AdamW(actor, lr=student["lr"], weight_decay=weight_decay)
+    history = [{"epoch": 0, **policy_metrics(network, data, val_ids, device)}]
+    best, selected_epoch = history[0]["cross_entropy"], 0
+    best_state = copy.deepcopy(network.state_dict())
+    updates = 0
+    for epoch in range(1, student["epochs"] + 1):
+        order = train_ids[torch.randperm(len(train_ids))]
+        loss_sum = 0.
+        with meter.measure("distillation_update_seconds"):
+            for offset in range(0, len(order), batch_size):
+                ids = order[offset:offset + batch_size]
+                x, legal, pi = [data[k][ids].to(device) for k in ("obs", "legal", "pi")]
+                # Only the policy trains, so every board reflection is available.
+                x, legal, pi = reflect_examples(x, legal, pi, rng.random() < .5, rng.random() < .5)
+                loss = policy_loss(network(x), legal, pi)
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(actor, student.get("grad_clip_norm", 1.))
+                optimizer.step()
+                loss_sum += float(loss.detach()) * len(ids)
+                updates += 1
+        metrics = policy_metrics(network, data, val_ids, device)
+        history.append({"epoch": epoch, "train_cross_entropy": loss_sum / len(order), **metrics})
+        print(json.dumps({"student": student["name"], **history[-1]}), flush=True)
+        if metrics["cross_entropy"] < best:
+            best, selected_epoch = metrics["cross_entropy"], epoch
+            best_state = copy.deepcopy(network.state_dict())
+    network.load_state_dict(best_state)
+    for p in network.parameters():
+        p.requires_grad_(True)
+    assert value_head_hash(network) == value_before, "Distillation modified the value head"
+    return {"student": student, "selected_epoch": selected_epoch, "heldout": history[selected_epoch],
+        "parent_heldout": history[0], "train_examples": len(train_ids), "validation_examples": len(val_ids),
+        "train_games": len(data["episode"][~validation].unique()),
+        "validation_games": len(data["episode"][validation].unique()),
+        "gradient_updates": updates, "value_head_sha256": value_before, "history": history}
 
 
 def collect(network, config, first, count, device, meter, *, calibration=False):
@@ -292,7 +376,18 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     device, meter = cfg.device, ComputeMeter(cfg.device)
     network = initialize(config["parent_checkpoint"], config["parent_sha256"], config.get("value_arch")).to(device).eval()
     initial_actor = actor_hash(network)
+    if config["phase"] not in {"calibration", "selfplay", "distillation"}:
+        raise ValueError(f"Unknown AlphaZero-lite phase {config['phase']!r}")
     calibration_mode = config["phase"] == "calibration"
+    # Distillation: the parent (actor + calibrated value) searches as a fixed teacher; students
+    # learn only the visit distributions after all games are collected.
+    distillation_mode = config["phase"] == "distillation"
+    if distillation_mode:
+        names = [s["name"] for s in config.get("students", [])]
+        if not names or len(set(names)) != len(names):
+            raise ValueError("Distillation needs students with unique names")
+        if list(config["checkpoint_episodes"]) != [cfg.episodes]:
+            raise ValueError("Distillation saves students only after the last game")
     if not calibration_mode:
         parent = load_checkpoint(config["parent_checkpoint"])
         if parent.eval_summary.get("value_head_status") not in {"calibrated", "trained"}:
@@ -307,17 +402,23 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     (output / "training-data").mkdir()
     metrics_path = output / "az-metrics.jsonl"
     calibration_rows = []
+    students = {}
 
-    def save(episode, calibration_report=None):
+    def save(episode, calibration_report=None, model=None, name=None, distillation_report=None):
         nonlocal diagnosis_seconds
-        path = output / "checkpoints" / f"ep{episode:05d}.pt"
+        model = network if model is None else model
+        path = output / "checkpoints" / (f"ep{episode:05d}-{name}.pt" if name else f"ep{episode:05d}.pt")
+        steps = distillation_report["gradient_updates"] if distillation_report else updates
         summary = {"output_semantics": "policy_logits", "value_semantics": "current_player_terminal_outcome",
-            "value_head_status": "calibrated" if calibration_mode else "trained",
+            # A distilled student keeps the parent's calibrated value head byte for byte.
+            "value_head_status": "calibrated" if calibration_mode or distillation_mode else "trained",
             "search": {**config["search"], "noise_fraction": 0.}, "parent_sha256": config["parent_sha256"],
-            "initial_actor_sha256": initial_actor, "totals": dict(totals), "gradient_updates": updates,
+            "initial_actor_sha256": initial_actor, "totals": dict(totals), "gradient_updates": steps,
             "value_calibration": calibration_report}
-        save_checkpoint(path, network, model_arch="cnn", algorithm="value_calibration" if calibration_mode else "alphazero_lite",
-            agent_id=cfg.agent_id, training_step=updates, episode_count=episode, optimizer=optimizer,
+        if distillation_report:
+            summary["policy_distillation"] = {k: v for k, v in distillation_report.items() if k != "history"}
+        save_checkpoint(path, model, model_arch="cnn", algorithm="value_calibration" if calibration_mode else "alphazero_lite",
+            agent_id=cfg.agent_id, training_step=steps, episode_count=episode, optimizer=None if distillation_mode else optimizer,
             device=device, reward_mode="terminal", eval_summary=summary)
         saved.append(str(path))
         before = time.monotonic()
@@ -344,7 +445,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             batch = row_tensors(rows)
             torch.save(batch, output / "training-data" / f"games{first+1:05d}-{first+count:05d}.pt")
             policy_loss_mean, value_loss_mean = 0., 0.
-            if calibration_mode:
+            if calibration_mode or distillation_mode:
                 calibration_rows.append(batch)
             else:
                 replay = batch if replay is None else {k: torch.cat((replay[k], v))[-config["replay_capacity"]:] for k, v in batch.items()}
@@ -374,6 +475,17 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 updates = report["gradient_updates"]
                 totals["calibration_gradient_updates"] = updates
                 write_json(output / "calibration.json", report)
+            if distillation_mode and episode == cfg.episodes:
+                data = {k: torch.cat([b[k] for b in calibration_rows]) for k in batch}
+                reports = []
+                for index, student in enumerate(config["students"]):
+                    torch.manual_seed(cfg.seed + index)
+                    model = copy.deepcopy(network)
+                    reports.append(distill(model, data, student, cfg.batch_size, config.get("weight_decay", 1e-4),
+                                           device, meter, random.Random(config["batch_seed"] + index)))
+                    students[student["name"]] = (model.eval(), reports[-1])
+                    totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
+                write_json(output / "distillation.json", reports)
             row = {"episode": episode, "updates": updates, "totals": dict(totals),
                 "policy_loss": policy_loss_mean, "value_loss": value_loss_mean,
                 "replay_size": len(replay["obs"]) if replay is not None else 0,
@@ -382,18 +494,25 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 **window_rates(games=counters["games"], truncated=counters["ply_limit"], decisions=counters["env_plies"],
                                repeated=counters["repeated_positions"], wall_decisions=counters["wall_actions"],
                                lengths=[len(trace["actions"]) for trace in traces])}
-            if not calibration_mode:
+            if not calibration_mode and not distillation_mode:
                 row["loss"] = policy_loss_mean + config.get("value_weight", 1.) * value_loss_mean
             metrics_file.write(json.dumps(row) + "\n")
             metrics_file.flush()
             print(json.dumps(row), flush=True)
             if episode in config["checkpoint_episodes"]:
-                save(episode, report)
+                if distillation_mode:
+                    for name, (model, distillation_report) in students.items():
+                        save(episode, model=model, name=name, distillation_report=distillation_report)
+                else:
+                    save(episode, report)
         write_json(output / "training-state-keys.json", sorted(visited))
-    if not calibration_mode:
+    if distillation_mode:
+        assert actor_hash(network) == initial_actor, "Distillation modified the teacher"
+    if not calibration_mode and not distillation_mode:
         torch.save({"network": network.state_dict(), "optimizer": optimizer.state_dict(), "replay": replay,
             "updates": updates, "torch_rng": torch.random.get_rng_state(), "batch_rng": rng.getstate()}, output / "training-state.pt")
     return {"status": "complete", "episodes": cfg.episodes, "gradient_updates": updates, "totals": dict(totals),
-        "checkpoints": saved, "actor_sha256": actor_hash(network), "initial_actor_sha256": initial_actor,
+        "checkpoints": saved, "actor_sha256": actor_hash(network),
+        "student_actor_sha256": {name: actor_hash(model) for name, (model, _) in students.items()}, "initial_actor_sha256": initial_actor,
         "gpu_cuda_event_seconds": dict(meter.seconds), "training_seconds": time.monotonic() - start - diagnosis_seconds,
         "diagnosis_seconds": diagnosis_seconds, "total_wall_seconds": time.monotonic() - start}

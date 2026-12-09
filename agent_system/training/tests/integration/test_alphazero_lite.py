@@ -13,7 +13,8 @@ from agent_system.analysis.state import ENGINE, Move, Position, build_state
 from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, backup, search_batch
 from agent_system.training.dqn.action_space import encode_engine_action
 from agent_system.training.dqn.alphazero_lite import (
-    actor_hash, calibrate, collect, initialize, policy_value_loss, reflect_examples, train_alphazero,
+    actor_hash, calibrate, collect, distill, initialize, policy_value_loss, reflect_examples, row_tensors,
+    train_alphazero, value_head_hash,
 )
 from agent_system.training.dqn.checkpoint import load_checkpoint, save_checkpoint
 from agent_system.training.dqn.model import CNNQNetwork
@@ -418,3 +419,76 @@ def test_collected_rows_carry_path_features_and_search_passes_them(tmp_path):
     # After P1 steps forward, P2 (to move) is one step behind.
     assert v_root == pytest.approx(0, abs=1e-6) and v_ahead == pytest.approx(np.tanh(-5 / 8), abs=1e-5)
     search_batch([root], evaluator, SearchConfig(simulations=3))
+
+
+class _NoFlip:
+    """A batch RNG that never reflects, so a non-equivariant teacher stays learnable."""
+    def random(self):
+        return .9
+
+
+def test_distill_learns_visit_targets_and_keeps_the_value_head():
+    torch.manual_seed(3)
+    torch.set_num_threads(1)
+    teacher = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True)  # the collector builds an evaluator
+    rows, _, _, _ = collect(teacher, {'rollout_seed': 5, 'random_prefix_max': 8, 'max_plies': 12, 'search': {'simulations': 2},
+                                      'temperature_plies': 2, 'calibration_temperature': 1.},
+                            0, 20, 'cpu', ComputeMeter('cpu'), calibration=True)
+    data = row_tensors([{**r, 'outcome': 0.} for r in rows])
+    with torch.no_grad():
+        data['pi'] = (3 * teacher(data['obs'])).masked_fill(~data['legal'], -torch.inf).softmax(-1)
+    student = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True,
+                          value_arch={'source': 'none', 'width': 4, 'path': True})
+    with torch.no_grad():
+        for p in student.value_head.parameters():
+            torch.nn.init.normal_(p)
+    value_before, actor_before = value_head_hash(student), actor_hash(student)
+    report = distill(student, data, {'name': 's', 'lr': .01, 'epochs': 30}, 32, 0., 'cpu', ComputeMeter('cpu'), _NoFlip())
+    assert report['selected_epoch'] > 0 and len(report['history']) == 31
+    assert report['heldout']['cross_entropy'] < report['parent_heldout']['cross_entropy'] - .1
+    assert report['heldout']['kl'] == pytest.approx(report['heldout']['cross_entropy'] - report['heldout']['teacher_entropy'])
+    assert 0 <= report['heldout']['top1_agreement'] <= 1 and report['validation_games'] == 4
+    assert value_head_hash(student) == value_before != '' and actor_hash(student) != actor_before
+    assert all(p.requires_grad for p in student.parameters())
+
+
+def test_distillation_phase_uses_a_fixed_teacher_and_saves_each_student(tmp_path):
+    torch.set_num_threads(1)
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    saved = tmp_path/'parent.pt'
+    save_checkpoint(saved, parent, model_arch='cnn', algorithm='policy_distillation')
+    network = initialize(saved, hashlib.sha256(saved.read_bytes()).hexdigest(), {'source': 'none', 'width': 4, 'path': True})
+    with torch.no_grad():
+        network.value_head.skip.weight[0, 2] = 2.
+    calibrated = tmp_path/'calibrated.pt'
+    save_checkpoint(calibrated, network, model_arch='cnn', algorithm='value_calibration',
+                    eval_summary={'value_head_status': 'calibrated'})
+    config = {'phase': 'distillation', 'parent_checkpoint': str(calibrated),
+        'parent_sha256': hashlib.sha256(calibrated.read_bytes()).hexdigest(),
+        'value_arch': {'source': 'none', 'width': 4, 'path': True},
+        'batch_seed': 4, 'rollout_seed': 13, 'random_prefix_max': 4, 'max_plies': 6, 'games_per_batch': 5,
+        'search': {'simulations': 3, 'noise_fraction': 0.}, 'temperature_plies': 2, 'checkpoint_episodes': [10],
+        'students': [{'name': 'lr-a', 'lr': 1e-3, 'epochs': 2}, {'name': 'lr-b', 'lr': 1e-2, 'epochs': 1}]}
+    cfg = TrainConfig(seed=42, episodes=10, model_arch='cnn', device='cpu', batch_size=8, lr=1e-4, grad_clip_norm=1.)
+    output = tmp_path/'distill'
+    output.mkdir()
+    diagnosed = []
+    result = train_alphazero(cfg, config, output, lambda p, r: diagnosed.append((p, r)))
+    assert result['actor_sha256'] == result['initial_actor_sha256'] == actor_hash(network)
+    assert [p.name for p, _ in diagnosed] == ['ep00010-lr-a.pt', 'ep00010-lr-b.pt']
+    reports = json.loads((output/'distillation.json').read_text())
+    assert [r['student']['name'] for r in reports] == ['lr-a', 'lr-b']
+    assert result['totals']['distillation_gradient_updates'] == sum(r['gradient_updates'] for r in reports) > 0
+    for (path, summary), report in zip(diagnosed, reports):
+        loaded = load_checkpoint(path)
+        assert loaded.eval_summary['value_head_status'] == 'calibrated'
+        assert loaded.eval_summary['policy_distillation']['selected_epoch'] == report['selected_epoch']
+        assert value_head_hash(loaded.network) == value_head_hash(network)
+        assert loaded.training_step == report['gradient_updates']
+    data = [torch.load(f) for f in sorted((output/'training-data').glob('*.pt'))]
+    assert sum(len(d['obs']) for d in data) == reports[0]['train_examples'] + reports[0]['validation_examples']
+    assert all(bool(torch.allclose(d['pi'].sum(-1), torch.ones(len(d['pi'])))) for d in data)
+    for bad in ({'checkpoint_episodes': [5, 10]}, {'students': []},
+                {'students': [{'name': 'x', 'lr': 1e-3, 'epochs': 1}] * 2}, {'phase': 'other'}):
+        with pytest.raises(ValueError):
+            train_alphazero(cfg, {**config, **bad}, tmp_path/'unused', lambda p, r: None)
