@@ -38,6 +38,15 @@ Shared board source is `packages/board-ui`. Read `apps/web/README.md` and
 - `.copilot/` is ignored local working material, not the shared project record.
 - The Rust engine is the rule authority. Do not recreate legality, path, or
   state-transition logic in Python.
+- Path geometry is engine output too. Shortest-path lengths, per-cell distance
+  maps, shortest-path cells and any other quantity derived from wall blocking
+  come only from the Rust engine through its Python bindings
+  (`quoridor_engine.calculation`), whether used as model input, search feature,
+  training target or analysis. When a new quantity is needed, add it to the
+  engine with Rust tests, expose it in the bindings and release a new engine
+  build; Python may only call it, reshape or normalize it, never compute it by
+  its own search over the board (no Python BFS, even as a prototype or a test
+  oracle).
 
 ## Non-negotiable safeguards
 
