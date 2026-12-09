@@ -76,3 +76,16 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   PUCT improves monotonically with budget. Decisive win rate against `minimax_d2_ties`: argmax 0.7%,
   MCTS50 20.4%, MCTS100 33.4%, MCTS200 54.0% (201–171); the network value (Cmlp + MCTS100) reaches 4.0%.
   The value network's features, not search, are the bottleneck. No promotion.
+
+## 2026-12-09 — AlphaZero-lite round 3 step 1: path-aware value heads
+
+- `value_arch.path` feeds six Rust shortest-path features to the value head (code `59ab7a0`, configs
+  `agent_system/training/configs/cnn_alphazero_lite_r3/`, experiment `alphazero-lite-r3`), on the round 2
+  calibration games and split.
+- Validation MSE: path-only head 0.419, hidden + path 0.418, conv + path 0.432 (overfits); path-v1 0.427,
+  round 2 Cmlp 0.559. Actor features add nothing on top of the path features.
+- gate-v3 (`job-20261209-014723-8b9fa9`), decisive win rate against `minimax_d2_ties`: path-only MCTS100
+  32.2%, hidden + path MCTS100 31.1% and MCTS200 47.2%, conv + path MCTS100 19.4%; path-v1 gave 33.4% and
+  54.0%. Learned path values match the formula within noise; the value line is exhausted. Next: distil a
+  policy from path-MCTS self-play. No promotion. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
