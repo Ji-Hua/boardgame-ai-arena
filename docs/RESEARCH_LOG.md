@@ -104,3 +104,17 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   (24.7%), with the same value head and latency: a better prior makes equal-budget search stronger.
   Next: iterate the teacher (expert iteration), sharper targets, recalibrate the value on the new data.
   No promotion. Details: [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
+## 2026-12-09 — AlphaZero-lite round 3 step 3 (expert iteration 2) and play diagnosis
+
+- Iteration 2 (`job-20261209-174159-493a02`): teacher = iteration-1 student D1e4 + Pmlp, MCTS200. gate-v3
+  (`job-20261209-193816-2f4462`): the teacher wins 53.9% of decisive games against `minimax_d2_ties` and 46.5%
+  against Minimax D2 (Elo 2886 vs 2913), the strongest candidate so far; the new student is flat (MCTS100 36.3%,
+  argmax 3–4% against D2). No promotion.
+- Play diagnosis (`agent_system/evaluation/play_diagnosis.py`, Job entrypoint `diagnose_play`, Job page tab; code
+  `0ee135c`, not yet released): Minimax D2 places more and far more effective walls (mean path gain +2.1 vs +1.0–1.8;
+  5–9% useless vs 9–25%) and ends games with almost none left; the networks rank D2's walls at a median of about 7th
+  (pawn moves: top-1 60–65%), a third of high-gain walls below 10th, and in 20–26% of their own positions they move a
+  pawn where D2 would wall. Next: give the network per-cell distance information. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
