@@ -209,6 +209,15 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(metrics['metrics'], [{'episode': 32, 'totals.learner_wins': 6, 'imitation_ce': 1.38}])
         self.assertEqual(self.controller.detail(job['id'])['diagnoses'][0]['games'], 50)
 
+    def test_play_diagnosis_is_exposed_when_present(self):
+        job = self.submit()
+        self.assertIsNone(self.controller.detail(job['id'])['play_diagnosis'])
+        run = self.root / 'jobs' / 'runs' / job['id']
+        (run / 'play-diagnosis.json').write_text('{"partial')
+        self.assertIsNone(self.controller.detail(job['id'])['play_diagnosis'])
+        (run / 'play-diagnosis.json').write_text(json.dumps({'version': 1, 'reference': 'minimax_d2'}))
+        self.assertEqual(self.controller.detail(job['id'])['play_diagnosis']['reference'], 'minimax_d2')
+
     def test_every_cnn_method_metric_file_is_read_and_feeds_the_alerts(self):
         for name in ('az-metrics', 'teacher-metrics', 'distillation-metrics', 'demo-metrics'):
             job = self.submit()

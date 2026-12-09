@@ -3,6 +3,7 @@ import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {type Obj, request, useV1, enc, fmt, when, ErrorBox, Json} from './shared'
 import {COLORS, EvalCurve, JobAlerts, JobCurves} from './JobCurves'
 import {CheckpointTimeline} from './JobTimeline'
+import {PlayDiagnosis} from './PlayDiagnosis'
 
 const ACTIVE=['queued','preparing','running']
 const STATUS:Record<string,string>={queued:'排队中',preparing:'准备中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'}
@@ -139,7 +140,7 @@ export function JobDetail(){
  const [active,setActive]=useState(true)
  const job=useLive('/api/v1/jobs/'+enc(id),active,3000)
  const metrics=useJobMetrics(id,active)
- const tab=['curves','checkpoints','evaluation','diagnosis','log','events','spec'].includes(params.get('tab')??'')?params.get('tab')!:'curves'
+ const tab=['curves','checkpoints','evaluation','diagnosis','play','log','events','spec'].includes(params.get('tab')??'')?params.get('tab')!:job.data?.entrypoint==='diagnose_play'?'play':'curves'
  const log=useLive<string>(tab==='log'?'/api/v1/jobs/'+enc(id)+'/log?tail=500':null,active,3000,true)
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),logRef=useRef<HTMLPreElement>(null)
  const j=job.data
@@ -159,12 +160,13 @@ export function JobDetail(){
  {(j.spec.after?.length??0)>0&&<p className="pf-prereq">前置任务：{j.spec.after.map((d:string,i:number)=>{const w=(j.waiting_on??[]).find((x:Obj)=>x.id===d);return <span key={d}>{i?'、':''}<Link to={'/jobs/'+enc(d)}>{d}</Link>{w&&<>（{STATUS[w.status]??w.status}，等待中）</>}</span>})}</p>}
  <OnSuccess job={j}/>{j.status==='cancelled'&&j.registered.length>0&&<p className="pf-prereq">取消前已保存的 {j.registered.length} 个 checkpoint 已登记，模型记录标为中断（训练未完成）</p>}{j.dataset&&<DatasetSummary d={j.dataset}/>}{j.dataset&&<div className="aw-toolbar"><Link className="button-link" to={'/jobs/new?'+new URLSearchParams({entrypoint:'evaluate_holdout',dataset:j.dataset.path,dataset_sha256:j.dataset.sha256})}>用这个留出集评测</Link></div>}{(j.holdout?.length??0)>0&&<><h2>D2 留出集评测</h2><HoldoutTable rows={j.holdout}/></>}<HoldoutUses job={j}/>{j.error&&<p className="warning">{j.error}</p>}<ErrorBox text={error}/><JobAlerts alerts={metrics.data?.alerts??[]}/>
  <div className="aw-toolbar">{j.run_files.includes('metrics.jsonl')&&<Link to={'/training?run='+enc(j.run_id)}>在训练工作区查看</Link>}{j.registered.map((sha:string)=><Link key={sha} to={'/models/'+sha}>模型 {sha.slice(0,12)}</Link>)}{j.experiment&&<Link to={'/experiments/'+enc(j.experiment)}>实验 {j.experiment}</Link>}{j.mlflow&&<a href={`/mlflow/#/experiments/${enc(j.mlflow.experiment_id)}/runs/${enc(j.mlflow.run_id)}`}>MLflow 运行</a>}{j.season&&<Link to={'/ladder?season='+enc(j.season)}>天梯评测批次 {j.season}</Link>}</div>
- <div className="aw-tabs" role="tablist" aria-label="任务视图">{[['curves','训练曲线'],['checkpoints',`Checkpoint · ${j.checkpoints?.length??0}`],['evaluation',`评测 · ${metrics.data?.evaluations?.length??0}`],['diagnosis',`诊断 · ${j.diagnoses?.length??0}`],['log','日志'],['events',`事件 · ${j.events.length}`],['spec','规格']].map(([k,label])=><button key={k} role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
+ <div className="aw-tabs" role="tablist" aria-label="任务视图">{[['curves','训练曲线'],['checkpoints',`Checkpoint · ${j.checkpoints?.length??0}`],['evaluation',`评测 · ${metrics.data?.evaluations?.length??0}`],['diagnosis',`诊断 · ${j.diagnoses?.length??0}`],...(j.play_diagnosis||j.entrypoint==='diagnose_play'?[['play','对局诊断']]:[]),['log','日志'],['events',`事件 · ${j.events.length}`],['spec','规格']].map(([k,label])=><button key={k} role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
  <div className="pf-tab-body" role="tabpanel">
  {tab==='curves'&&(rows.length?<JobCurves rows={rows} source={metrics.data?.metric_source} live={metrics.live}/>:<><ErrorBox text={metrics.error}/><p>{active?'等待第一批训练指标…':'没有训练指标'}</p></>)}
  {tab==='checkpoints'&&<CheckpointTimeline job={j} evaluations={metrics.data?.evaluations??[]} replays={metrics.data?.replays??[]}/>}
  {tab==='evaluation'&&((metrics.data?.evaluations?.length??0)?<><EvalCurve rows={metrics.data!.evaluations}/><div className="aw-table"><table><thead><tr><th>对手</th><th>进度</th><th>局数</th><th>胜 / 平 / 负</th><th>胜率</th></tr></thead><tbody>{metrics.data!.evaluations.map((r:Obj,i:number)=><tr key={i}><td>{r.opponent??r.opponent_name??r.opponent_id??'—'}{r.checkpoint_sha&&<small>{String(r.checkpoint_sha).slice(0,12)}</small>}</td><td>{r.episode??'最终'}</td><td>{r.games??r.num_games??r.eval_games??'—'}</td><td>{r.wins??'—'} / {r.draws??'—'} / {r.losses??'—'}</td><td>{fmt(r.win_rate,3)}</td></tr>)}</tbody></table></div></>:<p>暂无评测记录</p>)}
  {tab==='diagnosis'&&((j.diagnoses?.length??0)?<DiagnosisTable rows={j.diagnoses}/>:<p>{active?'每个 checkpoint 保存后自动诊断…':'此任务没有 checkpoint 诊断'}</p>)}
+ {tab==='play'&&(j.play_diagnosis?<PlayDiagnosis report={j.play_diagnosis}/>:<p>{active?'诊断计算中…':'没有对局诊断结果'}</p>)}
  {tab==='log'&&<><ErrorBox text={log.error}/><pre ref={logRef} className="pf-log">{log.data??'读取日志…'}</pre></>}
  {tab==='events'&&<ul className="pf-list">{j.events.map((e:Obj,i:number)=><li key={i}><strong>{e.event}</strong><small>{when(e.time)} · {Object.entries(e).filter(([k])=>!['event','time'].includes(k)).map(([k,v])=>k+'='+(typeof v==='object'?JSON.stringify(v):v)).join(' · ')}</small></li>)}</ul>}
  {tab==='spec'&&<Json value={j.spec}/>}

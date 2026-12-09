@@ -24,6 +24,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -79,6 +80,14 @@ ENTRYPOINTS = {
                     'equivalent-optimal action rate, D1 agreement, immediate wins taken, and cross-entropy for policy logits, '
                     'on a collect_holdout dataset under the data root (dataset_sha256 pins it). For final comparisons only: '
                     'tuning on a holdout makes it no longer independent, and every evaluation of a dataset is counted.'),
+    'diagnose_play': dict(
+        kind='evaluate', gpu=False, format='json', title='对局诊断（为什么输给参照对手）',
+        template={'gate_jobs': [], 'agents': [], 'reference': 'minimax_d2', 'models': {}, 'max_choice_positions': 1500},
+        description='agent_system.evaluation.play_diagnosis over the recorded games of finished run_arena_matrix Jobs '
+                    '(gate_jobs: Job ids): wall usage and path-race gain per side and game phase, where each policy '
+                    'network in models ({"name": full SHA}) ranks the moves the deterministic reference actually played, '
+                    'and the reference\'s recomputed choice on a bounded sample of each candidate\'s positions. '
+                    'Writes play-diagnosis.json, shown on the Job page.'),
 }
 HOLDOUT_KNOBS = dict(episodes=(1, 5000), workers=(1, 12), max_plies=(1, 3000), random_prefix_max=(0, 200))
 CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_step', 'observation_version',
@@ -372,6 +381,37 @@ def evaluate_holdout(job: dict, run: Path, events: Events):
     return []
 
 
+def diagnose_play(job: dict, run: Path, events: Events):
+    from agent_system.evaluation.play_diagnosis import diagnose
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    root = Path(job['data_root'])
+    gates = config.get('gate_jobs') or []
+    if not gates or any(not isinstance(g, str) or not re.fullmatch(r'job-[0-9a-z-]+', g) for g in gates):
+        raise ValueError('gate_jobs must be a non-empty list of Job ids')
+    runs = [root / 'jobs' / 'runs' / g for g in dict.fromkeys(gates)]
+    for path in runs:
+        if not (path / 'arena' / 'manifest.json').is_file():
+            raise ValueError(f'{path.name} has no recorded gate games')
+    agents = config.get('agents') or []
+    if not agents or any(not isinstance(a, str) for a in agents):
+        raise ValueError('agents must be a non-empty list of gate agent ids')
+    models = {}
+    for name, sha in (config.get('models') or {}).items():
+        path = root / 'models' / f'{sha}.pt'
+        if not isinstance(sha, str) or len(sha) != 64 or not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Model {name} is not a verified registered checkpoint')
+        models[name] = path
+    limit = config.get('max_choice_positions', 1500)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20000:
+        raise ValueError('max_choice_positions must be an integer in [1, 20000]')
+    report = diagnose(runs, agents, config.get('reference', 'minimax_d2'), models, limit,
+                      progress=lambda message: events.emit('progress', message=message))
+    report['model_sha256'] = {name: path.stem for name, path in models.items()}
+    (run / 'play-diagnosis.json').write_text(json.dumps(report, ensure_ascii=False))
+    events.emit('play_diagnosis', positions=report['positions'], agents=len(report['choices']))
+    return []
+
+
 def load_train_script(path='scripts/train_dqn.py'):
     """Import scripts/train_dqn.py as a module (it is a script, not a package member)."""
     spec = importlib.util.spec_from_file_location('train_dqn_script', path)
@@ -422,7 +462,7 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
            'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
-           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout}
+           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout, 'diagnose_play': diagnose_play}
 # How each training entrypoint lists what it saved when it is interrupted.
 MANIFESTS = {'train_dqn': dqn_manifest, 'train_cnn_experiment': cnn_manifest}
 

@@ -274,3 +274,30 @@ it('reprioritises a queued Job and links its prerequisites and a follow-up',asyn
  expect(JSON.parse(post.init!.body as string)).toEqual({priority:4})
  expect((post.init!.headers as Record<string,string>)['X-Platform-Token']).toBe('secret')
 })
+
+it('renders a play diagnosis with wall usage, prior ranks, choices and examples',async()=>{
+ const hist={'1':5,'2-3':2,'4-10':2,'11-30':1,'31+':0}
+ const prior={positions:10,top1:.5,top3:.7,median_rank:1.5,mean_probability:.4,rank_histogram:hist}
+ const row=(agent:string,side:string,wall:number)=>({agent,side,is_reference:side==='minimax_d2',games:400,decisive:300,decisive_win_rate:side==='minimax_d2'?.9:.1,actions:1000,wall_rate:wall,
+  by_phase:['0-9','10-19','20-39','40+'].map(phase=>({phase,actions:250,wall_rate:wall})),wall_gain:{walls:100,mean:side==='minimax_d2'?2.19:1.03,share_ge2:.6,share_le0:.05},walls_left_when_losing:3.6,walls_left_when_winning:1.4})
+ const report={version:1,reference:'minimax_d2',agents:['A-argmax'],sources:[{run:'job-g',agents:['A-argmax']}],phases:['0-9','10-19','20-39','40+'],rank_buckets:['1','2-3','4-10','11-30','31+'],
+  positions:{reference:10,candidate:12},model_sha256:{A:'a'.repeat(64)},wall_usage:[row('A-argmax','minimax_d2',.35),row('A-argmax','A-argmax',.22)],
+  prior:[{model:'A',...prior,by_phase:['0-9','10-19','20-39','40+'].map(phase=>({phase,...prior})),by_kind:['pawn','wall','wall_gain_ge2'].map(kind=>({kind,...prior}))}],
+  choices:[{agent:'A-argmax',positions:12,sampled_every:1,agreement:.4,agreement_in_lost_games:.38,agreement_in_other_games:.5,confusion:{'pawn->pawn':6,'pawn->wall':1,'wall->pawn':4,'wall->wall':1},reference_wall_gain_mean:2.1}],
+  examples:[1,2].map(i=>({model:'A',faced:'A-argmax',ply:20+i,gain:3+i,rank:17,probability:.006,reference_action:{player:1,type:'vertical',target:[4,2]},
+   model_top:[{player:1,type:'pawn',target:[4,3]},{player:1,type:'horizontal',target:[3,5]},{player:1,type:'pawn',target:[5,2]}],position:{pawns:[[4,2],[4,6]],walls_remaining:[5,4],walls:[{x:1,y:1,orientation:'horizontal'}],turn:1}}))}
+ mock({'/api/v1/jobs/job-1':()=>({...job,entrypoint:'diagnose_play',status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],play_diagnosis:report}),'/api/v1/jobs/job-1/metrics':()=>({metrics:[],evaluations:[]})})
+ at('/jobs/job-1')
+ expect(await screen.findByRole('tab',{name:'对局诊断',selected:true})).toBeTruthy()
+ expect(screen.getByRole('link',{name:'job-g'}).getAttribute('href')).toBe('/jobs/job-g')
+ expect(screen.getByText('2.19')).toBeTruthy()
+ expect(screen.getAllByRole('img',{name:/排名分布 1: 5/})).toHaveLength(8)
+ expect(screen.getByText('参照放墙且路径收益 ≥ 2')).toBeTruthy()
+ expect(screen.getByText('e3 V')).toBeTruthy()
+ expect(screen.getByText('e4、d6 H、f3')).toBeTruthy()
+ expect(screen.getByText('+4')).toBeTruthy()
+ fireEvent.click(screen.getByRole('button',{name:'下一个'}))
+ expect(await screen.findByText('+5')).toBeTruthy()
+ expect(screen.getByText('2 / 2')).toBeTruthy()
+})
+

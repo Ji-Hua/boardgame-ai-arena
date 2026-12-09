@@ -552,6 +552,10 @@ class Controller:
             job['holdout'] = json.loads((run / 'holdout.json').read_text()) if (run / 'holdout.json').exists() else []
         except ValueError:
             job['holdout'] = []  # rewritten after every checkpoint; may be mid-write
+        try:
+            job['play_diagnosis'] = json.loads((run / 'play-diagnosis.json').read_text()) if (run / 'play-diagnosis.json').exists() else None
+        except ValueError:
+            job['play_diagnosis'] = None
         digest = (job['dataset'] or {}).get('sha256') or (job['holdout'][0]['dataset_sha256'] if job['holdout'] else None)
         if digest:
             # Every evaluation of a holdout counts against its independence; show how often this one was used.
