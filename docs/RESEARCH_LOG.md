@@ -118,3 +118,21 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   pawn where D2 would wall. Next: give the network per-cell distance information. Details:
   [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
 
+## 2026-12-10 — AlphaZero-lite round 3 step 4: distance-plane input (dqn_obs_cnn_v2)
+
+- Engine (`d940db1`): `quoridor_engine.calculation.goal_distance_map` / `pawn_distance_map` (per-square BFS, same
+  blocking as `shortest_path_len`), Rust unit tests and a 200-random-game consistency test. GPU Job image
+  `quoridor-train-gpu:d940db1` (`sha256:1c80e553…`), released through the new `JOBS_IMAGE` release setting
+  (release `ce2752d`). Rule recorded in `AGENTS.md`: path geometry comes only from the engine.
+- `dqn_obs_cnn_v2` = v1 planes + goal distance and shortest-path squares for both players; students widen the
+  first layer with zero weights. Config `06-distill-distance-planes.json`: teacher D1e4 + MCTS200, three
+  students on the same teacher games (`job-20261209-205650-dfc99a`, MLflow `25599c36…`).
+- Held-out agreement with the teacher (new `evaluate_policy_heldout` Job, release `29ddd63`): KL 0.229 (7-plane
+  control `c83485a7…`) vs 0.192 / 0.197 (distance `d32d70df…` / `62a3b647…`); top-1 75.6% vs 78.8% / 78.3%.
+- Prior rank of Minimax D2's high-gain walls (`diagnose_play`, `job-20261210-000552-c6f7ec`): median rank 6 → 5 / 4,
+  ranks beyond 30 down about 60%.
+- gate-v3 (`job-20261209-225943-aba0f2`, MLflow `92884d8b…`), decisive win rate against Minimax D2 with MCTS100:
+  control 33.7%, distance 47.4% / 49.6% (score 0.496, 95% CI [0.40, 0.59]); Elo 3006 vs Minimax D2 3034; equal to
+  the D1e4 + MCTS200 teacher at half the time per move. Without search still 7–11%.
+- Next (plan in alphazero-lite.md): search-budget sweep with equal-time comparison against Minimax.
+
