@@ -136,6 +136,20 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   the D1e4 + MCTS200 teacher at half the time per move. Without search still 7–11%.
 - Next (plan in alphazero-lite.md): search-budget sweep with equal-time comparison against Minimax.
 
+## 2026-12-10 — next-stage step 2b: Gumbel AlphaZero versus PUCT
+
+- Gumbel search (`runtime/search/gumbel.py`, mctx-faithful, m = 16) at fixed networks; full comparison
+  `job-20261210-103839-dab502` (gate-v3-d2d3, 400 games per cell), PUCT cells from the step-2 sweep (identical games).
+- Gumbel wins at small budgets and with weak priors: Pmlp/D1e4 at 50–100 simulations +30 to +68 Elo, far fewer cycle
+  draws. At 200–400 it falls behind for the stronger models (Dist3e4 −45 / −34 Elo, D1e4-400 −37); the best setting is
+  still Dist3e4 + PUCT400 (Elo 2829). Gumbel is 2–18% faster per move, so equal time gives the same picture.
+- Search probe `job-20261210-150102-d70390` (D3 moves as expert references, 600 key-wall positions): evaluation is not
+  the bottleneck (when visited, the reference wall's Q is within 0.1 of the best in 91–97%). Discovery is: PUCT50 visits
+  about half of them, Gumbel50 62–79%. Gumbel's discovery is fixed by the Top-16 sample and does not grow with budget,
+  and once visited it converts less often (400 simulations: 53–61% vs 62–68%). m = 32 raises discovery to 84–92% but
+  not selection.
+- Gumbel's advantage is not general, so the Gumbel-target expert iteration (config 07) is not launched.
+
 ## 2026-12-10 — next-stage step 2: search-budget sweep
 
 - `job-20261210-002441-568e0d` (gate-v3-d3 = gate-v3 + deterministic Minimax D3, source `b7aa6e2`, ~10 h,
