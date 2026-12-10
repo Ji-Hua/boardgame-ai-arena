@@ -150,6 +150,53 @@ class JobEntrypointTests(unittest.TestCase):
         self.assertEqual([(a['id'], a['algo'], a['deterministic']) for a in d3['agents'][len(v3['agents']):]],
                          [('minimax_d3', {'type': 'minimax', 'params': {'depth': 3}}, True)])
 
+    def test_gumbel_search_candidates_and_the_d2_d3_gates(self):
+        from agent_system.evaluation.arena.books import load_gate
+        a = 'a' * 64
+        roster, gate = jobs.gate_roster({'gate': 'gate-v3-d2d3', 'candidates': [
+            {'sha256': a, 'search': {'simulations': 100}},
+            {'sha256': a, 'search': {'simulations': 100, 'algorithm': 'gumbel'}},
+            {'sha256': a, 'name': 'g-noiseless', 'search': {'simulations': 100, 'algorithm': 'gumbel', 'max_considered': 8, 'gumbel_scale': 0}},
+            {'sha256': a, 'search': {'simulations': 100, 'algorithm': 'puct'}}]}, '/data')
+        cands = roster['agents'][:3]
+        self.assertEqual([c['id'] for c in cands], [f'cand-{a[:12]}-mcts100', f'cand-{a[:12]}-gumbel100', 'g-noiseless'])
+        self.assertEqual(cands[1]['algo']['params']['algorithm'], 'gumbel')
+        self.assertEqual(cands[2]['algo']['params']['gumbel_scale'], 0.0)
+        self.assertNotIn('algorithm', cands[0]['algo']['params'])  # PUCT keeps its historical identity
+        self.assertEqual(len(roster['agents']), 3 + 2)  # explicit puct deduplicates with the default
+        for bad in ({'simulations': 50, 'algorithm': 'alphago'}, {'simulations': 50, 'max_considered': 8},
+                    {'simulations': 50, 'algorithm': 'gumbel', 'c_puct': 2}, {'simulations': 50, 'algorithm': 'gumbel', 'max_considered': 0},
+                    {'simulations': 50, 'algorithm': 'gumbel', 'gumbel_scale': -1}):
+            with self.assertRaises(ValueError):
+                jobs.gate_roster({'gate': 'gate-v3-d2d3', 'candidates': [{'sha256': a, 'search': bad}]}, '/data')
+        d3, d2d3, pilot = load_gate('gate-v3-d3'), load_gate('gate-v3-d2d3'), load_gate('gate-v3-d2d3-pilot')
+        for key in ('book', 'book_sha256', 'book_recipe', 'seed', 'max_plies'):
+            self.assertEqual(d2d3[key], d3[key], key)
+            self.assertEqual(pilot[key], d3[key], key)
+        self.assertEqual((d2d3['pairs'], pilot['pairs']), (200, 30))
+        expected = [x for x in d3['agents'] if x['id'] in ('minimax_d2', 'minimax_d3')]
+        self.assertEqual(d2d3['agents'], expected)
+        self.assertEqual(pilot['agents'], expected)
+
+    def test_search_probe_validates_its_settings(self):
+        events = jobs.Events(self.run_dir)
+        root = Path(self.tmp.name)
+        gate = root / 'jobs' / 'runs' / 'job-gate' / 'arena'
+        gate.mkdir(parents=True)
+        (gate / 'manifest.json').write_text('{}')
+        models = root / 'models'
+        models.mkdir()
+        (models / 'x.pt').write_bytes(b'model')
+        sha = jobs.sha256(models / 'x.pt')
+        (models / f'{sha}.pt').write_bytes(b'model')
+        base = {'gate_jobs': ['job-gate'], 'agents': ['cand'], 'models': {'m': sha}, 'searches': [{'algorithm': 'none'}]}
+        for config in ({**base, 'gate_jobs': ['../x']}, {**base, 'agents': []}, {**base, 'models': {'m': 'b' * 64}},
+                       {**base, 'searches': []}, {**base, 'searches': [{'algorithm': 'none', 'simulations': 5}]},
+                       {**base, 'searches': [{'algorithm': 'gumbel'}]}, {**base, 'searches': [{'algorithm': 'puct', 'simulations': 0}]},
+                       {**base, 'searches': [{'algorithm': 'none'}, {'algorithm': 'none'}]}, {**base, 'positions': 0}):
+            with self.assertRaises(ValueError):
+                jobs.evaluate_search_probe(dict(config=config, data_root=self.tmp.name, resources={'cpus': 2}), self.run_dir, events)
+
     def test_gate_book_must_match_the_protocol(self):
         import os
         cwd = os.getcwd()

@@ -133,3 +133,73 @@ def test_path_value_search_rejects_action_value_checkpoints(tmp_path):
         MCTSScorer(checkpoint, digest, value='path-v1')
     with pytest.raises(ValueError, match='calibration'):
         MCTSScorer(checkpoint, digest)
+
+
+def test_gumbel_scorer_is_deterministic_and_reports_root_coverage(model):
+    entry, _ = model
+    state = _serialize_state(build_state(Position(pawns=((4, 6), (4, 2)), walls_remaining=(10, 10))))
+    scorers = [MCTSScorer(entry['checkpoint'], entry['sha256'], simulations=12, algorithm='gumbel', max_considered=4)
+               for _ in range(2)]
+    first, second = (s.score(state) for s in scorers)
+    assert first == second and scorers[0].score(state) == first  # same position, same Gumbel noise
+    scores = [v for _, v in first]
+    assert scores == sorted(scores, reverse=True) and len(set(scores)) == len(scores)
+    result, stats = scorers[0].last_result, scorers[0].last_stats
+    assert result.root.visits.sum() == stats['simulations'] == 12
+    assert stats['root_searches'] == 1 and stats['root_visited_actions'] == 4
+    assert stats['root_legal_actions'] == len(result.root.ids)
+    puct = MCTSScorer(entry['checkpoint'], entry['sha256'], simulations=12)
+    puct.score(state)
+    assert puct.last_stats['root_visited_actions'] == (puct.last_result.root.visits > 0).sum()
+    with pytest.raises(ValueError, match='algorithm'):
+        MCTSScorer(entry['checkpoint'], entry['sha256'], algorithm='alphago')
+
+
+def test_gumbel_agent_plays_arena_games(model):
+    entry, _ = model
+    spec = {'id': entry['id'], 'algo': {'type': 'mcts', 'params': {
+        'checkpoint': entry['checkpoint'], 'sha256': entry['sha256'], 'simulations': 6, 'algorithm': 'gumbel'}},
+        'policy': {'type': 'top_k', 'k': 1}, 'deterministic': True}
+    greedy = {'id': 'greedy', 'algo': {'type': 'greedy', 'params': {}}, 'policy': {'type': 'top_k', 'k': 1}}
+    opening = standard_opening()
+    opening['id'] = 0
+    block = play_block(spec, greedy, opening, max_plies=8)
+    again = play_block(spec, greedy, opening, max_plies=8)
+    for game, repeat in zip(block['games'], again['games']):
+        assert game['error'] is None and game['actions'] == repeat['actions']
+        stats = game['decision_diagnostics']['test_az']
+        assert stats['root_searches'] == game['decisions']['test_az']
+        assert stats['simulations'] == 6 * game['decisions']['test_az']
+
+
+def test_search_probe_scores_reference_positions_for_each_search(model, tmp_path):
+    import gzip
+    from agent_system.evaluation.search_probe import evaluate
+    entry, _ = model
+    greedy = {'id': 'greedy', 'algo': {'type': 'greedy', 'params': {}}, 'policy': {'type': 'top_k', 'k': 1},
+              'deterministic': True}
+    rnd = {'id': 'rnd', 'algo': {'type': 'random', 'params': {}}, 'policy': {'type': 'top_k', 'k': 209},
+           'deterministic': False}
+    opening = standard_opening()
+    opening['id'] = 0
+    block = play_block(rnd, greedy, opening, max_plies=30)
+    arena = tmp_path / 'run' / 'arena'
+    (arena / 'blocks').mkdir(parents=True)
+    (arena / 'manifest.json').write_text(json.dumps({'book': [opening], 'roster': {'agents': [greedy, rnd]}}))
+    with gzip.open(arena / 'blocks' / '0.json.gz', 'wt') as stream:
+        json.dump(block, stream)
+    searches = [{'algorithm': 'none'}, {'algorithm': 'puct', 'simulations': 3},
+                {'algorithm': 'gumbel', 'simulations': 3, 'max_considered': 2}]
+    report = evaluate([tmp_path / 'run'], ['rnd'], {'m': entry['checkpoint']}, searches, reference='greedy',
+                      positions=8, min_gain=1, workers=1, batch=4, progress=lambda *_: None)
+    assert 0 < report['positions']['all'] <= 8
+    assert [(r['search'], r['set']) for r in report['rows']] == [
+        (s, k) for s in ('argmax', 'puct3', 'gumbel3') for k in ('key_walls', 'all')]
+    rows = {(r['search'], r['set']): r for r in report['rows'] if r['positions']}
+    argmax = rows[('argmax', 'all')]
+    assert argmax['visited'] == argmax['match']
+    # The argmax plays the reference move exactly when the prior ranks it first.
+    assert all(b['match'] == (label == '1') for label, b in argmax['by_prior_rank'].items() if b['positions'])
+    assert rows[('gumbel3', 'all')]['visited_actions_mean'] <= 2
+    assert rows[('puct3', 'all')]['visited_actions_mean'] <= 3
+    json.dumps(report, allow_nan=False)

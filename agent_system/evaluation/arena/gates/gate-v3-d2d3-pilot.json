@@ -1,0 +1,55 @@
+{
+  "id": "gate-v3-d2d3-pilot",
+  "description": "gate-v3-d3 restricted to the two deterministic Minimax opponents (D2 and D3), for the PUCT versus Gumbel AlphaZero search comparison: same book, book SHA-256, seed and max_plies, and block seeds depend only on the two agents and the opening, so every game a candidate plays here is identical to the same game in gate-v3-d3. Primary metrics: decisive_win_rate and draws against minimax_d2 and minimax_d3. Pilot: only the first 30 opening pairs of the book, each game identical to the same opening in gate-v3-d2d3.",
+  "primary_opponents": [
+    "minimax_d2",
+    "minimax_d3"
+  ],
+  "book": "/home/jihua/quoridor-data/arena/books/gate-v2.json",
+  "book_sha256": "78ffdff128c9c68ac9ae2afd934fb113b260854734513d0535f61531c4f257ce",
+  "book_recipe": {
+    "pairs": 200,
+    "seed": 2026120601,
+    "exclude_books": [
+      "/home/jihua/quoridor-data/arena/cnn-architecture-20261021-213018/manifest.json"
+    ],
+    "exclude_state_keys": [
+      "/home/jihua/quoridor-data/experiments/cnn-distillation-20261020/shared-data/training-state-keys.json"
+    ]
+  },
+  "pairs": 30,
+  "seed": 2026120611,
+  "max_plies": 500,
+  "agents": [
+    {
+      "id": "minimax_d2",
+      "display_name": "Minimax D2",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d3",
+      "display_name": "Minimax D3",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 3
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    }
+  ]
+}
