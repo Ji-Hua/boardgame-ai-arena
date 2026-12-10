@@ -8,10 +8,18 @@ finished ``run_arena_matrix`` Jobs, rebuilt by replaying the wire actions with t
   (opponent path growth minus own path growth);
 * ``all``: every reference decision.
 
-Each distinct position counts once; a set is a seeded sample of at most ``positions``. For every model (prior and
-value fixed) and search setting (none = policy argmax, PUCT or Gumbel at a simulation budget) the report gives,
-grouped by the prior rank of the reference's move: how often the search plays it, how often the root visits it,
-the race gain of the move actually chosen, how many root actions were visited and the time per search.
+Each distinct position counts once; a set is a seeded sample of at most ``positions``. The reference's moves are
+expert reference actions, not proven optimal moves. For every model (prior and value fixed) and search setting
+(none = policy argmax, PUCT or Gumbel at a simulation budget) the report separates three stages, each grouped by
+the prior rank of the reference move:
+
+* discovery (``visited``): the root visits the reference move at least once;
+* evaluation, on discovered positions only: the search's Q for the reference move (mean backed-up value, from
+  the player to move) is competitive, i.e. within ``Q_MARGIN`` of the best Q among visited root actions
+  (``q_competitive``), or the best (``q_best``); ``q_gap_median`` is that best Q minus its Q;
+* selection (``match``): the search plays the reference move; ``match_given_visited`` conditions on discovery.
+
+It also gives the race gain of the move actually chosen, how many root actions were visited and the time per search.
 """
 from __future__ import annotations
 
@@ -28,7 +36,8 @@ import numpy as np
 
 from agent_system.evaluation.play_diagnosis import RANKS, load_gate, path_lengths, rank_bucket, replay, wall_gain
 
-VERSION = 1
+VERSION = 2
+Q_MARGIN = 0.1  # "competitive" Q: within this of the best visited root Q (values lie in [-1, 1])
 ALGORITHMS = ("none", "puct", "gumbel")
 
 
@@ -127,7 +136,13 @@ def run_setting(task):
                 index = int(np.nonzero(root.ids == reference)[0][0])
                 seat = 1 if state.current_player == Player.P1 else 2
                 gain = wall_gain(path_lengths(state, engine), path_lengths(quoridor.apply(state, action), engine), seat)
-                records.append({"prior_rank": prior_order.index(reference) + 1, "search_rank": order.index(reference) + 1,
+                evaluated = {}
+                if algorithm != "none" and root.visits[index] > 0:
+                    q, seen_ = root.q(), root.visits > 0
+                    best = float(q[seen_].max())
+                    evaluated = {"q_gap": best - float(q[index]),
+                                 "q_rank": int((q[seen_] > q[index]).sum()) + 1}
+                records.append({**evaluated, "prior_rank": prior_order.index(reference) + 1, "search_rank": order.index(reference) + 1,
                                 "match": action == reference, "visited": bool(root.visits[index] > 0) if algorithm != "none" else action == reference,
                                 "chosen_wall": action >= PAWN_ID_END, "chosen_gain": gain, "reference_gain": reference_gain,
                                 "visited_actions": int((root.visits > 0).sum()), "legal_actions": len(root.ids),
@@ -141,7 +156,14 @@ def _summary(records):
     if not n:
         return {"positions": 0}
     mean = lambda key: sum(float(r[key]) for r in records) / n
-    return {"positions": n, "match": mean("match"), "visited": mean("visited"), "chosen_wall": mean("chosen_wall"),
+    found = [r for r in records if "q_gap" in r]
+    visited = [r for r in records if r["visited"]]
+    evaluation = {"discovered": len(found),
+                  "q_competitive": sum(r["q_gap"] <= Q_MARGIN for r in found) / len(found) if found else None,
+                  "q_best": sum(r["q_rank"] == 1 for r in found) / len(found) if found else None,
+                  "q_gap_median": statistics.median(r["q_gap"] for r in found) if found else None,
+                  "match_given_visited": sum(r["match"] for r in visited) / len(visited) if visited else None}
+    return {"positions": n, "match": mean("match"), "visited": mean("visited"), **evaluation, "chosen_wall": mean("chosen_wall"),
             "chosen_gain_mean": mean("chosen_gain"),
             "chosen_gain_ge_reference": sum(r["chosen_gain"] >= r["reference_gain"] for r in records) / n,
             "search_rank_median": statistics.median(r["search_rank"] for r in records),
@@ -176,6 +198,6 @@ def evaluate(runs, agents, models, searches, reference="minimax_d3", positions=6
                 buckets[rank_bucket(r["prior_rank"])].append(r)
             rows.append({"model": model, "search": label(search), "setting": search, "set": name, **_summary(records),
                          "by_prior_rank": {lab: _summary(buckets[lab]) for *_, lab in RANKS}})
-    return {"version": VERSION, "reference": reference, "agents": agents, "sources": [Path(r).name for r in runs],
+    return {"version": VERSION, "reference": reference, "q_margin": Q_MARGIN, "agents": agents, "sources": [Path(r).name for r in runs],
             "min_gain": min_gain, "seed": seed, "positions": {k: len(v) for k, v in sets.items()},
             "prior_rank_buckets": [lab for *_, lab in RANKS], "rows": rows}

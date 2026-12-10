@@ -201,5 +201,11 @@ def test_search_probe_scores_reference_positions_for_each_search(model, tmp_path
     # The argmax plays the reference move exactly when the prior ranks it first.
     assert all(b['match'] == (label == '1') for label, b in argmax['by_prior_rank'].items() if b['positions'])
     assert rows[('gumbel3', 'all')]['visited_actions_mean'] <= 2
+    assert argmax['discovered'] == 0 and argmax['q_competitive'] is None  # no search, no Q
+    for key in (('puct3', 'all'), ('gumbel3', 'all')):
+        row = rows[key]
+        if row['discovered']:
+            assert 0 <= row['q_best'] <= row['q_competitive'] <= 1 and row['q_gap_median'] >= 0
+        assert row['match'] <= row['visited'] and row['discovered'] == round(row['visited'] * row['positions'])
     assert rows[('puct3', 'all')]['visited_actions_mean'] <= 3
     json.dumps(report, allow_nan=False)
