@@ -142,6 +142,13 @@ class JobEntrypointTests(unittest.TestCase):
         roster, gate = jobs.gate_roster({'gate': 'gate-v3', 'candidates': ['a' * 64]}, '/data')
         self.assertEqual(len(roster['matchups']), len(ids))
         self.assertEqual(jobs.ENTRYPOINTS['run_arena_matrix']['template']['gate'], 'gate-v3')
+        # gate-v3-d3 replays every gate-v3 game (same book and seed; block seeds bind only agents and opening).
+        d3 = load_gate('gate-v3-d3')
+        for key in ('book', 'book_sha256', 'book_recipe', 'pairs', 'seed', 'max_plies', 'primary_opponents'):
+            self.assertEqual(d3[key], v3[key], key)
+        self.assertEqual(d3['agents'][:len(v3['agents'])], v3['agents'])
+        self.assertEqual([(a['id'], a['algo'], a['deterministic']) for a in d3['agents'][len(v3['agents']):]],
+                         [('minimax_d3', {'type': 'minimax', 'params': {'depth': 3}}, True)])
 
     def test_gate_book_must_match_the_protocol(self):
         import os
