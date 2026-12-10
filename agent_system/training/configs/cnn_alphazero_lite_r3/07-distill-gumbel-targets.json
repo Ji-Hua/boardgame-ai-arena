@@ -1,0 +1,79 @@
+{
+  "output": "set by the platform Job",
+  "book_manifest": "/home/jihua/quoridor-data/arena/matrix-20261020-v2/manifest.json",
+  "hypothesis": "Policy improvement target, with search held fixed: Gumbel AlphaZero improved policy versus PUCT visit distribution. Teacher Dist3e4 (62a3b647, distance planes, Pmlp path value head) searches every position twice with the same evaluator and budget (PUCT200 and Gumbel200, m = 16); even episodes play PUCT moves, odd episodes Gumbel moves, so both arms see the same positions. Students differ only in the target (same distance-plane architecture, initialisation from the teacher, value head frozen byte for byte, epochs and learning rates). Evaluated with one fixed search per comparison (argmax, PUCT and Gumbel at equal budgets) on gate-v3-d2d3, plus held-out agreement against both targets.",
+  "training": {
+    "agent_id": "cnn_az_r3_gumbel_targets",
+    "model_arch": "cnn",
+    "device": "cuda",
+    "seed": 42,
+    "episodes": 4096,
+    "lr": 2e-05,
+    "batch_size": 256,
+    "grad_clip_norm": 1.0
+  },
+  "alphazero": {
+    "phase": "distillation",
+    "parent_checkpoint": "/home/jihua/quoridor-data/models/62a3b647f864fd52ba8ab7df11df76fa8496c87bb4481a921af325ac7e09a6f9.pt",
+    "parent_sha256": "62a3b647f864fd52ba8ab7df11df76fa8496c87bb4481a921af325ac7e09a6f9",
+    "batch_seed": 4401,
+    "rollout_seed": 2026121001,
+    "games_per_batch": 64,
+    "random_prefix_max": 48,
+    "max_plies": 160,
+    "search": {
+      "simulations": 200,
+      "c_puct": 1.5,
+      "max_depth": 128,
+      "dirichlet_alpha": 0.15,
+      "noise_fraction": 0.0
+    },
+    "temperature_plies": 24,
+    "weight_decay": 0.0001,
+    "checkpoint_episodes": [
+      4096
+    ],
+    "value_arch": {
+      "source": "none",
+      "width": 32,
+      "path": true
+    },
+    "students": [
+      {
+        "name": "puct-lr1e-4",
+        "lr": 0.0001,
+        "epochs": 16,
+        "input": "distance",
+        "target": "puct"
+      },
+      {
+        "name": "puct-lr3e-4",
+        "lr": 0.0003,
+        "epochs": 16,
+        "input": "distance",
+        "target": "puct"
+      },
+      {
+        "name": "gumbel-lr1e-4",
+        "lr": 0.0001,
+        "epochs": 16,
+        "input": "distance",
+        "target": "gumbel"
+      },
+      {
+        "name": "gumbel-lr3e-4",
+        "lr": 0.0003,
+        "epochs": 16,
+        "input": "distance",
+        "target": "gumbel"
+      }
+    ],
+    "targets": {
+      "behavior": "alternate",
+      "gumbel": {
+        "max_considered": 16,
+        "gumbel_scale": 1.0
+      }
+    }
+  }
+}

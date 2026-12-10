@@ -462,8 +462,11 @@ def evaluate_policy_heldout(job: dict, run: Path, events: Events):
         models[name] = path
     if not models:
         raise ValueError('models must name at least one registered checkpoint')
+    target = config.get('target', 'puct')
+    if target not in ('puct', 'gumbel'):
+        raise ValueError('target must be puct (visit distributions) or gumbel (improved policy)')
     report = evaluate(root / 'jobs' / 'runs' / source, models,
-                      progress=lambda message: events.emit('progress', message=message))
+                      progress=lambda message: events.emit('progress', message=message), target=target)
     (run / 'policy-heldout.json').write_text(json.dumps(report, ensure_ascii=False))
     events.emit('policy_heldout', positions=report['positions'], models=len(report['models']))
     return []

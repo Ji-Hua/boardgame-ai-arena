@@ -36,8 +36,10 @@ def teacher_of(run):
     return (config.get("alphazero") or {}).get("parent_sha256")
 
 
-def evaluate(run, models, device="cpu", progress=print):
-    """``models``: {name: checkpoint path named <sha256>.pt}. Returns the report written as policy-heldout.json."""
+def evaluate(run, models, device="cpu", progress=print, target="puct"):
+    """``models``: {name: checkpoint path named <sha256>.pt}. Returns the report written as policy-heldout.json.
+
+    ``target``: the teacher's PUCT visit distributions, or Gumbel's improved policy when the run recorded both."""
     data = load_rows(run)
     ids = torch.nonzero(data["episode"] % 5 == 0).flatten()
     if not len(ids):
@@ -48,8 +50,8 @@ def evaluate(run, models, device="cpu", progress=print):
         network = loaded.network.to(device).eval()
         if network.in_channels != CNN_CHANNELS and "distance" not in data:
             raise ValueError(f"{name} reads distance planes, which this run did not record")
-        metrics = policy_metrics(network, student_data(data, network.in_channels), ids, device)
+        metrics = policy_metrics(network, student_data(data, network.in_channels, target), ids, device)
         rows.append(dict(name=name, sha256=Path(path).stem, observation_version=loaded.observation_version, **metrics))
         progress(f"{name}: KL {metrics['kl']:.3f}, top-1 {metrics['top1_agreement']:.3f}")
-    return dict(version=VERSION, source=Path(run).name, teacher=teacher_of(run), positions=len(ids),
+    return dict(version=VERSION, source=Path(run).name, target=target, teacher=teacher_of(run), positions=len(ids),
                 games=int(data["episode"][ids].unique().numel()), models=rows)

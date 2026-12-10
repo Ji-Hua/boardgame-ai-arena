@@ -21,6 +21,7 @@ from torch import nn
 from quoridor_engine import Player, RuleEngine
 
 from agent_system.analysis.state import to_position, wire_action
+from agent_system.runtime.search.gumbel import GumbelConfig, gumbel_search_batch
 from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, path_features, search_batch
 from .action_space import decode_action_id, encode_engine_action
 from .behaviour import window_rates
@@ -101,11 +102,37 @@ def widen_input(network, channels):
     return wide.to(next(network.parameters()).device)
 
 
-def student_data(data, channels):
-    """Rows as the student sees them: v1 planes, plus the stored distance planes for v2 inputs."""
+STUDENT_TARGETS = ("puct", "gumbel")  # PUCT root visit distribution, or Gumbel's improved policy
+
+
+def student_data(data, channels, target="puct"):
+    """Rows as the student sees them: v1 planes, plus the stored distance planes for v2 inputs, and ``pi`` the
+    chosen search target (``pi_gumbel`` holds Gumbel's improved policy when the teacher ran both searches)."""
+    if target not in STUDENT_TARGETS:
+        raise ValueError(f"Unknown student target {target!r}; known: {STUDENT_TARGETS}")
+    if target == "gumbel":
+        if "pi_gumbel" not in data:
+            raise ValueError("Gumbel targets need a teacher that also ran Gumbel search (alphazero.targets)")
+        data = {**data, "pi": data["pi_gumbel"]}
     if channels == CNN_CHANNELS:
         return data
     return {**data, "obs": torch.cat((data["obs"], data["distance"]), 1)}
+
+
+def target_settings(config):
+    """Dual-target teacher (distillation only): every position is searched by PUCT and by Gumbel AlphaZero with the
+    same evaluator and simulation budget, so students differ only in their target. ``behavior`` says whose move is
+    played: alternate (even episodes PUCT, odd Gumbel), puct or gumbel. None when the teacher runs PUCT only."""
+    targets = config.get("targets")
+    if targets is None:
+        return None
+    if config.get("phase") != "distillation":
+        raise ValueError("Dual search targets are for distillation only")
+    if set(targets) - {"behavior", "gumbel"} or targets.get("behavior", "alternate") not in ("alternate", "puct", "gumbel"):
+        raise ValueError("targets takes behavior (alternate, puct or gumbel) and gumbel settings")
+    gumbel = GumbelConfig(simulations=config["search"]["simulations"], max_depth=config["search"].get("max_depth", 128),
+                          **targets.get("gumbel", {}))
+    return targets.get("behavior", "alternate"), gumbel
 
 
 def reflect_examples(obs, legal, pi, flip_x, flip_y):
@@ -228,6 +255,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
     games, keys, totals = [], set(), Counter()
     evaluator = TorchEvaluator(network, device, meter)
     search_config = SearchConfig(**config["search"])
+    dual = None if calibration else target_settings(config)
     for index in range(first, first + count):
         seed = config["rollout_seed"] + index * 104729
         rng, nrng = random.Random(seed), np.random.default_rng(seed)
@@ -243,6 +271,9 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                 raise ValueError("Random prefix reached a terminal state")
         totals["prefix_plies"] += len(prefix)
         games.append({"state": state, "episode": index + 1, "rng": rng, "nrng": nrng,
+            # Gumbel noise has its own stream, so adding Gumbel targets leaves the PUCT games' sampling unchanged.
+            "grng": np.random.default_rng([seed, 1]),
+            "actor": "puct" if dual is None or dual[0] == "puct" or (dual[0] == "alternate" and index % 2 == 0) else "gumbel",
             "prefix": prefix, "opening": to_position(state), "rows": [], "actions": [],
             "seen": Counter({observation(state).tobytes(): 1}), "done": False,
             "greedy_seat": (Player.P1 if index // 2 % 2 == 0 else Player.P2) if calibration and index % 2 == 0 else None})
@@ -259,6 +290,8 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
         else:
             results = search_batch([g["state"] for g in active], evaluator, search_config,
                                    rngs=[g["nrng"] for g in active], engine=engine)
+            gumbels = None if dual is None else gumbel_search_batch(
+                [g["state"] for g in active], evaluator, dual[1], rngs=[g["grng"] for g in active], engine=engine)
         for i, game in enumerate(active):
             state = game["state"]
             keys.add(symmetry_key(obs[i]))
@@ -273,11 +306,19 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             else:
                 result = results[i]
                 pi = result.distribution
+                # The acting search plays: its own target is the sampling distribution in the opening plies.
+                acting = result if game["actor"] == "puct" else gumbels[i]
                 if len(game["actions"]) < config["temperature_plies"]:
-                    sampling = pi.astype(np.float64)
-                    chosen = int(game["nrng"].choice(len(pi), p=sampling / sampling.sum()))
+                    sampling = (pi if game["actor"] == "puct" else acting.policy).astype(np.float64)
+                    chosen = int(game["nrng"].choice(len(sampling), p=sampling / sampling.sum()))
                 else:
-                    chosen = result.action_id
+                    chosen = acting.action_id
+                if gumbels is not None:
+                    for key, value in gumbels[i].stats.items():
+                        if key not in ("max_depth", "model_evaluations"):
+                            totals[f"gumbel_{key}"] += value
+                    totals["gumbel_actor_plies"] += game["actor"] == "gumbel"
+                    totals["targets_same_argmax"] += int(np.argmax(pi)) == int(np.argmax(gumbels[i].policy))
                 for key, value in result.stats.items():
                     if key == "max_depth":
                         totals["max_search_depth"] = max(totals["max_search_depth"], value)
@@ -288,6 +329,8 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                    "path": path_features(state, engine.topology),
                    "distance": distance_planes(state, engine.topology),
                    "player": state.current_player, "episode": game["episode"]}
+            if not calibration and dual is not None:
+                row["pi_gumbel"] = gumbels[i].policy.astype(np.float32)
             game["rows"].append(row)
             action = decode_action_id(chosen, state.current_player)
             game["actions"].append(wire_action(action))
@@ -317,10 +360,11 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
 
 
 def row_tensors(rows):
-    return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype))
-            for key, dtype in (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32),
-                               ("path", np.float32), ("distance", np.float32), ("outcome", np.float32),
-                               ("episode", np.int64))}
+    keys = (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32), ("path", np.float32),
+            ("distance", np.float32), ("outcome", np.float32), ("episode", np.int64))
+    if rows and "pi_gumbel" in rows[0]:
+        keys += (("pi_gumbel", np.float32),)
+    return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype)) for key, dtype in keys}
 
 
 def value_metrics(pred, target, train_mean):
@@ -442,6 +486,11 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 raise ValueError(f"Unknown student input {student.get('input')!r}; known: {sorted(STUDENT_INPUTS)}")
             if STUDENT_INPUTS[student.get("input", "board")] < network.in_channels:
                 raise ValueError("A student cannot read fewer planes than its teacher")
+            if student.get("target", "puct") not in STUDENT_TARGETS:
+                raise ValueError(f"Unknown student target {student.get('target')!r}; known: {STUDENT_TARGETS}")
+            if student.get("target", "puct") == "gumbel" and config.get("targets") is None:
+                raise ValueError("A Gumbel-target student needs alphazero.targets (the teacher must run both searches)")
+        target_settings(config)
     elif network.in_channels != CNN_CHANNELS:
         # Calibration and self-play train on the stored v1 planes only.
         raise ValueError("Distance-plane (dqn_obs_cnn_v2) networks are supported in distillation only")
@@ -539,10 +588,11 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                     torch.manual_seed(cfg.seed + index)
                     channels = STUDENT_INPUTS[student.get("input", "board")]
                     model = widen_input(network, channels)
-                    reports.append(distill(model, student_data(data, channels), student, cfg.batch_size,
+                    reports.append(distill(model, student_data(data, channels, student.get("target", "puct")), student, cfg.batch_size,
                                            config.get("weight_decay", 1e-4), device, meter,
                                            random.Random(config["batch_seed"] + index)))
                     reports[-1]["input"] = student.get("input", "board")
+                    reports[-1]["target"] = student.get("target", "puct")
                     students[student["name"]] = (model.eval(), reports[-1])
                     totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
                 write_json(output / "distillation.json", reports)

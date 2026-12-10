@@ -499,6 +499,52 @@ def test_distillation_phase_uses_a_fixed_teacher_and_saves_each_student(tmp_path
             train_alphazero(cfg, {**config, **bad}, tmp_path/'unused', lambda p, r: None)
 
 
+def test_dual_target_teacher_records_both_targets_and_students_pick_one(tmp_path):
+    torch.set_num_threads(1)
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    saved = tmp_path/'parent.pt'
+    save_checkpoint(saved, parent, model_arch='cnn', algorithm='policy_distillation')
+    network = initialize(saved, hashlib.sha256(saved.read_bytes()).hexdigest(), {'source': 'none', 'width': 4, 'path': True})
+    calibrated = tmp_path/'calibrated.pt'
+    save_checkpoint(calibrated, network, model_arch='cnn', algorithm='value_calibration',
+                    eval_summary={'value_head_status': 'calibrated'})
+    base = {'phase': 'distillation', 'parent_checkpoint': str(calibrated),
+        'parent_sha256': hashlib.sha256(calibrated.read_bytes()).hexdigest(),
+        'value_arch': {'source': 'none', 'width': 4, 'path': True},
+        'batch_seed': 4, 'rollout_seed': 13, 'random_prefix_max': 4, 'max_plies': 6, 'games_per_batch': 5,
+        'search': {'simulations': 4, 'noise_fraction': 0.}, 'temperature_plies': 2, 'checkpoint_episodes': [10],
+        'students': [{'name': 'puct', 'lr': 1e-3, 'epochs': 2}]}
+    config = {**base, 'targets': {'behavior': 'alternate', 'gumbel': {'max_considered': 4}},
+              'students': [{'name': 'puct', 'lr': 1e-3, 'epochs': 2},
+                           {'name': 'gumbel', 'lr': 1e-3, 'epochs': 2, 'target': 'gumbel'}]}
+    cfg = TrainConfig(seed=42, episodes=10, model_arch='cnn', device='cpu', batch_size=8, lr=1e-4, grad_clip_norm=1.)
+    runs = {}
+    for name, c in (('single', base), ('dual', config)):
+        (tmp_path/name).mkdir()
+        runs[name] = train_alphazero(cfg, c, tmp_path/name, lambda p, r: None)
+    reports = json.loads((tmp_path/'dual'/'distillation.json').read_text())
+    assert [r['target'] for r in reports] == ['puct', 'gumbel']
+    assert reports[0]['train_examples'] == reports[1]['train_examples']  # same positions, different targets
+    assert reports[0]['history'][0]['cross_entropy'] != reports[1]['history'][0]['cross_entropy']
+    totals = runs['dual']['totals']
+    assert totals['gumbel_simulations'] == 4 * totals['training_examples']
+    assert 0 < totals['gumbel_actor_plies'] < totals['training_examples']  # odd episodes act with Gumbel
+    data = [torch.load(f) for f in sorted((tmp_path/'dual'/'training-data').glob('*.pt'))]
+    for d in data:
+        assert bool(torch.allclose(d['pi_gumbel'].sum(-1), torch.ones(len(d['pi_gumbel']))))
+        assert not bool(d['pi_gumbel'].masked_select(~d['legal']).any())
+    single = [torch.load(f) for f in sorted((tmp_path/'single'/'training-data').glob('*.pt'))]
+    assert all('pi_gumbel' not in d for d in single)
+    # Episodes acted by PUCT replay the PUCT-only teacher exactly: Gumbel noise has its own stream.
+    games = lambda run: {g['episode']: g['actions'] for g in map(json.loads, gzip.open(tmp_path/run/'training-games.jsonl.gz', 'rt'))}
+    a, b = games('single'), games('dual')
+    assert all(a[e] == b[e] for e in a if e % 2 == 1)  # episode = index + 1: even index acts with PUCT
+    for bad in ({**base, 'students': [{'name': 'g', 'lr': 1e-3, 'epochs': 1, 'target': 'gumbel'}]},
+                {**config, 'targets': {'behavior': 'random'}},
+                {**config, 'students': [{'name': 'g', 'lr': 1e-3, 'epochs': 1, 'target': 'visits'}]}):
+        with pytest.raises(ValueError):
+            train_alphazero(cfg, bad, tmp_path/'unused', lambda p, r: None)
+
 # ---- dqn_obs_cnn_v2: engine distance planes --------------------------------------------------------
 
 def _flip_y(position):
