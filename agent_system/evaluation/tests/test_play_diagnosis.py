@@ -118,3 +118,23 @@ def test_the_job_validates_inputs_and_writes_the_report(gate, tmp_path):
     report = json.loads((run / "play-diagnosis.json").read_text())
     assert report["model_sha256"] == {"net": sha} and report["prior"][0]["model"] == "net"
     assert json.loads((run / "events.jsonl").read_text().splitlines()[-1])["event"] == "play_diagnosis"
+
+
+def test_a_distance_plane_copy_ranks_moves_like_its_parent(gate, tmp_path):
+    from agent_system.training.dqn.alphazero_lite import widen_input
+    from agent_system.evaluation.play_diagnosis import PriorModel
+    from agent_system.training.dqn.action_space import encode_engine_action
+    from agent_system.analysis.state import ENGINE
+    torch.manual_seed(4)
+    parent = CNNQNetwork(cnn_channels=[2], dense_width=8)
+    paths = {}
+    for name, network in (("board", parent), ("wide", widen_input(parent, 11))):
+        paths[name] = tmp_path / f"{name}.pt"
+        save_checkpoint(paths[name], network, model_arch="cnn", algorithm="policy_distillation")
+    states = [ENGINE.initial_state()]
+    for _ in range(6):
+        states.append(ENGINE.apply_action(states[-1], ENGINE.legal_actions(states[-1])[3]))
+    chosen = [encode_engine_action(ENGINE.legal_actions(s)[0]) for s in states]
+    board, wide = (PriorModel(n, paths[n]).ranks(states, chosen, ENGINE) for n in ("board", "wide"))
+    assert [r[0] for r in board] == [r[0] for r in wide]
+    assert [r[1] for r in board] == pytest.approx([r[1] for r in wide])

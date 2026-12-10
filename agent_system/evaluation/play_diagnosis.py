@@ -93,11 +93,16 @@ class PriorModel:
     def ranks(self, states, chosen, engine):
         """Rank (1 = top) of each chosen action id among legal actions, its probability and the top-3 ids."""
         from agent_system.training.dqn.policy_research import mask, observation
+        from agent_system.training.dqn.observation_cnn import CNN_V2_CHANNELS, distance_planes
         torch = self.torch
         out = []
         for start in range(0, len(states), 512):
             batch = states[start:start + 512]
-            obs = torch.from_numpy(np.stack([observation(s) for s in batch]))
+            obs = np.stack([observation(s) for s in batch])
+            if self.network.in_channels == CNN_V2_CHANNELS:
+                # dqn_obs_cnn_v2 also reads the engine distance planes.
+                obs = np.concatenate((obs, np.stack([distance_planes(s) for s in batch])), axis=1)
+            obs = torch.from_numpy(obs)
             legal = torch.from_numpy(np.stack([mask(engine, s) for s in batch]))
             with torch.no_grad():
                 logp = self.network(obs).masked_fill(~legal, -torch.inf).log_softmax(-1)
