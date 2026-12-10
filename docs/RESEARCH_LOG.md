@@ -136,3 +136,16 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   the D1e4 + MCTS200 teacher at half the time per move. Without search still 7–11%.
 - Next (plan in alphazero-lite.md): search-budget sweep with equal-time comparison against Minimax.
 
+## 2026-12-10 — next-stage step 2: search-budget sweep
+
+- `job-20261210-002441-568e0d` (gate-v3-d3 = gate-v3 + deterministic Minimax D3, source `b7aa6e2`, ~10 h,
+  MLflow `e76d6284…`): Pmlp, D1e4 and Dist3e4, each argmax and PUCT 50/100/200/400, 400 games per cell.
+- Strength rises monotonically with budget, not saturated at 400 (+50–90 Elo per doubling); cycle draws vanish.
+  At every budget Dist3e4 > D1e4 > Pmlp; distance planes are worth about one doubling of the budget.
+- Dist3e4 + MCTS200 is the first setting significantly above Minimax D2 (decisive win rate 60.2%, score 0.601, 95%
+  CI [0.51, 0.70]); MCTS400 68.1%. Against Minimax D3 the best (Dist3e4 + MCTS400) is level: 53.8%, CI [0.44, 0.63],
+  Elo 2834 vs 2830.
+- Equal time still favours Minimax: D2 takes 21 ms per move and D3 233 ms, while matching them needs PUCT100
+  (~270 ms) and PUCT400 (~1.15 s); search runs at 350–425 simulations/s on one CPU thread.
+- Next: Gumbel AlphaZero versus PUCT at fixed networks (plan step 2b).
+
