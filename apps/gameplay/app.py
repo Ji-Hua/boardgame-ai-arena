@@ -35,6 +35,9 @@ def create_app(games):
     @router.get('')
     def listing(): return games.listing()
 
+    @router.get('/agents')
+    def agents(): return call(games.catalog)
+
     @router.post('')
     def create(request: CreateGame): return call(games.create, request)
 
