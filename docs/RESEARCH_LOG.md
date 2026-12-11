@@ -136,6 +136,19 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   the D1e4 + MCTS200 teacher at half the time per move. Without search still 7–11%.
 - Next (plan in alphazero-lite.md): search-budget sweep with equal-time comparison against Minimax.
 
+## 2026-12-10 — step 2c: Gumbel improved policy versus PUCT visits as distillation target
+
+- Config 08 (`job-20261210-151742-623179`): teacher Dist3e4 searches every position with PUCT100 and Gumbel100, alternating
+  which one plays; students differ only in the target (same 142,847 positions, architecture, init, lr, epochs, frozen
+  value head `ee546c5e`).
+- Gumbel-target student Sg1e4 (`82e573fb`) beats the PUCT-target student Sp1e4 (`9ebf2814`) under every search and
+  budget: +45 to +63 Elo with PUCT, +106 with argmax; the lr 3e-4 pair agrees. Pooled Elo (D2 = 2716, D3 = 2817):
+  Sg1e4 + PUCT100 2806 (~234 ms, about level with D3 at equal time), + PUCT400 2901 (decisive 67.2% vs D3, CI
+  [0.58, 0.77]); the teacher needs PUCT800 (2883, 2.2 s).
+- Probe: Sg1e4 ranks D3's key walls higher (top-3 60% vs 41% for the teacher), so PUCT discovers and selects them more
+  often (PUCT400 81% / 49% vs 73% / 45%); evaluation is unchanged. PUCT still beats Gumbel as the playing search.
+- Selection was on gate-v3-d2d3; confirmation on the fresh gate-v4-d2d3 book is running.
+
 ## 2026-12-10 — next-stage step 2b: Gumbel AlphaZero versus PUCT
 
 - Gumbel search (`runtime/search/gumbel.py`, mctx-faithful, m = 16) at fixed networks; full comparison
