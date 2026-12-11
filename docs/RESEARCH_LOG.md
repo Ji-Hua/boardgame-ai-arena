@@ -147,7 +147,10 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   [0.58, 0.77]); the teacher needs PUCT800 (2883, 2.2 s).
 - Probe: Sg1e4 ranks D3's key walls higher (top-3 60% vs 41% for the teacher), so PUCT discovers and selects them more
   often (PUCT400 81% / 49% vs 73% / 45%); evaluation is unchanged. PUCT still beats Gumbel as the playing search.
-- Selection was on gate-v3-d2d3; confirmation on the fresh gate-v4-d2d3 book is running.
+- Selection was on gate-v3-d2d3. Fresh book gate-v4-d2d3 (`job-20261211-025410-9d6eb8`, 300 unseen paired openings plus the
+  standard opening, 600 games per cell) confirms it: Sg1e4 + PUCT400 2925 vs D3 2810 (decisive 67.1%, CI [0.59, 0.75]),
+  Sg1e4 + PUCT100 2799 at 222 ms (level with D3 at equal mean time), Sp1e4 2747 / 2863, teacher 2707 / 2862.
+- Next: second iteration with Sg1e4 as teacher (config 10, `job-20261211-065554-f8c0c1`).
 
 ## 2026-12-10 — next-stage step 2b: Gumbel AlphaZero versus PUCT
 
