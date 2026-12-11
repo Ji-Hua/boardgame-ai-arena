@@ -12,6 +12,7 @@ from agent_system.training.dqn.action_space import PAWN_ID_END
 from agent_system.training.dqn.observation_cnn import encode_observation_cnn
 
 ALGORITHMS = ("puct", "gumbel")
+BACKENDS = ("python", "rust")
 
 
 def root_coverage(root, chosen_index):
@@ -41,13 +42,21 @@ def decision_rng(state, seed):
 
 class MCTSScorer(Scorer):
     def __init__(self, checkpoint, sha256, device="cpu", simulations=50, c_puct=1.5, max_depth=128, value="network",
-                 algorithm="puct", max_considered=16, gumbel_scale=1.0, seed=0):
+                 algorithm="puct", max_considered=16, gumbel_scale=1.0, seed=0, backend="python"):
         """``value="network"`` uses the checkpoint's value head. A ``PATH_VALUES`` key keeps the network's
         policy priors and replaces leaf values with that fixed shortest-path formula (no value head needed).
         ``algorithm="gumbel"`` searches with Gumbel AlphaZero (``max_considered``, ``gumbel_scale``; c_puct is
-        unused); its Gumbel noise is a function of the position and ``seed``."""
+        unused); its Gumbel noise is a function of the position and ``seed``. ``backend="rust"`` runs the same
+        search with its tree in the Rust engine (``runtime/search/rust.py``)."""
         if algorithm not in ALGORITHMS:
             raise ValueError(f"algorithm must be one of {ALGORITHMS}")
+        if backend not in BACKENDS:
+            raise ValueError(f"backend must be one of {BACKENDS}")
+        if backend == "rust":
+            from agent_system.runtime.search import rust
+            self._puct, self._gumbel = rust.search_batch, rust.gumbel_search_batch
+        else:
+            self._puct, self._gumbel = search_batch, gumbel_search_batch
         self.inference = DQNInference(checkpoint, sha256, device)
         self.algorithm, self.seed = algorithm, int(seed)
         if algorithm == "puct":
@@ -69,9 +78,9 @@ class MCTSScorer(Scorer):
         before = self.evaluator.stats.copy()
         engine_state = _build_state(state)
         if self.algorithm == "puct":
-            result = search_batch([engine_state], self.evaluator, self.config)[0]
+            result = self._puct([engine_state], self.evaluator, self.config)[0]
         else:
-            result = gumbel_search_batch([engine_state], self.evaluator, self.config, rngs=[decision_rng(engine_state, self.seed)])[0]
+            result = self._gumbel([engine_state], self.evaluator, self.config, rngs=[decision_rng(engine_state, self.seed)])[0]
         self.last_result = result
         self.last_stats = {**result.stats, "forward_batches": self.evaluator.stats["forward_batches"] - before["forward_batches"]}
         root = result.root

@@ -95,6 +95,11 @@ def network_obs(network, nodes):
 
 
 class TorchEvaluator:
+    """Network priors and values for a batch of leaves: ``evaluator(nodes)`` for the Python search, or
+    ``evaluator.evaluate(inputs, count)`` with ready arrays (the Rust search)."""
+
+    path_input = "features"  # path-aware heads read path_features
+
     def __init__(self, network, device="cpu", meter=None):
         if getattr(network, "value_head", None) is None:
             raise ValueError("MCTS requires an explicit calibrated/trained value head")
@@ -103,25 +108,41 @@ class TorchEvaluator:
         self.topology = RuleEngine.standard().topology if getattr(network, "value_path", False) else None
         self.stats = Counter()
 
+    @property
+    def needs_path(self):
+        return self.topology is not None
+
     def __call__(self, nodes):
         if not nodes:
             return []
+
+        def inputs():
+            path = None
+            if self.topology is not None:
+                path = np.stack([path_features(n.state, self.topology) for n in nodes])
+            return network_obs(self.network, nodes), np.stack([n.legal for n in nodes]), path
+        probs, values = self.evaluate(inputs, len(nodes))
+        return list(zip(probs, values))
+
+    def evaluate(self, inputs, count):
+        """``inputs()`` -> (observations, legal mask, path features or None), built inside the timed block.
+        Returns float32 probabilities [count, ACTION_COUNT] and values [count]."""
         from contextlib import nullcontext
         start = time.monotonic()
         with torch.inference_mode(), (self.meter.measure("search_inference_seconds") if self.meter else nullcontext()):
-            obs = torch.from_numpy(network_obs(self.network, nodes)).to(self.device)
-            legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
-            path = None
-            if self.topology is not None:
-                path = torch.from_numpy(np.stack([path_features(n.state, self.topology) for n in nodes])).to(self.device)
+            obs, legal, path = inputs()
+            obs = torch.from_numpy(obs).to(self.device)
+            legal = torch.from_numpy(legal).to(self.device)
+            if path is not None:
+                path = torch.from_numpy(path).to(self.device)
             logits, value = self.network.forward_policy_value(obs) if path is None else self.network.forward_policy_value(obs, path)
             if not bool(torch.isfinite(logits).all()) or not bool(torch.isfinite(value).all()):
                 raise ValueError("Non-finite policy/value output")
             probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
             values = value.cpu().numpy()
-        self.stats.update(model_evaluations=len(nodes), forward_batches=1,
+        self.stats.update(model_evaluations=count, forward_batches=1,
                           inference_wall_seconds=time.monotonic() - start)
-        return list(zip(probs, values))
+        return probs, values
 
 
 # Network-free leaf values: tanh(a * (opponent distance - own distance) + b * (own walls - opponent walls) + c),
@@ -130,15 +151,26 @@ class TorchEvaluator:
 PATH_VALUES = {"path-v1": (0.0999, 0.0435, 0.0352)}
 
 
-def path_value(state, weights, topology):
-    a, b, c = weights
+def path_raw(state, topology):
+    """(own distance, opponent distance, own walls, opponent walls) from the player to move; the Rust
+    search returns the same tuple for its leaves."""
     me = state.current_player
     them = me.opponent()
     own = calculation.shortest_path_len(state, me, topology)
     other = calculation.shortest_path_len(state, them, topology)
     if own is None or other is None:
-        raise ValueError("Path value needs a path to goal for both players")
-    return math.tanh(a * (other - own) + b * (state.walls_remaining(me) - state.walls_remaining(them)) + c)
+        raise ValueError("Path features need a path to goal for both players")
+    return own, other, state.walls_remaining(me), state.walls_remaining(them)
+
+
+def path_value_from_raw(raw, weights):
+    a, b, c = weights
+    own, other, walls_own, walls_other = raw
+    return math.tanh(a * (other - own) + b * (walls_own - walls_other) + c)
+
+
+def path_value(state, weights, topology):
+    return path_value_from_raw(path_raw(state, topology), weights)
 
 
 def path_features(state, topology):
@@ -147,19 +179,19 @@ def path_features(state, topology):
     [own distance, opponent distance, opponent - own] / 8 and [own walls, opponent walls, own - opponent] / 10.
     Board symmetries that keep each player's goal row (left-right reflection) leave them unchanged.
     """
-    me = state.current_player
-    them = me.opponent()
-    own = calculation.shortest_path_len(state, me, topology)
-    other = calculation.shortest_path_len(state, them, topology)
-    if own is None or other is None:
-        raise ValueError("Path features need a path to goal for both players")
-    walls_own, walls_other = state.walls_remaining(me), state.walls_remaining(them)
+    return path_features_from_raw(path_raw(state, topology))
+
+
+def path_features_from_raw(raw):
+    own, other, walls_own, walls_other = raw
     return np.array([own / 8, other / 8, (other - own) / 8,
                      walls_own / 10, walls_other / 10, (walls_own - walls_other) / 10], dtype=np.float32)
 
 
 class PathValueEvaluator:
     """Policy priors from a network, leaf values from shortest paths: isolates the search from any value head."""
+
+    needs_path, path_input = True, "raw"  # leaf values come from path_raw tuples
 
     def __init__(self, network, value="path-v1", device="cpu", engine=None):
         if value not in PATH_VALUES:
@@ -171,18 +203,25 @@ class PathValueEvaluator:
     def __call__(self, nodes):
         if not nodes:
             return []
+        probs, values = self.evaluate(lambda: (network_obs(self.network, nodes), np.stack([n.legal for n in nodes]),
+                                               [path_raw(n.state, self.topology) for n in nodes]), len(nodes))
+        return list(zip(probs, values))
+
+    def evaluate(self, inputs, count):
+        """``inputs()`` -> (observations, legal mask, path_raw tuples); see ``TorchEvaluator.evaluate``."""
         start = time.monotonic()
         with torch.inference_mode():
-            obs = torch.from_numpy(network_obs(self.network, nodes)).to(self.device)
-            legal = torch.from_numpy(np.stack([n.legal for n in nodes])).to(self.device)
+            obs, legal, raws = inputs()
+            obs = torch.from_numpy(obs).to(self.device)
+            legal = torch.from_numpy(legal).to(self.device)
             logits = self.network(obs)
             if not bool(torch.isfinite(logits).all()):
                 raise ValueError("Non-finite policy output")
             probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
-        values = [path_value(n.state, self.weights, self.topology) for n in nodes]
-        self.stats.update(model_evaluations=len(nodes), forward_batches=1,
+        values = [path_value_from_raw(r, self.weights) for r in raws]
+        self.stats.update(model_evaluations=count, forward_batches=1,
                           inference_wall_seconds=time.monotonic() - start)
-        return list(zip(probs, values))
+        return probs, values
 
 
 @dataclass

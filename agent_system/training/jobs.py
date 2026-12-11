@@ -46,7 +46,8 @@ ENTRYPOINTS = {
         description='Registered checkpoints against a versioned gate protocol with scripts/run_benchmark_matrix.py. A candidate '
                     'is a full SHA or {"sha256", "name", "search": {"simulations": 100}} for PUCT over a checkpoint with a '
                     'calibrated value head; "search": {..., "algorithm": "gumbel"} searches with Gumbel AlphaZero instead '
-                    '(optional max_considered, default 16, gumbel_scale and seed); "search": {..., "value": "path-v1"} keeps the policy priors and uses the fixed '
+                    '(optional max_considered, default 16, gumbel_scale and seed); "backend": "rust" runs either search with its tree in '
+                    'the Rust engine (same results, PUCT bit-identical); "search": {..., "value": "path-v1"} keeps the policy priors and uses the fixed '
                     'shortest-path leaf value instead (any policy-logit checkpoint). gate-v3 (default): gate-v2\'s 200 '
                     'paired openings against Random, Greedy, Minimax D2, a tie-randomised D2 and the frozen D2 CNN; '
                     'read wins and decisive_win_rate, not cycle draws. gate-v2: 200 fresh paired openings '
@@ -228,11 +229,14 @@ SEARCH_FLOATS = ('c_puct', 'gumbel_scale')
 SEARCH_ALGORITHMS = ('puct', 'gumbel')  # PUCT, or Gumbel AlphaZero (runtime/search/gumbel.py)
 GUMBEL_ONLY = ('max_considered', 'gumbel_scale', 'seed')
 SEARCH_VALUES = ('network', 'path-v1')  # leaf values: the value head, or a fixed PATH_VALUES formula
+SEARCH_BACKENDS = ('python', 'rust')  # tree in Python (runtime/search/puct.py, gumbel.py) or in the Rust engine (rust.py)
 
 
 def _candidate(item, names):
     """(sha, search, name) from a full SHA string or {"sha256", "name"?, "search"?: {"simulations", "c_puct"?,
-    "max_depth"?, "value"?, "algorithm"?}}; "algorithm": "gumbel" also takes max_considered, gumbel_scale and seed."""
+    "max_depth"?, "value"?, "algorithm"?, "backend"?}}; "algorithm": "gumbel" also takes max_considered, gumbel_scale
+    and seed. "backend": "rust" runs the same search with its tree in the Rust engine (PUCT identical, Gumbel up to
+    floating-point rounding); the default, python, is left out of the search key."""
     if isinstance(item, str):
         item = dict(sha256=item)
     if not isinstance(item, dict) or not isinstance(item.get('sha256'), str) or len(item['sha256']) != 64 \
@@ -240,8 +244,11 @@ def _candidate(item, names):
         raise ValueError('candidates must be full SHA-256 identities or {sha256, name?, search?} objects')
     search = item.get('search')
     if search is not None:
-        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value', 'algorithm'}:
-            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value, algorithm)')
+        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value', 'algorithm', 'backend'}:
+            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value, algorithm, backend)')
+        backend = search.get('backend', 'python')
+        if backend not in SEARCH_BACKENDS:
+            raise ValueError(f'search backend must be one of {SEARCH_BACKENDS}')
         algorithm = search.get('algorithm', 'puct')
         if algorithm not in SEARCH_ALGORITHMS:
             raise ValueError(f'search algorithm must be one of {SEARCH_ALGORITHMS}')
@@ -252,7 +259,7 @@ def _candidate(item, names):
         if search.get('value', 'network') not in SEARCH_VALUES:
             raise ValueError(f'search value must be one of {SEARCH_VALUES}')
         leaf = search.get('value')
-        search = {k: v for k, v in search.items() if k not in ('value', 'algorithm')}
+        search = {k: v for k, v in search.items() if k not in ('value', 'algorithm', 'backend')}
         for key, value in search.items():
             low, high = SEARCH_LIMITS[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
@@ -263,10 +270,13 @@ def _candidate(item, names):
             search['value'] = leaf
         if algorithm != 'puct':
             search['algorithm'] = algorithm
+        if backend != 'python':
+            search['backend'] = backend
     sha = item['sha256']
     name = item.get('name') or (names.get(sha) if search is None else None) or \
         f"cand-{sha[:12]}" + (f"-{'gumbel' if search.get('algorithm') == 'gumbel' else 'mcts'}{search['simulations']}"
-                              + (f"-{search['value']}" if 'value' in search else '') if search else '')
+                              + (f"-{search['value']}" if 'value' in search else '')
+                              + ('-rust' if search.get('backend') == 'rust' else '') if search else '')
     return sha, search, name
 
 
