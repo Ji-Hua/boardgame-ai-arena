@@ -1,0 +1,90 @@
+{
+  "id": "calib-v1",
+  "description": "Unified calibration (2026-12-11): every rated Agent meets the same fixed panel (uniform random, Greedy, deterministic Minimax D1, D2, D3) on the same 50 paired fresh openings, both seats, plus the standard opening. Replaces the per-season ratings, which were fitted separately with different anchors, books and opponents. Ratings pool all calib-v1 seasons; Minimax D2 = 2716.",
+  "primary_opponents": [
+    "minimax_d2",
+    "minimax_d3"
+  ],
+  "book": "/home/jihua/quoridor-data/arena/books/calib-v1.json",
+  "book_sha256": "c892036a5be6c4b8f4d083082506fcf53404c6974dc24a110419161007d62367",
+  "book_recipe": {
+    "pairs": 50,
+    "seed": 2026121201
+  },
+  "pairs": 50,
+  "seed": 2026121211,
+  "max_plies": 500,
+  "agents": [
+    {
+      "id": "random_legal",
+      "display_name": "Uniform random",
+      "deterministic": false,
+      "algo": {
+        "type": "random",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 209
+      }
+    },
+    {
+      "id": "greedy",
+      "display_name": "Greedy",
+      "deterministic": true,
+      "algo": {
+        "type": "greedy",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d1",
+      "display_name": "Minimax D1",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 1
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d2",
+      "display_name": "Minimax D2",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d3",
+      "display_name": "Minimax D3",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 3
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    }
+  ]
+}
