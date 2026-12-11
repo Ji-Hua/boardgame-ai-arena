@@ -79,7 +79,7 @@ test('watch link follows a persisted game read-only',async({page,browser},info)=
  await page.getByLabel('合法动作').selectOption({label:'e2'})
  await expect(page.getByText(/· 1 步/)).toBeVisible()
  const id=new URL(page.url()).searchParams.get('game')
- const watchToken=await page.evaluate(id=>sessionStorage.getItem('agent-preview-watch:'+id),id)
+ const watchToken=await page.evaluate(id=>localStorage.getItem('agent-preview-watch:'+id),id)
  const watcher=await (await browser.newContext()).newPage()
  await watcher.goto('/play?'+new URLSearchParams({season,game:id,watch:watchToken}))
  await expect(watcher.getByText('观战 · 只读')).toBeVisible()

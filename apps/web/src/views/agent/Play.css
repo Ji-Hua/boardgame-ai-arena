@@ -159,3 +159,7 @@ kbd { padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); bac
   .pg-layout { grid-template-columns: 1fr; }
   .pg-hero { padding: 18px; }
 }
+
+.pg-run { font-weight: 600; }
+.pg-run.pg-run-on { background: var(--pg-p1, #2f9e44); border-color: transparent; color: #fff; }
+.pg-run:not(.pg-run-on) { background: var(--accent); border-color: transparent; color: var(--accent-contrast, #fff); }

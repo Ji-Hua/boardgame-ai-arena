@@ -15,7 +15,7 @@ function mock(routes:Record<string,(init?:RequestInit)=>unknown>){
   const route=routes[url];return Promise.resolve(new Response(JSON.stringify(route?route(init):{detail:'missing'}),{status:route?200:404}))})
  return calls
 }
-afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear()})
+afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear();localStorage.clear()})
 
 it('lists published finished games before a game starts',async()=>{
  mock({'/api/v1/play':()=>({games:[{id:'g9',season:'s',winner:2,plies:41,updated:1761900000,players:[{id:'human',kind:'human'},{id:'greedy',name:'Greedy',kind:'heuristic'}]}]})})
@@ -46,4 +46,25 @@ it('lets the player publish a finished game',async()=>{
  expect((put.init?.headers as Record<string,string>)['X-Game-Token']).toBe('p-token')
  expect(JSON.parse(String(put.init?.body))).toEqual({listed:true})
  expect(screen.getByRole('button',{name:'复制观战链接'})).toBeTruthy()
+})
+
+it('starts an AI-versus-AI game on its own, from any tab of this browser, and can pause it',async()=>{
+ localStorage.setItem('agent-preview:g1','p-token')
+ const ai=[{id:'greedy',name:'Greedy',kind:'heuristic'},{id:'greedy',name:'Greedy',kind:'heuristic'}]
+ let revision=0
+ const calls=mock({'/api/v1/play/g1':()=>game({identities:ai,legal_actions:[]}),
+  '/api/v1/play/g1/step':()=>game({identities:ai,legal_actions:[],revision:++revision})})
+ render(<MemoryRouter initialEntries={['/play?game=g1']}><Play season="s" roster={roster}/></MemoryRouter>)
+ await waitFor(()=>expect(calls.some(c=>c.url==='/api/v1/play/g1/step')).toBe(true),{timeout:3000})
+ const step=calls.find(c=>c.url==='/api/v1/play/g1/step')!
+ expect((step.init?.headers as Record<string,string>)['X-Game-Token']).toBe('p-token')
+ fireEvent.click(await screen.findByRole('button',{name:'暂停'}))
+ expect(await screen.findByRole('button',{name:'继续'})).toBeTruthy()
+ expect(screen.getByRole('button',{name:'下一手'})).toBeTruthy()
+})
+
+it('explains that a game without credentials is only controllable from the browser that created it',async()=>{
+ vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({detail:'对局不存在、已关闭或无访问凭据'}),{status:403}))
+ render(<MemoryRouter initialEntries={['/play?game=g1']}><Play season="s" roster={roster}/></MemoryRouter>)
+ expect(await screen.findByText(/只有创建对局的浏览器能控制这局/)).toBeTruthy()
 })

@@ -1,6 +1,12 @@
 import React, {useEffect, useMemo, useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
-import {Bot, Copy, Crown, Cpu, Microscope, RefreshCw, RotateCcw, Swords, User, X} from 'lucide-react'
+import {Bot, Copy, Crown, Cpu, Microscope, Pause, Play as PlayIcon, RefreshCw, RotateCcw, StepForward, Swords, User, X} from 'lucide-react'
+
+// Game credentials stay in this browser (every tab), so a reload or a second tab can still play the game.
+// Older games kept them per tab; those are still read.
+function stored(key: string) { try { return localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? '' } catch { return '' } }
+function remember(key: string, value: string) { try { localStorage.setItem(key, value) } catch { sessionStorage.setItem(key, value) } }
+function forget(key: string) { try { localStorage.removeItem(key) } catch { /* storage unavailable */ } sessionStorage.removeItem(key) }
 import type {Position} from '../../lab'
 import {PlayBoard} from '../../components/PlayBoard'
 import {type Obj, evidence, enc, kind, agentVersion, notation, when, useData, ErrorBox} from './shared'
@@ -53,7 +59,7 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
   const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal'), [filter, setFilter] = useState('')
   const [showAll, setShowAll] = useState(false)
   const gameId = params.get('game'), watch = params.get('watch')
-  const token = () => watch ?? sessionStorage.getItem('agent-preview:' + gameId) ?? ''
+  const token = () => watch ?? stored('agent-preview:' + gameId)
   const finished = useData(gameId ? null : '/play')
   const catalogData = useData(gameId ? null : '/play/agents')
   // The gameplay catalog spans seasons; without it (older service) fall back to the selected season's roster.
@@ -86,8 +92,8 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     if (gameId) evidence('/play/' + enc(gameId), {headers: {'X-Game-Token': token()}}).then(d => {
       if (!active) return
       setGame(d)
-      // Agents answer on their own against a person; AI-versus-AI games start paused.
-      setAuto(d.role === 'player' && d.identities.some((i: Obj) => i.kind === 'human'))
+      // Agents move on their own, against a person and in AI-versus-AI games; the latter can be paused.
+      setAuto(d.role === 'player')
     }).catch(e => { if (active) setError(String(e)) })
     return () => { active = false }
   }, [gameId, watch])
@@ -102,7 +108,7 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     setBusy(true); setError('')
     try {
       const d = await evidence('/play', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-      sessionStorage.setItem('agent-preview:' + d.id, d.token); sessionStorage.setItem('agent-preview-watch:' + d.id, d.watch_token)
+      remember('agent-preview:' + d.id, d.token); remember('agent-preview-watch:' + d.id, d.watch_token)
       const p = new URLSearchParams(params); p.set('game', d.id); p.delete('watch'); setParams(p)
     } catch (e) { setError(String(e)) } finally { setBusy(false) }
   }
@@ -166,7 +172,7 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     catch (e) { setError(String(e)) } finally { setBusy(false) }
   }
   function share() {
-    const q = new URLSearchParams({season, game: gameId!, watch: sessionStorage.getItem('agent-preview-watch:' + gameId) ?? ''})
+    const q = new URLSearchParams({season, game: gameId!, watch: stored('agent-preview-watch:' + gameId)})
     void navigator.clipboard?.writeText(location.origin + '/play?' + q).catch(() => {})
     setCopied(true)
   }
@@ -174,7 +180,7 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     setAuto(false); setBusy(true)
     try {
       await evidence('/play/' + enc(gameId!), {method: 'DELETE', headers: {'X-Game-Token': token()}})
-      sessionStorage.removeItem('agent-preview:' + gameId); sessionStorage.removeItem('agent-preview-watch:' + gameId)
+      forget('agent-preview:' + gameId); forget('agent-preview-watch:' + gameId)
       set({game: null}); setGame(null)
     } catch (e) { setError(String(e)) } finally { setBusy(false) }
   }
@@ -240,7 +246,8 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     </div>
   }
 
-  if (!game) return <><ErrorBox text={error}/>{!error && <p role="status">加载对局…</p>}</>
+  if (!game) return <div className="pg-lobby"><ErrorBox text={error}/>{!error && <p role="status">加载对局…</p>}
+    {error && <p className="pg-note">只有创建对局的浏览器能控制这局；别处请用"复制观战链接"得到的链接观战。<a href="/play">返回大厅</a></p>}</div>
 
   // ---- Game ----------------------------------------------------------------------------------------
   const inspectPly = Math.min(historyPly ?? game.revision, game.actions.length)
@@ -261,6 +268,11 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     <div className="pg-topline">
       <h1><Swords aria-hidden="true"/>{agents[0].kind === 'human' ? '玩家' : agents[0].name} <span>vs</span> {agents[1].kind === 'human' ? '玩家' : agents[1].name}</h1>
       {player ? <div className="pg-top-actions">
+        {!humanSeat && !ended && <>
+          <button className={'pg-run' + (auto ? ' pg-run-on' : '')} onClick={() => setAuto(a => !a)} aria-pressed={auto}>
+            {auto ? <><Pause aria-hidden="true"/>暂停</> : <><PlayIcon aria-hidden="true"/>{game.revision ? '继续' : '开始对局'}</>}</button>
+          {!auto && <button disabled={busy} onClick={() => void step()}><StepForward aria-hidden="true"/>下一手</button>}
+        </>}
         <button disabled={busy} onClick={share}><Copy aria-hidden="true"/>{copied ? '已复制观战链接' : '复制观战链接'}</button>
         <button disabled={busy} onClick={() => void close()}><X aria-hidden="true"/>关闭对局</button>
       </div> : <span className="aw-tag">{game.role === 'watcher' ? '观战 · 只读' : '公开对局 · 只读'}</span>}
@@ -305,10 +317,6 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
                 <option value="">或从列表选择合法动作…</option>
                 {game.legal_actions.map((a: Obj) => <option key={JSON.stringify(a)} value={JSON.stringify(a)}>{notation(a)}</option>)}
               </select>
-            </div>}
-            {player && !humanSeat && !ended && <div className="pg-ai-controls">
-              <button disabled={busy} onClick={() => void step()}>Agent 下一手</button>
-              <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)}/>自动行棋</label>
             </div>}
             {player && game.status === 'finished' && <label className="pg-listed"><input type="checkbox" checked={game.listed} disabled={busy} onChange={e => void list(e.target.checked)}/>加入公开对局列表</label>}
             <button className="pg-analyze" disabled={busy} onClick={() => inspect(game.revision)}><Microscope aria-hidden="true"/>分析当前局面</button>

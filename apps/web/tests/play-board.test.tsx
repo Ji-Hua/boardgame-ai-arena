@@ -5,7 +5,7 @@ import {MemoryRouter} from 'react-router-dom'
 import {PlayBoard, PLAY_BOARD_SIZE} from '../src/components/PlayBoard'
 import {Play} from '../src/views/agent/Play'
 
-afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear()})
+afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear();localStorage.clear()})
 const position={pawns:[[4,0],[4,8]] as [[number,number],[number,number]],walls_remaining:[10,10] as [number,number],walls:[],turn:1 as const}
 
 function svgAt(svg:Element){vi.spyOn(svg,'getBoundingClientRect').mockReturnValue({left:0,top:0,width:PLAY_BOARD_SIZE,height:PLAY_BOARD_SIZE,right:PLAY_BOARD_SIZE,bottom:PLAY_BOARD_SIZE,x:0,y:0,toJSON(){}} as DOMRect)}
