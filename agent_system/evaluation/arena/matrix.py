@@ -62,7 +62,19 @@ def worker_init():
 
 
 def _memoryless_deterministic(spec):
-    return spec.get("deterministic", True) and spec.get("policy", {}).get("k", 1) == 1
+    policy = spec.get("policy", {})
+    return spec.get("deterministic", True) and policy.get("type", "top_k") == "top_k" and policy.get("k", 1) == 1
+
+
+def outcome_counts(games, agent):
+    """Wins, losses and draws split by cause; the decisive win rate ignores draws entirely."""
+    wins = sum(g["winner"] == agent for g in games)
+    losses = sum(g["winner"] not in (agent, None) for g in games)
+    cycles = sum(g["winner"] is None and g["termination"] == "deterministic_cycle" for g in games)
+    draws = len(games) - wins - losses
+    return {"decisive_games": wins + losses,
+            "decisive_win_rate": wins / (wins + losses) if wins + losses else None,
+            "cycle_draws": cycles, "other_draws": draws - cycles}
 
 
 def play_block(spec_a, spec_b, opening, max_plies=500, seed=0):
@@ -209,6 +221,7 @@ def summarize(specs, blocks, expected_blocks):
                 "p2_score": sum(_points(g, a) for g in games if g["p2"] == a)/len(series) if series else None,
                 "terminations": dict(collections.Counter(g["termination"] for g in games)),
                 "unique_trajectories": len({g["trajectory_hash"] for g in games}),
+                **outcome_counts(games, a),
             }
             matrix[a][b] = cell
             if ids.index(a) < ids.index(b) and games:
@@ -226,6 +239,7 @@ def summarize(specs, blocks, expected_blocks):
             "wins": sum(g["winner"] == a for g in games),
             "draws": sum(g["winner"] is None for g in games),
             "losses": sum(g["winner"] not in (a, None) for g in games),
+            **outcome_counts(games, a),
             "ci95": score_interval(block_means),
             "forfeits": sum(g["offender"] == a for g in games),
             "mean_decision_ms": 1000*sum(g["decision_seconds"][a] for g in games)/max(1,sum(g["decisions"][a] for g in games)),

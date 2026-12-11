@@ -193,9 +193,15 @@ def _build_dqn(params: dict, policy: Policy | None, seed: int | None) -> BaseAge
     )
 
 
+def _build_mcts(params: dict, policy: Policy | None, seed: int | None) -> BaseAgent:
+    from agent_system.runtime.service.agents.mcts_agent import MCTSAgent
+    return MCTSAgent(policy=policy, seed=seed, **params)
+
+
 _AGENT_BUILDERS: dict[str, Any] = {
     "random": _build_random_scorer,
     "dqn": _build_dqn,
+    "mcts": _build_mcts,
     "random_v2": _build_random_v2,
     "greedy": _build_greedy,
     "minimax": _build_minimax,

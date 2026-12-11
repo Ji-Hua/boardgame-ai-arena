@@ -15,7 +15,7 @@ dependency authority.
 | 天梯 | `/ladder`, `/agents/:id`, `/games/:id`, `/arena` | `/api/v1/seasons*`, `/api/v1/research/arena/*` |
 | 模型 | `/models`, `/models/:sha`, `/checkpoints/:sha` | `/api/v1/models*`; checkpoint page lists exact-SHA season matches and replays |
 | 实验室 | `/lab` | `/api/v1/research/context`, `/api/v1/lab/*` |
-| 对战 | `/play` | `/api/v1/play*` (gameplay service: durable games, player and watch tokens, published finished games) |
+| 对战 | `/play` | `/api/v1/play*` (gameplay service: durable games, player and watch tokens, published finished games); `/api/v1/play/agents` lists playable Agents of every complete season, MCTS search Agents included |
 
 Only Ladder, Agent, Game and Play wait for the selected season roster. The shell lives in
 `src/views/AgentWorkspace.tsx`; pages are in `src/views/agent/`. Shared board rendering is in

@@ -26,7 +26,7 @@ management, and decision analysis.
 
 One web entry for training, diagnosis and play ([design](documents/system/design/unified-rl-platform.md)):
 
-- **Engine** (`engine/`) - Rust rule engine with Python bindings (PyO3/maturin); the only rule authority.
+- **Engine** (`engine/`) - Rust rule engine with Python bindings (PyO3/maturin); the only rule authority, including all path geometry (shortest paths, distance maps) used by agents, training and analysis.
 - **Web** (`apps/web`, shared board in `packages/board-ui`) - the single React app: overview, experiments,
   training, Jobs, ladder, models, Lab, play. `training-dashboard/frontend` is a compatibility symlink.
 - **Platform API** (`training-dashboard/`) - `/api/v1` research API: model index, experiments, runs, seasons,

@@ -1,0 +1,99 @@
+{
+  "id": "gate-v3",
+  "description": "gate-v2's book (same file, SHA-256 and recipe) and seed, so games against the deterministic opponents are identical to gate-v2. Minimax D1 is dropped (game for game identical to Greedy on this book). minimax_d2_ties is Minimax D2 choosing uniformly among exactly equal-best moves of the kind (pawn or wall) its deterministic argmax would play; uniform choice over all ties halves D2's strength because its tie order prefers pawn moves. On 25 pairs it scored 42/50 against Greedy (D2: 44/50) and 29-21 against D2. Its games are not adjudicated as deterministic cycles; a shuffle instead runs to max_plies and counts as other_draws. Primary metrics: wins and decisive_win_rate against minimax_d2_ties, minimax_d2 and greedy; cycle_draws and other_draws are reported separately and are not evidence of strength.",
+  "primary_opponents": [
+    "minimax_d2_ties",
+    "greedy"
+  ],
+  "book": "/home/jihua/quoridor-data/arena/books/gate-v2.json",
+  "book_sha256": "78ffdff128c9c68ac9ae2afd934fb113b260854734513d0535f61531c4f257ce",
+  "book_recipe": {
+    "pairs": 200,
+    "seed": 2026120601,
+    "exclude_books": [
+      "/home/jihua/quoridor-data/arena/cnn-architecture-20261021-213018/manifest.json"
+    ],
+    "exclude_state_keys": [
+      "/home/jihua/quoridor-data/experiments/cnn-distillation-20261020/shared-data/training-state-keys.json"
+    ]
+  },
+  "pairs": 200,
+  "seed": 2026120611,
+  "max_plies": 500,
+  "agents": [
+    {
+      "id": "random_legal",
+      "display_name": "Uniform random",
+      "deterministic": false,
+      "algo": {
+        "type": "random",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 209
+      }
+    },
+    {
+      "id": "greedy",
+      "display_name": "Greedy",
+      "deterministic": true,
+      "algo": {
+        "type": "greedy",
+        "params": {}
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d2",
+      "display_name": "Minimax D2",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d2_ties",
+      "display_name": "Minimax D2 (random same-kind ties)",
+      "deterministic": false,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2,
+          "exact_ties": true
+        }
+      },
+      "policy": {
+        "type": "top_ties",
+        "same_kind": true
+      }
+    },
+    {
+      "id": "frozen_d2_policy",
+      "display_name": "Frozen D2 policy CNN",
+      "deterministic": true,
+      "algo": {
+        "type": "dqn",
+        "params": {
+          "checkpoint": "/home/jihua/quoridor-data/models/09ce6ba9b46ad1cde01407f8293da41fffe7c44492f41f8bab4850c1a1a0c5a4.pt",
+          "sha256": "09ce6ba9b46ad1cde01407f8293da41fffe7c44492f41f8bab4850c1a1a0c5a4",
+          "device": "cpu"
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    }
+  ]
+}

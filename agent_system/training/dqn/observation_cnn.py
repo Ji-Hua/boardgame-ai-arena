@@ -69,6 +69,15 @@ CNN_BOARD_SIZE: int = 9
 CNN_OBSERVATION_SHAPE: tuple[int, int, int] = (CNN_CHANNELS, CNN_BOARD_SIZE, CNN_BOARD_SIZE)
 CNN_OBSERVATION_SIZE: int = CNN_CHANNELS * CNN_BOARD_SIZE * CNN_BOARD_SIZE  # 567
 
+# dqn_obs_cnn_v2: the seven v1 planes followed by four distance planes from the Rust engine.
+CNN_V2_OBSERVATION_VERSION: str = "dqn_obs_cnn_v2"
+DISTANCE_PLANES: int = 4
+CNN_V2_CHANNELS: int = CNN_CHANNELS + DISTANCE_PLANES
+CNN_V2_OBSERVATION_SHAPE: tuple[int, int, int] = (CNN_V2_CHANNELS, CNN_BOARD_SIZE, CNN_BOARD_SIZE)
+CNN_V2_OBSERVATION_SIZE: int = CNN_V2_CHANNELS * CNN_BOARD_SIZE * CNN_BOARD_SIZE  # 891
+DISTANCE_SCALE: float = 16.0
+UNREACHABLE: float = -1.0
+
 _WALL_GRID_SIZE: int = 8
 _MAX_WALLS: int = 10
 
@@ -175,3 +184,50 @@ def observation_shape() -> tuple[int, int, int]:
 def observation_size() -> int:
     """Return the total number of float values in the CNN observation."""
     return CNN_OBSERVATION_SIZE
+
+
+_TOPOLOGY = None
+
+
+def distance_planes(state: object, topology: object = None):
+    """Planes 7-10 of ``dqn_obs_cnn_v2`` as a float32 array [4, 9, 9], indexed [plane][x][y].
+
+    Every value comes from the Rust engine (``quoridor_engine.calculation``); nothing here searches
+    the board.
+
+      7  steps from each square to the current player's goal row / DISTANCE_SCALE
+         (UNREACHABLE where walls cut the square off from that row)
+      8  the same for the opponent's goal row
+      9  1.0 on squares that lie on some shortest path of the current player
+         (pawn distance + goal distance == shortest path length)
+     10  the same for the opponent
+
+    The planes are plain square planes: a board reflection maps them by flipping the same axes.
+    """
+    import numpy as np
+    import quoridor_engine as qe
+
+    global _TOPOLOGY
+    if topology is None:
+        if _TOPOLOGY is None:
+            _TOPOLOGY = qe.RuleEngine.standard().topology
+        topology = _TOPOLOGY
+    n = CNN_BOARD_SIZE
+    planes = np.zeros((DISTANCE_PLANES, n, n), dtype=np.float32)
+    me = state.current_player
+    for k, player in enumerate((me, me.opponent())):
+        goal = qe.calculation.goal_distance_map(state, player, topology)
+        pawn = qe.calculation.pawn_distance_map(state, player, topology)
+        x, y = state.pawn_pos(player)
+        best = goal[y * n + x]
+        # Engine maps are indexed y * n + x; planes are [x][y].
+        planes[k] = np.asarray([UNREACHABLE if d is None else d / DISTANCE_SCALE for d in goal],
+                               dtype=np.float32).reshape(n, n).T
+        planes[2 + k] = np.asarray([a is not None and b is not None and a + b == best for a, b in zip(pawn, goal)],
+                                   dtype=np.float32).reshape(n, n).T
+    return planes
+
+
+def encode_observation_cnn_v2(state: object) -> list:
+    """``dqn_obs_cnn_v2``: [11, 9, 9] nested list, the v1 planes then ``distance_planes``."""
+    return encode_observation_cnn(state) + distance_planes(state).tolist()

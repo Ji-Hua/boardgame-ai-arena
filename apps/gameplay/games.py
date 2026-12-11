@@ -25,10 +25,13 @@ CHECKPOINT_LIMIT = 128 * 1024 * 1024
 
 
 class CreateGame(BaseModel):
+    """``season`` names the game; a seat may take its Agent from another season (``p1_season``/``p2_season``)."""
     model_config = ConfigDict(extra='forbid')
     season: str = Field(max_length=120)
     p1: str = Field(max_length=160)
     p2: str = Field(max_length=160)
+    p1_season: str | None = Field(default=None, max_length=120)
+    p2_season: str | None = Field(default=None, max_length=120)
 
 
 class GameStep(BaseModel):
@@ -64,6 +67,8 @@ class Games:
         self.loaded, self.active_limit, self.clock = loaded, active_limit, clock
         self.cache = OrderedDict()  # id -> dict(state, positions, instances)
         self.lock = threading.RLock()
+        self.thinking = set()  # games whose Agent is searching, outside the lock
+        self.rosters = {}  # complete seasons are immutable: season id -> playable rows
 
     # Agents -----------------------------------------------------------------
     def identity(self, season, identifier):
@@ -72,7 +77,33 @@ class Games:
         row = self.evidence.spec(season, identifier)
         if not row['playable']:
             raise ValueError('Unsupported Agent')
-        return {**row, 'actual_sha256': row['sha256'] if row['kind'] == 'neural' else None}
+        return {**row, 'season': season, 'actual_sha256': row['sha256'] if row['kind'] == 'neural' else None}
+
+    def catalog(self):
+        """Playable Agents of every complete season, newest season first; an identical Agent (same spec)
+        is listed once, under its newest season. Ratings are season-specific."""
+        listing = self.evidence.seasons()
+        rows, seen = [], set()
+        for season in listing['seasons']:
+            sid = season['id']
+            if sid not in self.rosters:
+                try:
+                    self.rosters[sid] = [a for a in self.evidence.roster(sid)['agents'] if a['playable']]
+                except (ValueError, OSError, KeyError):
+                    self.rosters[sid] = []
+            for agent in self.rosters[sid]:
+                if agent['identity'] in seen:
+                    continue
+                seen.add(agent['identity'])
+                params = agent['spec']['algo'].get('params', {})
+                rank = agent.get('ranking') or {}
+                rows.append(dict(id=agent['id'], name=agent['name'], kind=agent['kind'], season=sid,
+                                 gate=season.get('gate'), updated=season.get('updated_at'), sha256=agent['sha256'],
+                                 algo=agent['spec']['algo']['type'], simulations=params.get('simulations'),
+                                 search=params.get('algorithm', 'puct') if agent['spec']['algo']['type'] == 'mcts' else None,
+                                 depth=params.get('depth'), elo=rank.get('elo'), rank=rank.get('rank'),
+                                 wins=rank.get('wins'), draws=rank.get('draws'), losses=rank.get('losses')))
+        return dict(agents=rows)
 
     def agent(self, row):
         if row['kind'] == 'human':
@@ -87,6 +118,9 @@ class Games:
             if path.stat().st_size > CHECKPOINT_LIMIT:
                 raise ValueError('Checkpoint exceeds preview size limit')
             spec['algo']['params'].update(checkpoint=str(path), device='cpu')
+            if spec['algo']['type'] == 'mcts':
+                # Same search, tree in the Rust engine (PUCT bit-identical to the evaluated Agent).
+                spec['algo']['params'].setdefault('backend', 'rust')
         if spec['algo']['type'] == 'minimax' and not 1 <= int(spec['algo'].get('params', {}).get('depth', 2)) <= 3:
             raise ValueError('Preview supports Minimax depth 1–3')
         instance = create_agent_from_definition(parse_agent_definition(spec), context={'seed': 42})
@@ -122,7 +156,8 @@ class Games:
         view = {**snapshot(entry['state']), 'id': game['id'], 'revision': game['revision'],
                 'identities': game['identities'], 'actions': game['actions'], 'positions': entry['positions'],
                 'limit': game['revision'] >= MAX_PLIES, 'status': game['status'], 'listed': game['listed'],
-                'season': game['season'], 'created': game['created'], 'updated': game['updated'], 'role': role}
+                'season': game['season'], 'created': game['created'], 'updated': game['updated'], 'role': role,
+                'thinking': game['id'] in self.thinking}
         if role != 'player':
             view['legal_actions'] = []
         return view
@@ -148,7 +183,8 @@ class Games:
             self.store.abandon(now - IDLE_SECONDS, now)
             if self.store.count('active') >= self.active_limit:
                 raise Busy('进行中的对局已满，请先关闭旧对局')
-            identities = [self.identity(request.season, x) for x in (request.p1, request.p2)]
+            identities = [self.identity(request.p1_season or request.season, request.p1),
+                          self.identity(request.p2_season or request.season, request.p2)]
             instances = [self.agent(row) for row in identities]
             token, watch = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
             game = dict(id=secrets.token_hex(16), play_hash=digest(token), watch_hash=digest(watch),
@@ -167,15 +203,17 @@ class Games:
         from agent_system.analysis.state import ENGINE, Move, wire_action, to_position
         with self.lock:
             game, _ = self._game(identifier, token, need='play')
+            if identifier in self.thinking:
+                raise Conflict('Agent 正在思考')
             if request.revision != game['revision']:
                 raise Conflict('对局已更新，请刷新')
             if game['status'] != 'active':
                 raise Conflict('对局已结束')
             entry = self._live(game)
             state = entry['state']
-            position = to_position(state)
             legal = [wire_action(a) for a in ENGINE.legal_actions(state)]
-            seat = position['turn'] - 1
+            seat = to_position(state)['turn'] - 1
+            instance = None
             if game['identities'][seat]['kind'] == 'human':
                 if request.action is None:
                     raise ValueError('请选择玩家动作')
@@ -184,7 +222,22 @@ class Games:
                 if request.action is not None:
                     raise ValueError('Agent 行动不能由客户端指定')
                 instance = self._live(game, agents=True)['instances'][seat]
-                action = instance.make_action(self.serialize(state), legal)
+                serialized = self.serialize(state)
+                self.thinking.add(identifier)
+        if instance is not None:
+            # A search can take seconds: other games and watchers are served meanwhile.
+            try:
+                action = instance.make_action(serialized, legal)
+            finally:
+                with self.lock:
+                    self.thinking.discard(identifier)
+        with self.lock:
+            game, _ = self._game(identifier, token, need='play')
+            if request.revision != game['revision'] or game['status'] != 'active':
+                raise Conflict('对局已更新，请刷新')
+            entry = self._live(game)
+            state = entry['state']
+            position = to_position(state)
             if action not in legal:
                 raise ValueError('Engine rejected illegal action')
             new_state = ENGINE.apply_action(state, Move.model_validate(action).engine_action())

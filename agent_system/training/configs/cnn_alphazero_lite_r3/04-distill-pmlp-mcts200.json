@@ -1,0 +1,54 @@
+{
+  "output": "set by the platform Job",
+  "book_manifest": "/home/jihua/quoridor-data/arena/matrix-20261020-v2/manifest.json",
+  "hypothesis": "Round 3 step 2: distil the policy from a fixed teacher, A + Pmlp path value MCTS200 (no root noise; diversity from 0-48 random prefix plies and 24 visit-sampled plies). Students train the actor only on visit distributions; the value head stays the parent Pmlp byte for byte, so student + MCTS uses the same value. Two learning rates; epoch chosen by held-out (whole-game) cross-entropy.",
+  "training": {
+    "agent_id": "cnn_az_r3_distill_pmlp200",
+    "model_arch": "cnn",
+    "device": "cuda",
+    "seed": 42,
+    "episodes": 4096,
+    "lr": 2e-05,
+    "batch_size": 256,
+    "grad_clip_norm": 1.0
+  },
+  "alphazero": {
+    "phase": "distillation",
+    "parent_checkpoint": "/home/jihua/quoridor-data/models/cc5c039090bff51745e8ac0b3f0f5ce4d60cb4f5e83a23d20f93dc05073b6349.pt",
+    "parent_sha256": "cc5c039090bff51745e8ac0b3f0f5ce4d60cb4f5e83a23d20f93dc05073b6349",
+    "batch_seed": 4201,
+    "rollout_seed": 2026120901,
+    "games_per_batch": 64,
+    "random_prefix_max": 48,
+    "max_plies": 160,
+    "search": {
+      "simulations": 200,
+      "c_puct": 1.5,
+      "max_depth": 128,
+      "dirichlet_alpha": 0.15,
+      "noise_fraction": 0.0
+    },
+    "temperature_plies": 24,
+    "weight_decay": 0.0001,
+    "checkpoint_episodes": [
+      4096
+    ],
+    "value_arch": {
+      "source": "none",
+      "width": 32,
+      "path": true
+    },
+    "students": [
+      {
+        "name": "lr1e-4",
+        "lr": 0.0001,
+        "epochs": 16
+      },
+      {
+        "name": "lr3e-5",
+        "lr": 3e-05,
+        "epochs": 24
+      }
+    ]
+  }
+}

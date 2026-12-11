@@ -21,13 +21,15 @@ from torch import nn
 from quoridor_engine import Player, RuleEngine
 
 from agent_system.analysis.state import to_position, wire_action
-from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, search_batch
+from agent_system.runtime.search.gumbel import GumbelConfig, gumbel_search_batch
+from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, path_features, search_batch
 from .action_space import decode_action_id, encode_engine_action
 from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
 from .demonstrations import symmetry_key
 from .distillation import reflect_batch, reflection_permutation
 from .model import CNNQNetwork, normalize_value_arch, value_output_layer
+from .observation_cnn import CNN_CHANNELS, CNN_V2_CHANNELS, distance_planes
 from .opponent import GreedyOpponent
 from .policy_research import ComputeMeter, observation, mask, write_json
 
@@ -73,22 +75,178 @@ def initialize(parent_path, parent_sha256, value_arch=None):
     return network
 
 
+STUDENT_INPUTS = {"board": CNN_CHANNELS, "distance": CNN_V2_CHANNELS}
+
+
+def widen_input(network, channels):
+    """Copy of ``network`` that reads ``channels`` input planes. Weights on the added planes start
+    at zero, so the copy computes exactly what the original does until it trains."""
+    if network.in_channels == channels:
+        return copy.deepcopy(network)
+    if network.in_channels > channels:
+        raise ValueError(f"Cannot narrow a {network.in_channels}-plane network to {channels} planes")
+    wide = CNNQNetwork(in_channels=channels, cnn_channels=network.cnn_channels, action_count=network.action_count,
+        dense_width=network.dense_width, activation=network.activation, hierarchical=network.hierarchical,
+        value_head=network.value_head is not None, variant=network.variant, value_arch=network.value_arch)
+    state = wide.state_dict()
+    for key, value in network.state_dict().items():
+        if state[key].shape != value.shape:
+            # Only layers that read the input planes differ, and only along the input axis.
+            if value.dim() != 4 or state[key].shape[1] != channels or state[key].shape[:1] + state[key].shape[2:] != value.shape[:1] + value.shape[2:]:
+                raise ValueError(f"Unexpected shape change in {key}")
+            padded = torch.zeros_like(state[key])
+            padded[:, :value.shape[1]] = value
+            value = padded
+        state[key] = value
+    wide.load_state_dict(state)
+    return wide.to(next(network.parameters()).device)
+
+
+STUDENT_TARGETS = ("puct", "gumbel")  # PUCT root visit distribution, or Gumbel's improved policy
+
+
+def student_data(data, channels, target="puct"):
+    """Rows as the student sees them: v1 planes, plus the stored distance planes for v2 inputs, and ``pi`` the
+    chosen search target (``pi_gumbel`` holds Gumbel's improved policy when the teacher ran both searches)."""
+    if target not in STUDENT_TARGETS:
+        raise ValueError(f"Unknown student target {target!r}; known: {STUDENT_TARGETS}")
+    if target == "gumbel":
+        if "pi_gumbel" not in data:
+            raise ValueError("Gumbel targets need a teacher that also ran Gumbel search (alphazero.targets)")
+        data = {**data, "pi": data["pi_gumbel"]}
+    if channels == CNN_CHANNELS:
+        return data
+    return {**data, "obs": torch.cat((data["obs"], data["distance"]), 1)}
+
+
+def target_settings(config):
+    """Dual-target teacher (distillation only): every position is searched by PUCT and by Gumbel AlphaZero with the
+    same evaluator and simulation budget, so students differ only in their target. ``behavior`` says whose move is
+    played: alternate (even episodes PUCT, odd Gumbel), puct or gumbel. None when the teacher runs PUCT only."""
+    targets = config.get("targets")
+    if targets is None:
+        return None
+    if config.get("phase") != "distillation":
+        raise ValueError("Dual search targets are for distillation only")
+    if set(targets) - {"behavior", "gumbel"} or targets.get("behavior", "alternate") not in ("alternate", "puct", "gumbel"):
+        raise ValueError("targets takes behavior (alternate, puct or gumbel) and gumbel settings")
+    gumbel = GumbelConfig(simulations=config["search"]["simulations"], max_depth=config["search"].get("max_depth", 128),
+                          **targets.get("gumbel", {}))
+    return targets.get("behavior", "alternate"), gumbel
+
+
 def reflect_examples(obs, legal, pi, flip_x, flip_y):
     dummy = torch.zeros(len(obs), dtype=torch.long, device=obs.device)
     obs, legal, _ = reflect_batch(obs, legal, dummy, flip_x, flip_y)
     return obs, legal, pi[:, reflection_permutation(flip_x, flip_y, obs.device)]
 
 
-def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
+def policy_loss(logits, legal, pi):
+    """Masked soft cross-entropy against visit distributions."""
     if not bool(legal.any(-1).all()) or not bool(torch.isfinite(pi).all()) or bool((pi < 0).any()):
         raise ValueError("Invalid legal mask or visit targets")
-    if bool((pi.masked_select(~legal) != 0).any()) or not torch.allclose(pi.sum(-1), torch.ones_like(outcomes), atol=1e-5):
+    if bool((pi.masked_select(~legal) != 0).any()) or not torch.allclose(pi.sum(-1), torch.ones(len(pi), device=pi.device), atol=1e-5):
         raise ValueError("Visit targets must normalize over legal actions only")
     # Avoid 0 * -inf when illegal targets are zero.
     logp = logits.masked_fill(~legal, -torch.inf).log_softmax(-1).masked_fill(~legal, 0.)
-    policy = -(pi * logp).sum(-1).mean()
+    return -(pi * logp).sum(-1).mean()
+
+
+def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
+    policy = policy_loss(logits, legal, pi)
     value = (values - outcomes).square().mean()
     return policy + value_weight * value, policy, value
+
+
+def value_head_hash(network):
+    return hashlib.sha256(b"".join(t.detach().cpu().numpy().tobytes()
+        for name, t in network.state_dict().items() if name.startswith("value_head."))).hexdigest()
+
+
+def policy_metrics(network, data, ids, device):
+    """Held-out agreement of the network's policy logits with the search visit distributions."""
+    sums, walls = Counter(), Counter()
+    with torch.no_grad():
+        for offset in range(0, len(ids), 2048):
+            rows = ids[offset:offset + 2048]
+            x, legal, pi = [data[k][rows].to(device) for k in ("obs", "legal", "pi")]
+            logp = network(x).masked_fill(~legal, -torch.inf).log_softmax(-1)
+            student, teacher = logp.argmax(-1), pi.argmax(-1)
+            # Rank of the teacher's first choice among the student's top five (illegal moves rank last).
+            hit = logp.topk(min(5, logp.shape[-1]), -1).indices == teacher[:, None]
+            sums["cross_entropy"] += float(-(pi * logp.masked_fill(~legal, 0.)).sum())
+            sums["teacher_entropy"] += float(-(pi * pi.clamp_min(1e-12).log()).sum())
+            sums["top1_agreement"] += int((student == teacher).sum())
+            sums["top3_agreement"] += int(hit[:, :3].any(-1).sum())
+            sums["top5_agreement"] += int(hit.any(-1).sum())
+            # Action ids >= 81 are walls in the flat action space.
+            sums["student_wall_rate"] += int((student >= 81).sum())
+            sums["teacher_wall_rate"] += int((teacher >= 81).sum())
+            wall = teacher >= 81
+            walls["top1"] += int((student == teacher)[wall].sum())
+            walls["top5"] += int(hit.any(-1)[wall].sum())
+    metrics = {k: v / len(ids) for k, v in sums.items()}
+    metrics["kl"] = metrics["cross_entropy"] - metrics["teacher_entropy"]
+    teacher_walls = sums["teacher_wall_rate"]
+    # On positions where the teacher's search chose a wall: does the student rank that wall first / in its top 5?
+    metrics["teacher_wall_positions"] = teacher_walls
+    metrics["wall_top1_agreement"] = walls["top1"] / teacher_walls if teacher_walls else None
+    metrics["wall_top5_agreement"] = walls["top5"] / teacher_walls if teacher_walls else None
+    return metrics
+
+
+def distill(network, data, student, batch_size, weight_decay, device, meter, rng):
+    """Train the actor on search visit distributions with the value head frozen.
+
+    Validation games (``episode % 5 == 0``) are wholly withheld; the epoch with the lowest
+    held-out cross-entropy is kept, and epoch 0 (the parent policy) is a valid choice.
+    """
+    validation = data["episode"] % 5 == 0
+    if not bool(validation.any()) or not bool((~validation).any()):
+        raise ValueError("Policy distillation needs both training and validation games")
+    value_before = value_head_hash(network)
+    actor = [p for name, p in network.named_parameters() if not name.startswith("value_head.")]
+    for p in network.parameters():
+        p.requires_grad_(False)
+    for p in actor:
+        p.requires_grad_(True)
+    train_ids, val_ids = torch.where(~validation)[0], torch.where(validation)[0]
+    optimizer = torch.optim.AdamW(actor, lr=student["lr"], weight_decay=weight_decay)
+    history = [{"epoch": 0, **policy_metrics(network, data, val_ids, device)}]
+    best, selected_epoch = history[0]["cross_entropy"], 0
+    best_state = copy.deepcopy(network.state_dict())
+    updates = 0
+    for epoch in range(1, student["epochs"] + 1):
+        order = train_ids[torch.randperm(len(train_ids))]
+        loss_sum = 0.
+        with meter.measure("distillation_update_seconds"):
+            for offset in range(0, len(order), batch_size):
+                ids = order[offset:offset + batch_size]
+                x, legal, pi = [data[k][ids].to(device) for k in ("obs", "legal", "pi")]
+                # Only the policy trains, so every board reflection is available.
+                x, legal, pi = reflect_examples(x, legal, pi, rng.random() < .5, rng.random() < .5)
+                loss = policy_loss(network(x), legal, pi)
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(actor, student.get("grad_clip_norm", 1.))
+                optimizer.step()
+                loss_sum += float(loss.detach()) * len(ids)
+                updates += 1
+        metrics = policy_metrics(network, data, val_ids, device)
+        history.append({"epoch": epoch, "train_cross_entropy": loss_sum / len(order), **metrics})
+        print(json.dumps({"student": student["name"], **history[-1]}), flush=True)
+        if metrics["cross_entropy"] < best:
+            best, selected_epoch = metrics["cross_entropy"], epoch
+            best_state = copy.deepcopy(network.state_dict())
+    network.load_state_dict(best_state)
+    for p in network.parameters():
+        p.requires_grad_(True)
+    assert value_head_hash(network) == value_before, "Distillation modified the value head"
+    return {"student": student, "selected_epoch": selected_epoch, "heldout": history[selected_epoch],
+        "parent_heldout": history[0], "train_examples": len(train_ids), "validation_examples": len(val_ids),
+        "train_games": len(data["episode"][~validation].unique()),
+        "validation_games": len(data["episode"][validation].unique()),
+        "gradient_updates": updates, "value_head_sha256": value_before, "history": history}
 
 
 def collect(network, config, first, count, device, meter, *, calibration=False):
@@ -97,6 +255,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
     games, keys, totals = [], set(), Counter()
     evaluator = TorchEvaluator(network, device, meter)
     search_config = SearchConfig(**config["search"])
+    dual = None if calibration else target_settings(config)
     for index in range(first, first + count):
         seed = config["rollout_seed"] + index * 104729
         rng, nrng = random.Random(seed), np.random.default_rng(seed)
@@ -112,6 +271,9 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                 raise ValueError("Random prefix reached a terminal state")
         totals["prefix_plies"] += len(prefix)
         games.append({"state": state, "episode": index + 1, "rng": rng, "nrng": nrng,
+            # Gumbel noise has its own stream, so adding Gumbel targets leaves the PUCT games' sampling unchanged.
+            "grng": np.random.default_rng([seed, 1]),
+            "actor": "puct" if dual is None or dual[0] == "puct" or (dual[0] == "alternate" and index % 2 == 0) else "gumbel",
             "prefix": prefix, "opening": to_position(state), "rows": [], "actions": [],
             "seen": Counter({observation(state).tobytes(): 1}), "done": False,
             "greedy_seat": (Player.P1 if index // 2 % 2 == 0 else Player.P2) if calibration and index % 2 == 0 else None})
@@ -128,6 +290,8 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
         else:
             results = search_batch([g["state"] for g in active], evaluator, search_config,
                                    rngs=[g["nrng"] for g in active], engine=engine)
+            gumbels = None if dual is None else gumbel_search_batch(
+                [g["state"] for g in active], evaluator, dual[1], rngs=[g["grng"] for g in active], engine=engine)
         for i, game in enumerate(active):
             state = game["state"]
             keys.add(symmetry_key(obs[i]))
@@ -142,11 +306,19 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             else:
                 result = results[i]
                 pi = result.distribution
+                # The acting search plays: its own target is the sampling distribution in the opening plies.
+                acting = result if game["actor"] == "puct" else gumbels[i]
                 if len(game["actions"]) < config["temperature_plies"]:
-                    sampling = pi.astype(np.float64)
-                    chosen = int(game["nrng"].choice(len(pi), p=sampling / sampling.sum()))
+                    sampling = (pi if game["actor"] == "puct" else acting.policy).astype(np.float64)
+                    chosen = int(game["nrng"].choice(len(sampling), p=sampling / sampling.sum()))
                 else:
-                    chosen = result.action_id
+                    chosen = acting.action_id
+                if gumbels is not None:
+                    for key, value in gumbels[i].stats.items():
+                        if key not in ("max_depth", "model_evaluations"):
+                            totals[f"gumbel_{key}"] += value
+                    totals["gumbel_actor_plies"] += game["actor"] == "gumbel"
+                    totals["targets_same_argmax"] += int(np.argmax(pi)) == int(np.argmax(gumbels[i].policy))
                 for key, value in result.stats.items():
                     if key == "max_depth":
                         totals["max_search_depth"] = max(totals["max_search_depth"], value)
@@ -154,7 +326,11 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
                         totals[key] += value
             totals["wall_actions"] += chosen >= 81
             row = {"obs": obs[i], "legal": legal[i], "pi": pi.astype(np.float32),
+                   "path": path_features(state, engine.topology),
+                   "distance": distance_planes(state, engine.topology),
                    "player": state.current_player, "episode": game["episode"]}
+            if not calibration and dual is not None:
+                row["pi_gumbel"] = gumbels[i].policy.astype(np.float32)
             game["rows"].append(row)
             action = decode_action_id(chosen, state.current_player)
             game["actions"].append(wire_action(action))
@@ -184,9 +360,11 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
 
 
 def row_tensors(rows):
-    return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype))
-            for key, dtype in (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32),
-                               ("outcome", np.float32), ("episode", np.int64))}
+    keys = (("obs", np.float32), ("legal", np.bool_), ("pi", np.float32), ("path", np.float32),
+            ("distance", np.float32), ("outcome", np.float32), ("episode", np.int64))
+    if rows and "pi_gumbel" in rows[0]:
+        keys += (("pi_gumbel", np.float32),)
+    return {key: torch.from_numpy(np.asarray([r[key] for r in rows], dtype=dtype)) for key, dtype in keys}
 
 
 def value_metrics(pred, target, train_mean):
@@ -207,20 +385,27 @@ def calibrate(network, data, config, device, meter):
     for p in network.value_head.parameters():
         p.requires_grad_(True)
     x, targets = data["obs"], data["outcome"].to(device)
-    reflections = ((False, False), (True, False), (False, True), (True, True))
-    cache = network.value_arch is None  # 256-d hidden features fit in memory; conv features are computed per batch
+    uses_path = network.value_path
+    if uses_path and "path" not in data:
+        raise ValueError("A path-aware value head needs path features in the calibration data")
+    # Path features are fixed per state; only the left-right reflection keeps both goal rows, so a
+    # path-aware head trains on the identity and that reflection alone.
+    reflections = ((False, False), (True, False)) if uses_path else ((False, False), (True, False), (False, True), (True, True))
+    # Hidden and path-only features fit in memory; conv features are computed per batch.
+    cache = network.value_source != "conv"
 
     def features_for(ids, reflection):
         fx, fy = reflections[reflection]
         rows = ids.cpu()
         with torch.no_grad():
             obs, _, _ = reflect_examples(x[rows].to(device), data["legal"][rows].to(device), data["pi"][rows].to(device), fx, fy)
-            return network.value_features(obs)
+            return network.value_features(obs, data["path"][rows].to(device) if uses_path else None)
 
     if cache:
         with meter.measure("calibration_features_seconds"):
             everything = torch.arange(len(x), device=device)
-            cached = [torch.cat([features_for(everything[s:s + 512], r) for s in range(0, len(x), 512)]) for r in range(4)]
+            cached = [torch.cat([features_for(everything[s:s + 512], r) for s in range(0, len(x), 512)])
+                      for r in range(len(reflections))]
         features_for = lambda ids, reflection: cached[reflection][ids]  # noqa: E731
 
     def predict(ids):
@@ -240,7 +425,7 @@ def calibrate(network, data, config, device, meter):
             with meter.measure("calibration_update_seconds"):
                 for offset in range(0, len(order), 512):
                     ids = order[offset:offset + 512]
-                    pred = network.value_head(features_for(ids, updates % 4)).squeeze(-1).tanh()
+                    pred = network.value_head(features_for(ids, updates % len(reflections))).squeeze(-1).tanh()
                     loss = (pred - targets[ids]).square().mean()
                     optimizer.zero_grad(set_to_none=True)
                     loss.backward()
@@ -284,7 +469,31 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     device, meter = cfg.device, ComputeMeter(cfg.device)
     network = initialize(config["parent_checkpoint"], config["parent_sha256"], config.get("value_arch")).to(device).eval()
     initial_actor = actor_hash(network)
+    if config["phase"] not in {"calibration", "selfplay", "distillation"}:
+        raise ValueError(f"Unknown AlphaZero-lite phase {config['phase']!r}")
     calibration_mode = config["phase"] == "calibration"
+    # Distillation: the parent (actor + calibrated value) searches as a fixed teacher; students
+    # learn only the visit distributions after all games are collected.
+    distillation_mode = config["phase"] == "distillation"
+    if distillation_mode:
+        names = [s["name"] for s in config.get("students", [])]
+        if not names or len(set(names)) != len(names):
+            raise ValueError("Distillation needs students with unique names")
+        if list(config["checkpoint_episodes"]) != [cfg.episodes]:
+            raise ValueError("Distillation saves students only after the last game")
+        for student in config["students"]:
+            if student.get("input", "board") not in STUDENT_INPUTS:
+                raise ValueError(f"Unknown student input {student.get('input')!r}; known: {sorted(STUDENT_INPUTS)}")
+            if STUDENT_INPUTS[student.get("input", "board")] < network.in_channels:
+                raise ValueError("A student cannot read fewer planes than its teacher")
+            if student.get("target", "puct") not in STUDENT_TARGETS:
+                raise ValueError(f"Unknown student target {student.get('target')!r}; known: {STUDENT_TARGETS}")
+            if student.get("target", "puct") == "gumbel" and config.get("targets") is None:
+                raise ValueError("A Gumbel-target student needs alphazero.targets (the teacher must run both searches)")
+        target_settings(config)
+    elif network.in_channels != CNN_CHANNELS:
+        # Calibration and self-play train on the stored v1 planes only.
+        raise ValueError("Distance-plane (dqn_obs_cnn_v2) networks are supported in distillation only")
     if not calibration_mode:
         parent = load_checkpoint(config["parent_checkpoint"])
         if parent.eval_summary.get("value_head_status") not in {"calibrated", "trained"}:
@@ -299,17 +508,23 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     (output / "training-data").mkdir()
     metrics_path = output / "az-metrics.jsonl"
     calibration_rows = []
+    students = {}
 
-    def save(episode, calibration_report=None):
+    def save(episode, calibration_report=None, model=None, name=None, distillation_report=None):
         nonlocal diagnosis_seconds
-        path = output / "checkpoints" / f"ep{episode:05d}.pt"
+        model = network if model is None else model
+        path = output / "checkpoints" / (f"ep{episode:05d}-{name}.pt" if name else f"ep{episode:05d}.pt")
+        steps = distillation_report["gradient_updates"] if distillation_report else updates
         summary = {"output_semantics": "policy_logits", "value_semantics": "current_player_terminal_outcome",
-            "value_head_status": "calibrated" if calibration_mode else "trained",
+            # A distilled student keeps the parent's calibrated value head byte for byte.
+            "value_head_status": "calibrated" if calibration_mode or distillation_mode else "trained",
             "search": {**config["search"], "noise_fraction": 0.}, "parent_sha256": config["parent_sha256"],
-            "initial_actor_sha256": initial_actor, "totals": dict(totals), "gradient_updates": updates,
+            "initial_actor_sha256": initial_actor, "totals": dict(totals), "gradient_updates": steps,
             "value_calibration": calibration_report}
-        save_checkpoint(path, network, model_arch="cnn", algorithm="value_calibration" if calibration_mode else "alphazero_lite",
-            agent_id=cfg.agent_id, training_step=updates, episode_count=episode, optimizer=optimizer,
+        if distillation_report:
+            summary["policy_distillation"] = {k: v for k, v in distillation_report.items() if k != "history"}
+        save_checkpoint(path, model, model_arch="cnn", algorithm="value_calibration" if calibration_mode else "alphazero_lite",
+            agent_id=cfg.agent_id, training_step=steps, episode_count=episode, optimizer=None if distillation_mode else optimizer,
             device=device, reward_mode="terminal", eval_summary=summary)
         saved.append(str(path))
         before = time.monotonic()
@@ -336,7 +551,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             batch = row_tensors(rows)
             torch.save(batch, output / "training-data" / f"games{first+1:05d}-{first+count:05d}.pt")
             policy_loss_mean, value_loss_mean = 0., 0.
-            if calibration_mode:
+            if calibration_mode or distillation_mode:
                 calibration_rows.append(batch)
             else:
                 replay = batch if replay is None else {k: torch.cat((replay[k], v))[-config["replay_capacity"]:] for k, v in batch.items()}
@@ -344,9 +559,12 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                     for _ in range(config["updates_per_batch"]):
                         ids = torch.randint(len(replay["obs"]), (cfg.batch_size,))
                         x, legal, pi = [replay[k][ids].to(device) for k in ("obs", "legal", "pi")]
-                        x, legal, pi = reflect_examples(x, legal, pi, rng.random() < .5, rng.random() < .5)
+                        flip_x, flip_y = rng.random() < .5, rng.random() < .5
+                        # Path features only survive the left-right reflection (see calibrate).
+                        x, legal, pi = reflect_examples(x, legal, pi, flip_x, flip_y and not network.value_path)
                         target = replay["outcome"][ids].to(device)
-                        logits, value = network.forward_policy_value(x)
+                        path = replay["path"][ids].to(device) if network.value_path else None
+                        logits, value = network.forward_policy_value(x, path)
                         loss, pl, vl = policy_value_loss(logits, value, legal, pi, target, config.get("value_weight", 1.))
                         optimizer.zero_grad(set_to_none=True)
                         loss.backward()
@@ -363,6 +581,21 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 updates = report["gradient_updates"]
                 totals["calibration_gradient_updates"] = updates
                 write_json(output / "calibration.json", report)
+            if distillation_mode and episode == cfg.episodes:
+                data = {k: torch.cat([b[k] for b in calibration_rows]) for k in batch}
+                reports = []
+                for index, student in enumerate(config["students"]):
+                    torch.manual_seed(cfg.seed + index)
+                    channels = STUDENT_INPUTS[student.get("input", "board")]
+                    model = widen_input(network, channels)
+                    reports.append(distill(model, student_data(data, channels, student.get("target", "puct")), student, cfg.batch_size,
+                                           config.get("weight_decay", 1e-4), device, meter,
+                                           random.Random(config["batch_seed"] + index)))
+                    reports[-1]["input"] = student.get("input", "board")
+                    reports[-1]["target"] = student.get("target", "puct")
+                    students[student["name"]] = (model.eval(), reports[-1])
+                    totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
+                write_json(output / "distillation.json", reports)
             row = {"episode": episode, "updates": updates, "totals": dict(totals),
                 "policy_loss": policy_loss_mean, "value_loss": value_loss_mean,
                 "replay_size": len(replay["obs"]) if replay is not None else 0,
@@ -371,18 +604,25 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 **window_rates(games=counters["games"], truncated=counters["ply_limit"], decisions=counters["env_plies"],
                                repeated=counters["repeated_positions"], wall_decisions=counters["wall_actions"],
                                lengths=[len(trace["actions"]) for trace in traces])}
-            if not calibration_mode:
+            if not calibration_mode and not distillation_mode:
                 row["loss"] = policy_loss_mean + config.get("value_weight", 1.) * value_loss_mean
             metrics_file.write(json.dumps(row) + "\n")
             metrics_file.flush()
             print(json.dumps(row), flush=True)
             if episode in config["checkpoint_episodes"]:
-                save(episode, report)
+                if distillation_mode:
+                    for name, (model, distillation_report) in students.items():
+                        save(episode, model=model, name=name, distillation_report=distillation_report)
+                else:
+                    save(episode, report)
         write_json(output / "training-state-keys.json", sorted(visited))
-    if not calibration_mode:
+    if distillation_mode:
+        assert actor_hash(network) == initial_actor, "Distillation modified the teacher"
+    if not calibration_mode and not distillation_mode:
         torch.save({"network": network.state_dict(), "optimizer": optimizer.state_dict(), "replay": replay,
             "updates": updates, "torch_rng": torch.random.get_rng_state(), "batch_rng": rng.getstate()}, output / "training-state.pt")
     return {"status": "complete", "episodes": cfg.episodes, "gradient_updates": updates, "totals": dict(totals),
-        "checkpoints": saved, "actor_sha256": actor_hash(network), "initial_actor_sha256": initial_actor,
+        "checkpoints": saved, "actor_sha256": actor_hash(network),
+        "student_actor_sha256": {name: actor_hash(model) for name, (model, _) in students.items()}, "initial_actor_sha256": initial_actor,
         "gpu_cuda_event_seconds": dict(meter.seconds), "training_seconds": time.monotonic() - start - diagnosis_seconds,
         "diagnosis_seconds": diagnosis_seconds, "total_wall_seconds": time.monotonic() - start}

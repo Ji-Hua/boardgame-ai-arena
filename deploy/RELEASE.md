@@ -19,6 +19,10 @@ Images: platform `quoridor-agent-preview:platform-<commit>` (`deploy/Dockerfile.
 tests while building), gateway `quoridor-agent-preview-ui:platform-<commit>` (`deploy/Dockerfile.preview-ui`, after
 `npm run build`). The gateway image renders both templates; every deployment must set `PLATFORM_UPSTREAM`,
 `JOBS_UPSTREAM`, `GAMEPLAY_UPSTREAM` and `MLFLOW_UPSTREAM`.
+GPU Job image `quoridor-train-gpu:<commit>` (`deploy/Dockerfile.train-gpu`) holds the Python dependencies and the
+compiled engine; Jobs mount their own source. Rebuild it when `engine/` changes and name it as `JOBS_IMAGE` in
+`release.env` (empty keeps the controller's current image). Releases since 2026-12-09 tag images
+`quoridor-main:<commit>` and `quoridor-main-gateway:<commit>`.
 
 ## Making a release
 

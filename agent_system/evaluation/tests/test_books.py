@@ -57,4 +57,6 @@ class GateBookTests(unittest.TestCase):
             self.assertEqual(gate['id'], path.stem)
             self.assertTrue(gate['agents'])
             if 'book_recipe' in gate:
-                self.assertEqual((gate['pairs'], len(gate['book_sha256'])), (gate['book_recipe']['pairs'], 64))
+                # A gate plays the whole recipe book or, for a pilot, a prefix of it (the runner takes the first pairs).
+                self.assertEqual(len(gate['book_sha256']), 64)
+                self.assertLessEqual(gate['pairs'], gate['book_recipe']['pairs'])

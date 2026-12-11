@@ -1,0 +1,62 @@
+{
+  "output": "set by the platform Job",
+  "book_manifest": "/home/jihua/quoridor-data/arena/matrix-20261020-v2/manifest.json",
+  "hypothesis": "Round 3 step 4, distance planes: same teacher as 05 (D1e4 5b735cdf with the Pmlp value head, MCTS200, no root noise), new rollout seed. All students learn from the same teacher games. A board-input student (7 planes, as 05) is the control; two students read dqn_obs_cnn_v2, adding four Rust-engine distance planes (goal distance and shortest-path squares for both players) through zero-initialised first-layer weights. Tests whether path geometry in the input closes the wall-placement gap to minimax_d2 found by the play diagnosis (held-out KL and top-1, wall-prior rank, then gate-v3).",
+  "training": {
+    "agent_id": "cnn_az_r3_distance_planes",
+    "model_arch": "cnn",
+    "device": "cuda",
+    "seed": 42,
+    "episodes": 4096,
+    "lr": 2e-05,
+    "batch_size": 256,
+    "grad_clip_norm": 1.0
+  },
+  "alphazero": {
+    "phase": "distillation",
+    "parent_checkpoint": "/home/jihua/quoridor-data/models/5b735cdffb5f47e2716b23e42953cfbc355a085f15f50a661933d31c651d2ef6.pt",
+    "parent_sha256": "5b735cdffb5f47e2716b23e42953cfbc355a085f15f50a661933d31c651d2ef6",
+    "batch_seed": 4301,
+    "rollout_seed": 2026120903,
+    "games_per_batch": 64,
+    "random_prefix_max": 48,
+    "max_plies": 160,
+    "search": {
+      "simulations": 200,
+      "c_puct": 1.5,
+      "max_depth": 128,
+      "dirichlet_alpha": 0.15,
+      "noise_fraction": 0.0
+    },
+    "temperature_plies": 24,
+    "weight_decay": 0.0001,
+    "checkpoint_episodes": [
+      4096
+    ],
+    "value_arch": {
+      "source": "none",
+      "width": 32,
+      "path": true
+    },
+    "students": [
+      {
+        "name": "board-lr1e-4",
+        "lr": 0.0001,
+        "epochs": 16,
+        "input": "board"
+      },
+      {
+        "name": "dist-lr1e-4",
+        "lr": 0.0001,
+        "epochs": 16,
+        "input": "distance"
+      },
+      {
+        "name": "dist-lr3e-4",
+        "lr": 0.0003,
+        "epochs": 16,
+        "input": "distance"
+      }
+    ]
+  }
+}

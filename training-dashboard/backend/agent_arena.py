@@ -63,10 +63,10 @@ class Evidence:
         for spec in manifest['roster']['agents']:
             algo = spec['algo']['type']
             rows.append(dict(id=spec['id'], name=spec.get('display_name', spec['id']),
-                kind='neural' if algo == 'dqn' else 'heuristic' if algo in ('minimax', 'greedy') else 'random',
+                kind='neural' if algo in ('dqn', 'mcts') else 'heuristic' if algo in ('minimax', 'greedy') else 'random',
                 sha256=spec['algo'].get('params', {}).get('sha256'), spec=spec,
                 identity=_stable_hash(spec), ranking=ranks.get(spec['id']),
-                playable=algo in ('dqn', 'greedy', 'minimax', 'random')))
+                playable=algo in ('dqn', 'mcts', 'greedy', 'minimax', 'random')))
         return dict(season=season, agents=rows, matrix=report.get('matrix', {}),
                     protocol=report.get('protocol'), rating=report.get('rating'),
                     warning=report.get('ranking_warning'), manifest_sha256=manifest['manifest_sha256'])

@@ -135,6 +135,52 @@ pub fn shortest_path_len(state: &RawState, player: Player, topo: &Topology) -> O
     None
 }
 
+/// Multi-source BFS over squares: steps from the nearest source to every square, with only walls and
+/// the board edge blocking movement (pawns are ignored, as in `shortest_path_len`).
+/// Index `y * n + x`; `None` where no source is reachable. Wall blocking is symmetric, so the same
+/// map is also the distance from every square to the nearest source.
+fn bfs_distance_map(state: &RawState, sources: &[(usize, usize)], topo: &Topology) -> Vec<Option<u32>> {
+    let n = topo.n();
+    let mut dist: Vec<Option<u32>> = vec![None; n * n];
+    let mut queue = VecDeque::new();
+    for &(x, y) in sources {
+        if dist[y * n + x].is_none() {
+            dist[y * n + x] = Some(0);
+            queue.push_back((x, y));
+        }
+    }
+    while let Some((x, y)) = queue.pop_front() {
+        let d = dist[y * n + x].unwrap();
+        for &(dx, dy) in &DIRECTIONS {
+            if is_movement_blocked(state, x, y, dx, dy, topo) {
+                continue;
+            }
+            let nx = (x as i32 + dx) as usize;
+            let ny = (y as i32 + dy) as usize;
+            if dist[ny * n + nx].is_none() {
+                dist[ny * n + nx] = Some(d + 1);
+                queue.push_back((nx, ny));
+            }
+        }
+    }
+    dist
+}
+
+/// Steps from every square to `player`'s goal row (index `y * n + x`, `None` if the goal row is
+/// unreachable from that square). At the player's pawn it equals `shortest_path_len`.
+pub fn goal_distance_map(state: &RawState, player: Player, topo: &Topology) -> Vec<Option<u32>> {
+    let goal_y = topo.goal_y(player);
+    let sources: Vec<(usize, usize)> = (0..topo.n()).map(|x| (x, goal_y)).collect();
+    bfs_distance_map(state, &sources, topo)
+}
+
+/// Steps from `player`'s pawn to every square (index `y * n + x`, `None` if unreachable).
+/// A square lies on a shortest path to the goal row exactly when
+/// `pawn_distance_map + goal_distance_map == shortest_path_len` there.
+pub fn pawn_distance_map(state: &RawState, player: Player, topo: &Topology) -> Vec<Option<u32>> {
+    bfs_distance_map(state, &[state.pawn_pos(player)], topo)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +310,52 @@ mod tests {
             &[(2, 7), (4, 7)], // V walls forming the corridor
         );
         assert!(!path_exists(&state, Player::P2, &topo));
+    }
+
+    #[test]
+    fn test_distance_maps_on_an_empty_board() {
+        let topo = standard_topo();
+        let state = initial_state(&topo);
+        let goal = goal_distance_map(&state, Player::P1, &topo);
+        let pawn = pawn_distance_map(&state, Player::P1, &topo);
+        for y in 0..9 {
+            for x in 0..9 {
+                assert_eq!(goal[y * 9 + x], Some(8 - y as u32));
+                assert_eq!(pawn[y * 9 + x], Some((x as i32 - 4).unsigned_abs() + y as u32));
+            }
+        }
+        let goal2 = goal_distance_map(&state, Player::P2, &topo);
+        assert_eq!(goal2[3 * 9 + 7], Some(3));
+    }
+
+    #[test]
+    fn test_goal_distance_map_detours_around_a_wall() {
+        let topo = standard_topo();
+        // H wall at head (3, 4) blocks (3, 4)->(3, 5) and (4, 4)->(4, 5).
+        let state = state_with_walls((4, 4), (4, 8), &[(3, 4)], &[]);
+        let goal = goal_distance_map(&state, Player::P1, &topo);
+        assert_eq!(goal[4 * 9 + 4], Some(5)); // sidestep to x=5, then 4 up
+        assert_eq!(goal[4 * 9 + 3], Some(5)); // sidestep to x=2, then 4 up
+        assert_eq!(goal[4 * 9 + 2], Some(4));
+        assert_eq!(goal[5 * 9 + 4], Some(3)); // above the wall: unaffected
+        assert_eq!(goal[4 * 9 + 4], shortest_path_len(&state, Player::P1, &topo));
+        let pawn = pawn_distance_map(&state, Player::P1, &topo);
+        assert_eq!(pawn[4 * 9 + 4], Some(0));
+        assert_eq!(pawn[5 * 9 + 4], Some(3)); // (4,4)->(5,4)->(5,5)->(4,5)
+    }
+
+    #[test]
+    fn test_distance_maps_mark_a_sealed_pocket_unreachable() {
+        let topo = standard_topo();
+        let state = state_with_walls((4, 0), (4, 7), &[(3, 6)], &[(2, 7), (4, 7)]);
+        let goal = goal_distance_map(&state, Player::P2, &topo);
+        assert_eq!(goal[7 * 9 + 4], None);
+        assert_eq!(goal[7 * 9 + 3], None);
+        assert_eq!(goal[0], Some(0));
+        let pawn = pawn_distance_map(&state, Player::P2, &topo);
+        // The pocket is x in 3..=4, y in 7..=8: four squares.
+        assert_eq!(pawn.iter().filter(|d| d.is_some()).count(), 4);
+        assert_eq!(pawn[8 * 9 + 3], Some(2));
     }
 
     #[test]

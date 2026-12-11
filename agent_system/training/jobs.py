@@ -24,6 +24,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -41,10 +42,16 @@ ENTRYPOINTS = {
                     'diagnosis. output, checkpoint_dir and device are set by the Job; input paths must be under the data root.'),
     'run_arena_matrix': dict(
         kind='evaluate', gpu=False, format='json', title='门槛评测（Arena 评测批次）',
-        template={'candidates': [], 'names': {}, 'gate': 'gate-v2', 'workers': 4},
+        template={'candidates': [], 'names': {}, 'gate': 'gate-v3', 'workers': 4},
         description='Registered checkpoints against a versioned gate protocol with scripts/run_benchmark_matrix.py. A candidate '
                     'is a full SHA or {"sha256", "name", "search": {"simulations": 100}} for PUCT over a checkpoint with a '
-                    'calibrated value head. gate-v2: 200 fresh paired openings (gate-v1: 25). A complete result is '
+                    'calibrated value head; "search": {..., "algorithm": "gumbel"} searches with Gumbel AlphaZero instead '
+                    '(optional max_considered, default 16, gumbel_scale and seed); "backend": "rust" runs either search with its tree in '
+                    'the Rust engine (same results, PUCT bit-identical); "search": {..., "value": "path-v1"} keeps the policy priors and uses the fixed '
+                    'shortest-path leaf value instead (any policy-logit checkpoint). gate-v3 (default): gate-v2\'s 200 '
+                    'paired openings against Random, Greedy, Minimax D2, a tie-randomised D2 and the frozen D2 CNN; '
+                    'read wins and decisive_win_rate, not cycle draws. gate-v2: 200 fresh paired openings '
+                    '(gate-v1: 25). A complete result is '
                     'published as a new ladder season named by the Job id.'),
     'diagnose_checkpoint': dict(
         kind='evaluate', gpu=False, format='json', title='Checkpoint 诊断（开发对局 + 战术题）',
@@ -75,6 +82,33 @@ ENTRYPOINTS = {
                     'equivalent-optimal action rate, D1 agreement, immediate wins taken, and cross-entropy for policy logits, '
                     'on a collect_holdout dataset under the data root (dataset_sha256 pins it). For final comparisons only: '
                     'tuning on a holdout makes it no longer independent, and every evaluation of a dataset is counted.'),
+    'diagnose_play': dict(
+        kind='evaluate', gpu=False, format='json', title='对局诊断（为什么输给参照对手）',
+        template={'gate_jobs': [], 'agents': [], 'reference': 'minimax_d2', 'models': {}, 'max_choice_positions': 1500},
+        description='agent_system.evaluation.play_diagnosis over the recorded games of finished run_arena_matrix Jobs '
+                    '(gate_jobs: Job ids): wall usage and path-race gain per side and game phase, where each policy '
+                    'network in models ({"name": full SHA}) ranks the moves the deterministic reference actually played, '
+                    'and the reference\'s recomputed choice on a bounded sample of each candidate\'s positions. '
+                    'Writes play-diagnosis.json, shown on the Job page.'),
+    'evaluate_policy_heldout': dict(
+        kind='evaluate', gpu=False, format='json', title='策略留出评测（与老师搜索的一致率）',
+        template={'data_job': '', 'models': {}},
+        description='agent_system.evaluation.policy_heldout: every model in models ({"name": full SHA}) is scored on '
+                    'the held-out games (episode % 5 == 0) recorded by an AlphaZero-lite Job (data_job): KL and '
+                    'cross-entropy to the teacher\'s visit distributions, top-1/3/5 agreement with its most visited '
+                    'move, and the same on positions where that move is a wall. Writes policy-heldout.json.'),
+    'evaluate_search_probe': dict(
+        kind='evaluate', gpu=False, format='json', title='搜索探针（低先验关键墙的发现率）',
+        template={'gate_jobs': [], 'agents': [], 'reference': 'minimax_d3', 'models': {},
+                  'searches': [{'algorithm': 'none'}, {'algorithm': 'puct', 'simulations': 50},
+                               {'algorithm': 'gumbel', 'simulations': 50}],
+                  'positions': 600, 'min_gain': 2, 'seed': 0, 'workers': 12},
+        description='agent_system.evaluation.search_probe: on the deterministic reference opponent\'s own positions in '
+                    'finished run_arena_matrix Jobs (gate_jobs, games against agents), every model ({"name": full SHA}, '
+                    'policy and value fixed) searches with each setting (none = policy argmax, puct or gumbel with '
+                    'simulations; gumbel also max_considered, gumbel_scale, seed). Reports, by the prior rank of the '
+                    'reference move, how often the search plays it and visits it, on walls gaining at least min_gain in '
+                    'the path race and on all positions. Writes search-probe.json.'),
 }
 HOLDOUT_KNOBS = dict(episodes=(1, 5000), workers=(1, 12), max_plies=(1, 3000), random_prefix_max=(0, 200))
 CHECKPOINT_METADATA = ('checkpoint_id', 'agent_id', 'episode_count', 'training_step', 'observation_version',
@@ -189,11 +223,20 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
     return cnn_manifest(job, run)
 
 
-SEARCH_LIMITS = dict(simulations=(1, 2000), c_puct=(0.01, 20.0), max_depth=(1, 512))
+SEARCH_LIMITS = dict(simulations=(1, 2000), c_puct=(0.01, 20.0), max_depth=(1, 512),
+                     max_considered=(1, 209), gumbel_scale=(0.0, 10.0), seed=(0, 2 ** 31 - 1))
+SEARCH_FLOATS = ('c_puct', 'gumbel_scale')
+SEARCH_ALGORITHMS = ('puct', 'gumbel')  # PUCT, or Gumbel AlphaZero (runtime/search/gumbel.py)
+GUMBEL_ONLY = ('max_considered', 'gumbel_scale', 'seed')
+SEARCH_VALUES = ('network', 'path-v1')  # leaf values: the value head, or a fixed PATH_VALUES formula
+SEARCH_BACKENDS = ('python', 'rust')  # tree in Python (runtime/search/puct.py, gumbel.py) or in the Rust engine (rust.py)
 
 
 def _candidate(item, names):
-    """(sha, search) from a full SHA string or {"sha256", "name"?, "search"?: {"simulations", "c_puct"?, "max_depth"?}}."""
+    """(sha, search, name) from a full SHA string or {"sha256", "name"?, "search"?: {"simulations", "c_puct"?,
+    "max_depth"?, "value"?, "algorithm"?, "backend"?}}; "algorithm": "gumbel" also takes max_considered, gumbel_scale
+    and seed. "backend": "rust" runs the same search with its tree in the Rust engine (PUCT identical, Gumbel up to
+    floating-point rounding); the default, python, is left out of the search key."""
     if isinstance(item, str):
         item = dict(sha256=item)
     if not isinstance(item, dict) or not isinstance(item.get('sha256'), str) or len(item['sha256']) != 64 \
@@ -201,17 +244,39 @@ def _candidate(item, names):
         raise ValueError('candidates must be full SHA-256 identities or {sha256, name?, search?} objects')
     search = item.get('search')
     if search is not None:
-        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS):
-            raise ValueError('search needs simulations (and optionally c_puct, max_depth)')
+        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value', 'algorithm', 'backend'}:
+            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value, algorithm, backend)')
+        backend = search.get('backend', 'python')
+        if backend not in SEARCH_BACKENDS:
+            raise ValueError(f'search backend must be one of {SEARCH_BACKENDS}')
+        algorithm = search.get('algorithm', 'puct')
+        if algorithm not in SEARCH_ALGORITHMS:
+            raise ValueError(f'search algorithm must be one of {SEARCH_ALGORITHMS}')
+        if algorithm == 'puct' and set(search) & set(GUMBEL_ONLY):
+            raise ValueError(f'{GUMBEL_ONLY} apply only to the gumbel search algorithm')
+        if algorithm == 'gumbel' and 'c_puct' in search:
+            raise ValueError('Gumbel search has no c_puct')
+        if search.get('value', 'network') not in SEARCH_VALUES:
+            raise ValueError(f'search value must be one of {SEARCH_VALUES}')
+        leaf = search.get('value')
+        search = {k: v for k, v in search.items() if k not in ('value', 'algorithm', 'backend')}
         for key, value in search.items():
             low, high = SEARCH_LIMITS[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
-                    or (key != 'c_puct' and value != int(value)):
+                    or (key not in SEARCH_FLOATS and value != int(value)):
                 raise ValueError(f'search {key} must be within [{low}, {high}]')
-        search = {k: (float(v) if k == 'c_puct' else int(v)) for k, v in sorted(search.items())}
+        search = {k: (float(v) if k in SEARCH_FLOATS else int(v)) for k, v in sorted(search.items())}
+        if leaf not in (None, 'network'):
+            search['value'] = leaf
+        if algorithm != 'puct':
+            search['algorithm'] = algorithm
+        if backend != 'python':
+            search['backend'] = backend
     sha = item['sha256']
     name = item.get('name') or (names.get(sha) if search is None else None) or \
-        f"cand-{sha[:12]}" + (f"-mcts{search['simulations']}" if search else '')
+        f"cand-{sha[:12]}" + (f"-{'gumbel' if search.get('algorithm') == 'gumbel' else 'mcts'}{search['simulations']}"
+                              + (f"-{search['value']}" if 'value' in search else '')
+                              + ('-rust' if search.get('backend') == 'rust' else '') if search else '')
     return sha, search, name
 
 
@@ -256,7 +321,12 @@ def run_arena_matrix(job: dict, run: Path, events: Events):
                     '--pairs', str(gate['pairs']), '--seed', str(gate['seed']), '--max-plies', str(gate['max_plies']),
                     '--workers', str(workers), '--book', gate['book']], check=True)
     report = json.loads((run / 'arena' / 'report.json').read_text())
-    events.emit('arena', status=report.get('status'), ranking=[(r.get('id'), r.get('rank'), r.get('elo')) for r in report.get('ranking', [])])
+    names = [a['id'] for a in roster['agents'][:len(roster['agents']) - len(gate['agents'])]]
+    cells = [dict(candidate=c, opponent=o['id'], **{k: cell.get(k) for k in (
+                 'wins', 'draws', 'losses', 'cycle_draws', 'decisive_games', 'decisive_win_rate', 'score')})
+             for c in names for o in gate['agents'] if (cell := (report.get('matrix', {}).get(c) or {}).get(o['id']))]
+    events.emit('arena', status=report.get('status'), ranking=[(r.get('id'), r.get('rank'), r.get('elo')) for r in report.get('ranking', [])],
+                cells=cells)
     return []
 
 
@@ -356,6 +426,108 @@ def evaluate_holdout(job: dict, run: Path, events: Events):
     return []
 
 
+def diagnose_play(job: dict, run: Path, events: Events):
+    from agent_system.evaluation.play_diagnosis import diagnose
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    root = Path(job['data_root'])
+    gates = config.get('gate_jobs') or []
+    if not gates or any(not isinstance(g, str) or not re.fullmatch(r'job-[0-9a-z-]+', g) for g in gates):
+        raise ValueError('gate_jobs must be a non-empty list of Job ids')
+    runs = [root / 'jobs' / 'runs' / g for g in dict.fromkeys(gates)]
+    for path in runs:
+        if not (path / 'arena' / 'manifest.json').is_file():
+            raise ValueError(f'{path.name} has no recorded gate games')
+    agents = config.get('agents') or []
+    if not agents or any(not isinstance(a, str) for a in agents):
+        raise ValueError('agents must be a non-empty list of gate agent ids')
+    models = {}
+    for name, sha in (config.get('models') or {}).items():
+        path = root / 'models' / f'{sha}.pt'
+        if not isinstance(sha, str) or len(sha) != 64 or not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Model {name} is not a verified registered checkpoint')
+        models[name] = path
+    limit = config.get('max_choice_positions', 1500)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20000:
+        raise ValueError('max_choice_positions must be an integer in [1, 20000]')
+    report = diagnose(runs, agents, config.get('reference', 'minimax_d2'), models, limit,
+                      progress=lambda message: events.emit('progress', message=message))
+    report['model_sha256'] = {name: path.stem for name, path in models.items()}
+    (run / 'play-diagnosis.json').write_text(json.dumps(report, ensure_ascii=False))
+    events.emit('play_diagnosis', positions=report['positions'], agents=len(report['choices']))
+    return []
+
+
+def evaluate_policy_heldout(job: dict, run: Path, events: Events):
+    from agent_system.evaluation.policy_heldout import evaluate
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    root = Path(job['data_root'])
+    source = config.get('data_job')
+    if not isinstance(source, str) or not re.fullmatch(r'job-[0-9a-z-]+', source):
+        raise ValueError('data_job must be the id of a finished AlphaZero-lite Job')
+    models = {}
+    for name, sha in (config.get('models') or {}).items():
+        path = root / 'models' / f'{sha}.pt'
+        if not isinstance(sha, str) or len(sha) != 64 or not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Model {name} is not a verified registered checkpoint')
+        models[name] = path
+    if not models:
+        raise ValueError('models must name at least one registered checkpoint')
+    target = config.get('target', 'puct')
+    if target not in ('puct', 'gumbel'):
+        raise ValueError('target must be puct (visit distributions) or gumbel (improved policy)')
+    report = evaluate(root / 'jobs' / 'runs' / source, models,
+                      progress=lambda message: events.emit('progress', message=message), target=target)
+    (run / 'policy-heldout.json').write_text(json.dumps(report, ensure_ascii=False))
+    events.emit('policy_heldout', positions=report['positions'], models=len(report['models']))
+    return []
+
+
+def evaluate_search_probe(job: dict, run: Path, events: Events):
+    from agent_system.evaluation.search_probe import evaluate
+    config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
+    root = Path(job['data_root'])
+    gates = config.get('gate_jobs') or []
+    if not gates or any(not isinstance(g, str) or not re.fullmatch(r'job-[0-9a-z-]+', g) for g in gates):
+        raise ValueError('gate_jobs must be a non-empty list of Job ids')
+    runs = [root / 'jobs' / 'runs' / g for g in dict.fromkeys(gates)]
+    for path in runs:
+        if not (path / 'arena' / 'manifest.json').is_file():
+            raise ValueError(f'{path.name} has no recorded gate games')
+    agents = config.get('agents') or []
+    if not agents or any(not isinstance(a, str) for a in agents):
+        raise ValueError('agents must be a non-empty list of gate agent ids')
+    models = {}
+    for name, sha in (config.get('models') or {}).items():
+        path = root / 'models' / f'{sha}.pt'
+        if not isinstance(sha, str) or len(sha) != 64 or not path.is_file() or sha256(path) != sha:
+            raise ValueError(f'Model {name} is not a verified registered checkpoint')
+        models[name] = path
+    if not models:
+        raise ValueError('models must name at least one registered checkpoint')
+    searches = config.get('searches') or []
+    if not searches or not all(isinstance(s, dict) for s in searches) or len({json.dumps(s, sort_keys=True) for s in searches}) != len(searches):
+        raise ValueError('searches must be a non-empty list of distinct search settings')
+    for search in searches:
+        if search.get('algorithm') == 'none':
+            if set(search) != {'algorithm'}:
+                raise ValueError('The none setting (policy argmax) takes no parameters')
+        else:
+            _candidate({'sha256': '0' * 64, 'search': search}, {})  # same validation as Arena candidates
+    knobs = {}
+    for key, low, high in (('positions', 1, 5000), ('min_gain', 1, 20), ('seed', 0, 2 ** 31 - 1), ('workers', 1, 12)):
+        value = config.get(key, ENTRYPOINTS['evaluate_search_probe']['template'][key])
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f'{key} must be an integer in [{low}, {high}]')
+        knobs[key] = value
+    workers = min(knobs.pop('workers'), int(job['resources'].get('cpus', 4)))
+    report = evaluate(runs, agents, models, searches, config.get('reference', 'minimax_d3'), workers=workers,
+                      progress=lambda message: events.emit('progress', message=message), **knobs)
+    report['model_sha256'] = {name: path.stem for name, path in models.items()}
+    (run / 'search-probe.json').write_text(json.dumps(report, ensure_ascii=False))
+    events.emit('search_probe', positions=report['positions'], rows=len(report['rows']))
+    return []
+
+
 def load_train_script(path='scripts/train_dqn.py'):
     """Import scripts/train_dqn.py as a module (it is a script, not a package member)."""
     spec = importlib.util.spec_from_file_location('train_dqn_script', path)
@@ -406,7 +578,8 @@ def evaluate_checkpoints(job: dict, run: Path, events: Events):
 
 RUNNERS = {'train_dqn': train_dqn, 'train_cnn_experiment': train_cnn_experiment, 'run_arena_matrix': run_arena_matrix,
            'diagnose_checkpoint': diagnose_checkpoints, 'evaluate_checkpoints': evaluate_checkpoints,
-           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout}
+           'collect_holdout': collect_holdout, 'evaluate_holdout': evaluate_holdout, 'diagnose_play': diagnose_play,
+           'evaluate_policy_heldout': evaluate_policy_heldout, 'evaluate_search_probe': evaluate_search_probe}
 # How each training entrypoint lists what it saved when it is interrupted.
 MANIFESTS = {'train_dqn': dqn_manifest, 'train_cnn_experiment': cnn_manifest}
 

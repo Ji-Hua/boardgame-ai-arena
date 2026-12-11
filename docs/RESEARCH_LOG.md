@@ -50,3 +50,147 @@ The planned A/B/C comparison is **architecture-only**:
 
 See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 [policy-distillation document](../documents/agent/training/cnn-policy-distillation.md).
+
+## 2026-12-07/08 — AlphaZero-lite round 2 (actor frozen, platform Jobs)
+
+- Experiment `alphazero-lite-r2` (MLflow `platform/alphazero-lite-r2`), configs in
+  `agent_system/training/configs/cnn_alphazero_lite_r2/`, all evaluated on gate-v2
+  (200 fresh paired openings, 400 games per pairing, pair-level CI about ±0.096).
+- Step 1, value data: 4,096 calibration games (prefix 24 or 48) improved validation MSE only slightly over
+  the 1,024-game linear head; no measurable difference in games.
+- Step 2, value capacity: MLP value heads on the frozen hidden layer (`2456f419…`) and conv features
+  (`285d900a…`) cut validation MSE by 13.4% and 16.9% relative to constant 0 (linear: 7.0%) on the same
+  games. Against Greedy no candidate is distinguishable from the actor-only D2 CNN (0.608). Against
+  Minimax D2 every search candidate scores below the actor-only CNN (0.163) and the MLP heads degrade
+  monotonically with simulations (Hmlp 0.121 → 0.066 from 50 to 200). Conclusions hold on the 130 openings
+  not touched by calibration self-play.
+- Conclusion: value accuracy is not the bottleneck; the search-versus-D2 regression must be diagnosed
+  before further value work. No promotion. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+- Step 3, diagnosis (read-only on Dev): the search-versus-D2 "regression" came from search breaking
+  deterministic cycle draws; wins against D2 were 2–12 of 400 for every candidate. A three-parameter
+  shortest-path value (`path-v1`) beats every network value head on validation MSE (0.427 vs Cmlp 0.559).
+- gate-v3 (`4780e94`): gate-v2 book and seed, no Minimax D1, a tie-randomised D2 (`minimax_d2_ties`),
+  and reports split wins, decisive win rate, cycle draws and other draws.
+- Step 4, Job `job-20261208-174749-f64163` on gate-v3: with the frozen actor's priors and the path value,
+  PUCT improves monotonically with budget. Decisive win rate against `minimax_d2_ties`: argmax 0.7%,
+  MCTS50 20.4%, MCTS100 33.4%, MCTS200 54.0% (201–171); the network value (Cmlp + MCTS100) reaches 4.0%.
+  The value network's features, not search, are the bottleneck. No promotion.
+
+## 2026-12-09 — AlphaZero-lite round 3 step 1: path-aware value heads
+
+- `value_arch.path` feeds six Rust shortest-path features to the value head (code `59ab7a0`, configs
+  `agent_system/training/configs/cnn_alphazero_lite_r3/`, experiment `alphazero-lite-r3`), on the round 2
+  calibration games and split.
+- Validation MSE: path-only head 0.419, hidden + path 0.418, conv + path 0.432 (overfits); path-v1 0.427,
+  round 2 Cmlp 0.559. Actor features add nothing on top of the path features.
+- gate-v3 (`job-20261209-014723-8b9fa9`), decisive win rate against `minimax_d2_ties`: path-only MCTS100
+  32.2%, hidden + path MCTS100 31.1% and MCTS200 47.2%, conv + path MCTS100 19.4%; path-v1 gave 33.4% and
+  54.0%. Learned path values match the formula within noise; the value line is exhausted. Next: distil a
+  policy from path-MCTS self-play. No promotion. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
+## 2026-12-09 — AlphaZero-lite round 3 step 2: policy distillation from path-MCTS
+
+- New `alphazero.phase: "distillation"` (code `c99a7dc`, config
+  `cnn_alphazero_lite_r3/04-distill-pmlp-mcts200.json`): a fixed teacher (A + path-only value Pmlp,
+  MCTS200, no root noise) plays 4,096 self-play games; students train only the actor on the visit
+  distributions, with the value head kept byte for byte. Job `job-20261209-134828-15dc85`.
+- Held-out KL to the teacher fell from 0.571 to 0.327, but top-1 agreement stayed at about 70% and the
+  argmax wall rate at 11% (teacher 18.6%).
+- gate-v3 (`job-20261209-155248-5aaeb6`): student argmax beats A 118–19 in decisive games but still wins
+  only 2–3% against Minimax D2. Student + MCTS100 wins 38.5% of decisive games against
+  `minimax_d2_ties` (Pmlp + MCTS100: 32.2%; teacher MCTS200: 48.2%) and 34.5% against Minimax D2
+  (24.7%), with the same value head and latency: a better prior makes equal-budget search stronger.
+  Next: iterate the teacher (expert iteration), sharper targets, recalibrate the value on the new data.
+  No promotion. Details: [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
+## 2026-12-09 — AlphaZero-lite round 3 step 3 (expert iteration 2) and play diagnosis
+
+- Iteration 2 (`job-20261209-174159-493a02`): teacher = iteration-1 student D1e4 + Pmlp, MCTS200. gate-v3
+  (`job-20261209-193816-2f4462`): the teacher wins 53.9% of decisive games against `minimax_d2_ties` and 46.5%
+  against Minimax D2 (Elo 2886 vs 2913), the strongest candidate so far; the new student is flat (MCTS100 36.3%,
+  argmax 3–4% against D2). No promotion.
+- Play diagnosis (`agent_system/evaluation/play_diagnosis.py`, Job entrypoint `diagnose_play`, Job page tab; code
+  `0ee135c`, not yet released): Minimax D2 places more and far more effective walls (mean path gain +2.1 vs +1.0–1.8;
+  5–9% useless vs 9–25%) and ends games with almost none left; the networks rank D2's walls at a median of about 7th
+  (pawn moves: top-1 60–65%), a third of high-gain walls below 10th, and in 20–26% of their own positions they move a
+  pawn where D2 would wall. Next: give the network per-cell distance information. Details:
+  [alphazero-lite.md](../documents/agent/training/alphazero-lite.md).
+
+## 2026-12-10 — AlphaZero-lite round 3 step 4: distance-plane input (dqn_obs_cnn_v2)
+
+- Engine (`d940db1`): `quoridor_engine.calculation.goal_distance_map` / `pawn_distance_map` (per-square BFS, same
+  blocking as `shortest_path_len`), Rust unit tests and a 200-random-game consistency test. GPU Job image
+  `quoridor-train-gpu:d940db1` (`sha256:1c80e553…`), released through the new `JOBS_IMAGE` release setting
+  (release `ce2752d`). Rule recorded in `AGENTS.md`: path geometry comes only from the engine.
+- `dqn_obs_cnn_v2` = v1 planes + goal distance and shortest-path squares for both players; students widen the
+  first layer with zero weights. Config `06-distill-distance-planes.json`: teacher D1e4 + MCTS200, three
+  students on the same teacher games (`job-20261209-205650-dfc99a`, MLflow `25599c36…`).
+- Held-out agreement with the teacher (new `evaluate_policy_heldout` Job, release `29ddd63`): KL 0.229 (7-plane
+  control `c83485a7…`) vs 0.192 / 0.197 (distance `d32d70df…` / `62a3b647…`); top-1 75.6% vs 78.8% / 78.3%.
+- Prior rank of Minimax D2's high-gain walls (`diagnose_play`, `job-20261210-000552-c6f7ec`): median rank 6 → 5 / 4,
+  ranks beyond 30 down about 60%.
+- gate-v3 (`job-20261209-225943-aba0f2`, MLflow `92884d8b…`), decisive win rate against Minimax D2 with MCTS100:
+  control 33.7%, distance 47.4% / 49.6% (score 0.496, 95% CI [0.40, 0.59]); Elo 3006 vs Minimax D2 3034; equal to
+  the D1e4 + MCTS200 teacher at half the time per move. Without search still 7–11%.
+- Next (plan in alphazero-lite.md): search-budget sweep with equal-time comparison against Minimax.
+
+## 2026-12-10 — step 2c: Gumbel improved policy versus PUCT visits as distillation target
+
+- Config 08 (`job-20261210-151742-623179`): teacher Dist3e4 searches every position with PUCT100 and Gumbel100, alternating
+  which one plays; students differ only in the target (same 142,847 positions, architecture, init, lr, epochs, frozen
+  value head `ee546c5e`).
+- Gumbel-target student Sg1e4 (`82e573fb`) beats the PUCT-target student Sp1e4 (`9ebf2814`) under every search and
+  budget: +45 to +63 Elo with PUCT, +106 with argmax; the lr 3e-4 pair agrees. Pooled Elo (D2 = 2716, D3 = 2817):
+  Sg1e4 + PUCT100 2806 (~234 ms, about level with D3 at equal time), + PUCT400 2901 (decisive 67.2% vs D3, CI
+  [0.58, 0.77]); the teacher needs PUCT800 (2883, 2.2 s).
+- Probe: Sg1e4 ranks D3's key walls higher (top-3 60% vs 41% for the teacher), so PUCT discovers and selects them more
+  often (PUCT400 81% / 49% vs 73% / 45%); evaluation is unchanged. PUCT still beats Gumbel as the playing search.
+- Selection was on gate-v3-d2d3. Fresh book gate-v4-d2d3 (`job-20261211-025410-9d6eb8`, 300 unseen paired openings plus the
+  standard opening, 600 games per cell) confirms it: Sg1e4 + PUCT400 2925 vs D3 2810 (decisive 67.1%, CI [0.59, 0.75]),
+  Sg1e4 + PUCT100 2799 at 222 ms (level with D3 at equal mean time), Sp1e4 2747 / 2863, teacher 2707 / 2862.
+- Next: second iteration with Sg1e4 as teacher (config 10, `job-20261211-065554-f8c0c1`).
+
+## 2026-12-10 — next-stage step 2b: Gumbel AlphaZero versus PUCT
+
+- Gumbel search (`runtime/search/gumbel.py`, mctx-faithful, m = 16) at fixed networks; full comparison
+  `job-20261210-103839-dab502` (gate-v3-d2d3, 400 games per cell), PUCT cells from the step-2 sweep (identical games).
+- Gumbel wins at small budgets and with weak priors: Pmlp/D1e4 at 50–100 simulations +30 to +68 Elo, far fewer cycle
+  draws. At 200–400 it falls behind for the stronger models (Dist3e4 −45 / −34 Elo, D1e4-400 −37); the best setting is
+  still Dist3e4 + PUCT400 (Elo 2829). Gumbel is 2–18% faster per move, so equal time gives the same picture.
+- Search probe `job-20261210-150102-d70390` (D3 moves as expert references, 600 key-wall positions): evaluation is not
+  the bottleneck (when visited, the reference wall's Q is within 0.1 of the best in 91–97%). Discovery is: PUCT50 visits
+  about half of them, Gumbel50 62–79%. Gumbel's discovery is fixed by the Top-16 sample and does not grow with budget,
+  and once visited it converts less often (400 simulations: 53–61% vs 62–68%). m = 32 raises discovery to 84–92% but
+  not selection.
+- Gumbel's advantage is not general, so the Gumbel-target expert iteration (config 07) is not launched.
+
+## 2026-12-10 — next-stage step 2: search-budget sweep
+
+- `job-20261210-002441-568e0d` (gate-v3-d3 = gate-v3 + deterministic Minimax D3, source `b7aa6e2`, ~10 h,
+  MLflow `e76d6284…`): Pmlp, D1e4 and Dist3e4, each argmax and PUCT 50/100/200/400, 400 games per cell.
+- Strength rises monotonically with budget, not saturated at 400 (+50–90 Elo per doubling); cycle draws vanish.
+  At every budget Dist3e4 > D1e4 > Pmlp; distance planes are worth about one doubling of the budget.
+- Dist3e4 + MCTS200 is the first setting significantly above Minimax D2 (decisive win rate 60.2%, score 0.601, 95%
+  CI [0.51, 0.70]); MCTS400 68.1%. Against Minimax D3 the best (Dist3e4 + MCTS400) is level: 53.8%, CI [0.44, 0.63],
+  Elo 2834 vs 2830.
+- Equal time still favours Minimax: D2 takes 21 ms per move and D3 233 ms, while matching them needs PUCT100
+  (~270 ms) and PUCT400 (~1.15 s); search runs at 350–425 simulations/s on one CPU thread.
+- Next: Gumbel AlphaZero versus PUCT at fixed networks (plan step 2b).
+
+## 2026-12-11 — second Gumbel-target iteration, Rust search, play release
+
+- Config 10 (`job-20261211-065554-f8c0c1`): teacher Sg1e4, otherwise identical to config 08. Students Ig1e4
+  (Gumbel target, `8db9d8b3`) and Ip1e4 (PUCT target, `fc2911ba`). Gumbel-target held-out KL 0.464 (teacher) →
+  0.428; D3 key walls in the prior top 3: 60% → 70%; PUCT400 selection 49% → 54%.
+- gate-v3-d2d3 (`job-20261211-100707-d21cd4`), pooled with round 1 (`job-20261210-182513-2d0265`), D2 = 2716:
+  Ig1e4 + PUCT400 2916 (68.0% of decisive games against D3) versus Sg1e4 2895; about +20 Elo at every PUCT budget,
+  +42 for argmax, each within its 95% CI. Ip1e4 now matches the teacher. Diminishing returns: the next gain must
+  come from a stronger teacher (more simulations, outcome-trained value, self-play loop).
+- MCTS/PUCT and Gumbel tree search moved into the Rust engine (`quoridor_engine.SearchBatch`, branch
+  `codex/rust-search`); network inference stays in Python. Bit-identical to the Python search on 100 positions;
+  per move 1.35–1.66× faster, the search itself about 2×; inference is now about 65% of the time.
+- Release `e0ef68c` (Jobs image `quoridor-train-gpu:e0ef68c`): season MCTS Agents playable by humans on the play
+  page (redesigned). Twelve standard-opening games (each pair both seats) are listed on the play page for replay.
+

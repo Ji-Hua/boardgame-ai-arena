@@ -100,6 +100,103 @@ class JobEntrypointTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
 
+    def test_gate_v2_search_candidates_may_use_a_path_value(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        a = 'a' * 64
+        roster, gate = jobs.gate_roster({'gate': 'gate-v2', 'candidates': [
+            {'sha256': a, 'search': {'simulations': 50, 'value': 'network'}},
+            {'sha256': a, 'search': {'simulations': 50}},
+            {'sha256': a, 'search': {'simulations': 50, 'value': 'path-v1'}},
+            {'sha256': a, 'name': 'A-path-mcts200', 'search': {'simulations': 200, 'value': 'path-v1'}}]}, '/data')
+        agents = roster['agents'][:3]
+        self.assertEqual([x['id'] for x in agents], ['cand-aaaaaaaaaaaa-mcts50', 'cand-aaaaaaaaaaaa-mcts50-path-v1', 'A-path-mcts200'])
+        self.assertNotIn('value', agents[0]['algo']['params'])
+        self.assertEqual(agents[2]['algo']['params'], dict(checkpoint=f'/data/models/{a}.pt', sha256=a, device='cpu',
+                                                           simulations=200, value='path-v1'))
+        for bad in ({'sha256': a, 'search': {'simulations': 50, 'value': 'path-v0'}},
+                    {'sha256': a, 'search': {'simulations': 50, 'value': 1}}):
+            with self.assertRaises(ValueError, msg=bad):
+                jobs.gate_roster({'gate': 'gate-v2', 'candidates': [bad]}, '/data')
+
+    def test_gate_v3_reuses_the_gate_v2_book_and_adds_a_tie_randomised_d2(self):
+        import os
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+        from agent_system.evaluation.arena.books import load_gate
+        v2, v3 = load_gate('gate-v2'), load_gate('gate-v3')
+        for key in ('book', 'book_sha256', 'book_recipe', 'pairs', 'seed', 'max_plies'):
+            self.assertEqual(v3[key], v2[key], key)
+        ids = [a['id'] for a in v3['agents']]
+        self.assertEqual(ids, ['random_legal', 'greedy', 'minimax_d2', 'minimax_d2_ties', 'frozen_d2_policy'])
+        ties = v3['agents'][3]
+        self.assertFalse(ties['deterministic'])
+        self.assertEqual((ties['algo']['params'], ties['policy']), ({'depth': 2, 'exact_ties': True}, {'type': 'top_ties', 'same_kind': True}))
+        for opponent in v3['agents']:
+            if opponent['id'] in ('greedy', 'minimax_d2', 'frozen_d2_policy'):
+                self.assertEqual(opponent, next(a for a in v2['agents'] if a['id'] == opponent['id']))
+        self.assertTrue(set(v3['primary_opponents']) <= set(ids))
+        roster, gate = jobs.gate_roster({'gate': 'gate-v3', 'candidates': ['a' * 64]}, '/data')
+        self.assertEqual(len(roster['matchups']), len(ids))
+        self.assertEqual(jobs.ENTRYPOINTS['run_arena_matrix']['template']['gate'], 'gate-v3')
+        # gate-v3-d3 replays every gate-v3 game (same book and seed; block seeds bind only agents and opening).
+        d3 = load_gate('gate-v3-d3')
+        for key in ('book', 'book_sha256', 'book_recipe', 'pairs', 'seed', 'max_plies', 'primary_opponents'):
+            self.assertEqual(d3[key], v3[key], key)
+        self.assertEqual(d3['agents'][:len(v3['agents'])], v3['agents'])
+        self.assertEqual([(a['id'], a['algo'], a['deterministic']) for a in d3['agents'][len(v3['agents']):]],
+                         [('minimax_d3', {'type': 'minimax', 'params': {'depth': 3}}, True)])
+
+    def test_gumbel_search_candidates_and_the_d2_d3_gates(self):
+        from agent_system.evaluation.arena.books import load_gate
+        a = 'a' * 64
+        roster, gate = jobs.gate_roster({'gate': 'gate-v3-d2d3', 'candidates': [
+            {'sha256': a, 'search': {'simulations': 100}},
+            {'sha256': a, 'search': {'simulations': 100, 'algorithm': 'gumbel'}},
+            {'sha256': a, 'name': 'g-noiseless', 'search': {'simulations': 100, 'algorithm': 'gumbel', 'max_considered': 8, 'gumbel_scale': 0}},
+            {'sha256': a, 'search': {'simulations': 100, 'algorithm': 'puct'}}]}, '/data')
+        cands = roster['agents'][:3]
+        self.assertEqual([c['id'] for c in cands], [f'cand-{a[:12]}-mcts100', f'cand-{a[:12]}-gumbel100', 'g-noiseless'])
+        self.assertEqual(cands[1]['algo']['params']['algorithm'], 'gumbel')
+        self.assertEqual(cands[2]['algo']['params']['gumbel_scale'], 0.0)
+        self.assertNotIn('algorithm', cands[0]['algo']['params'])  # PUCT keeps its historical identity
+        self.assertEqual(len(roster['agents']), 3 + 2)  # explicit puct deduplicates with the default
+        for bad in ({'simulations': 50, 'algorithm': 'alphago'}, {'simulations': 50, 'max_considered': 8},
+                    {'simulations': 50, 'algorithm': 'gumbel', 'c_puct': 2}, {'simulations': 50, 'algorithm': 'gumbel', 'max_considered': 0},
+                    {'simulations': 50, 'algorithm': 'gumbel', 'gumbel_scale': -1}):
+            with self.assertRaises(ValueError):
+                jobs.gate_roster({'gate': 'gate-v3-d2d3', 'candidates': [{'sha256': a, 'search': bad}]}, '/data')
+        d3, d2d3, pilot = load_gate('gate-v3-d3'), load_gate('gate-v3-d2d3'), load_gate('gate-v3-d2d3-pilot')
+        for key in ('book', 'book_sha256', 'book_recipe', 'seed', 'max_plies'):
+            self.assertEqual(d2d3[key], d3[key], key)
+            self.assertEqual(pilot[key], d3[key], key)
+        self.assertEqual((d2d3['pairs'], pilot['pairs']), (200, 30))
+        expected = [x for x in d3['agents'] if x['id'] in ('minimax_d2', 'minimax_d3')]
+        self.assertEqual(d2d3['agents'], expected)
+        self.assertEqual(pilot['agents'], expected)
+
+    def test_search_probe_validates_its_settings(self):
+        events = jobs.Events(self.run_dir)
+        root = Path(self.tmp.name)
+        gate = root / 'jobs' / 'runs' / 'job-gate' / 'arena'
+        gate.mkdir(parents=True)
+        (gate / 'manifest.json').write_text('{}')
+        models = root / 'models'
+        models.mkdir()
+        (models / 'x.pt').write_bytes(b'model')
+        sha = jobs.sha256(models / 'x.pt')
+        (models / f'{sha}.pt').write_bytes(b'model')
+        base = {'gate_jobs': ['job-gate'], 'agents': ['cand'], 'models': {'m': sha}, 'searches': [{'algorithm': 'none'}]}
+        for config in ({**base, 'gate_jobs': ['../x']}, {**base, 'agents': []}, {**base, 'models': {'m': 'b' * 64}},
+                       {**base, 'searches': []}, {**base, 'searches': [{'algorithm': 'none', 'simulations': 5}]},
+                       {**base, 'searches': [{'algorithm': 'gumbel'}]}, {**base, 'searches': [{'algorithm': 'puct', 'simulations': 0}]},
+                       {**base, 'searches': [{'algorithm': 'none'}, {'algorithm': 'none'}]}, {**base, 'positions': 0}):
+            with self.assertRaises(ValueError):
+                jobs.evaluate_search_probe(dict(config=config, data_root=self.tmp.name, resources={'cpus': 2}), self.run_dir, events)
+
     def test_gate_book_must_match_the_protocol(self):
         import os
         cwd = os.getcwd()

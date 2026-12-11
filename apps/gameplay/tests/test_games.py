@@ -1,5 +1,6 @@
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -18,6 +19,19 @@ class Evidence:
         spec = {'id': identifier, 'algo': {'type': identifier}, 'policy': {'type': 'top_k', 'k': 1}}
         return dict(id=identifier, name=identifier, kind='heuristic', spec=spec, sha256=None,
                     playable=identifier != 'locked')
+
+    def seasons(self):
+        return dict(seasons=[dict(id='new', gate='gate-v3', updated_at='2'), dict(id='old', gate=None, updated_at='1')],
+                    warnings=[])
+
+    def roster(self, season):
+        def row(identifier, identity, playable=True, algo='minimax', params=None, elo=None):
+            return dict(id=identifier, name=identifier, kind='heuristic', sha256=None, identity=identity, playable=playable,
+                        spec={'id': identifier, 'algo': {'type': algo, 'params': params or {}}}, ranking={'elo': elo})
+        if season == 'new':
+            return dict(agents=[row('m-puct400', 'a', algo='mcts', params={'simulations': 400}, elo=2900),
+                                row('minimax_d2', 'd2', params={'depth': 2}), row('locked', 'x', playable=False)])
+        return dict(agents=[row('minimax_d2', 'd2', params={'depth': 2}), row('greedy', 'g', algo='greedy')])
 
 
 class GameTests(unittest.TestCase):
@@ -103,6 +117,38 @@ class GameTests(unittest.TestCase):
         self.now[0] += IDLE_SECONDS + 1
         self.create()
         self.assertEqual(self.games.store.get(active['id'])['status'], 'abandoned')
+
+    def test_catalog_lists_each_playable_agent_once_newest_first(self):
+        rows = self.games.catalog()['agents']
+        self.assertEqual([(r['id'], r['season']) for r in rows],
+                         [('m-puct400', 'new'), ('minimax_d2', 'new'), ('greedy', 'old')])
+        self.assertEqual((rows[0]['algo'], rows[0]['search'], rows[0]['simulations'], rows[0]['elo']), ('mcts', 'puct', 400, 2900))
+        self.assertEqual(rows[1]['depth'], 2)
+
+    def test_seats_may_come_from_different_seasons(self):
+        g = self.games.create(CreateGame(season='s', p1='human', p2='greedy', p2_season='old'))
+        self.assertEqual([i.get('season') for i in g['identities']], [None, 'old'])
+
+    def test_agent_search_runs_outside_the_lock(self):
+        g = self.create()
+        self.games.step(g['id'], g['token'], GameStep(revision=0, action={'player': 1, 'type': 'pawn', 'target': [4, 1]}))
+        started, release = threading.Event(), threading.Event()
+
+        class Slow:
+            def make_action(self, state, legal):
+                started.set(); release.wait(5)
+                return legal[0]
+        self.games._live(self.games.store.get(g['id']))['instances'] = [None, Slow()]
+        worker = threading.Thread(target=lambda: self.games.step(g['id'], g['token'], GameStep(revision=1)))
+        worker.start()
+        self.assertTrue(started.wait(5))
+        view = self.games.view(g['id'], g['token'])  # not blocked by the search
+        self.assertTrue(view['thinking'])
+        with self.assertRaises(Conflict):
+            self.games.step(g['id'], g['token'], GameStep(revision=1))
+        release.set(); worker.join(5)
+        after = self.games.view(g['id'], g['token'])
+        self.assertEqual((after['revision'], after['thinking']), (2, False))
 
     def test_active_limit(self):
         games = self.open(active_limit=1)

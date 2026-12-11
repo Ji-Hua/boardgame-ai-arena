@@ -12,7 +12,8 @@ from agent_system.training.dqn.action_space import encode_engine_action
 from agent_system.training.dqn.checkpoint import load_checkpoint
 from agent_system.training.dqn.model import network_outputs, route_mask
 from agent_system.training.dqn.observation import encode_observation, OBSERVATION_VERSION
-from agent_system.training.dqn.observation_cnn import encode_observation_cnn, CNN_OBSERVATION_VERSION
+from agent_system.training.dqn.observation_cnn import (
+    CNN_OBSERVATION_VERSION, CNN_V2_OBSERVATION_VERSION, encode_observation_cnn, encode_observation_cnn_v2)
 
 
 class DQNInference:
@@ -33,6 +34,8 @@ class DQNInference:
         self.metadata["algorithm"] = loaded.algorithm
         if loaded.observation_version == CNN_OBSERVATION_VERSION:
             self.encoder = encode_observation_cnn
+        elif loaded.observation_version == CNN_V2_OBSERVATION_VERSION:
+            self.encoder = encode_observation_cnn_v2
         elif loaded.observation_version == OBSERVATION_VERSION:
             self.encoder = encode_observation
         else:
