@@ -1,0 +1,68 @@
+{
+  "id": "gate-v4-d2d3",
+  "description": "Confirmation gate on fresh openings: 300 paired openings never used for evaluation or selection (the gate-v2 book and the gate-v1/development book are excluded) and never seen in training (every recorded training symmetry group of the D2 distillation and all AlphaZero-lite rounds is excluded), plus the standard opening, both seats; opponents deterministic Minimax D2 and D3. Built after the Gumbel-target students were selected on gate-v3-d2d3, to check that result without selection bias. Primary metrics: decisive_win_rate and draws against minimax_d3, then minimax_d2.",
+  "primary_opponents": [
+    "minimax_d3",
+    "minimax_d2"
+  ],
+  "book": "/home/jihua/quoridor-data/arena/books/gate-v4.json",
+  "book_sha256": "bb45db8c04f6dc3f2f7d5a2b4d04b91713d0cde660184121047bf05b091d6167",
+  "book_recipe": {
+    "pairs": 300,
+    "seed": 2026121101,
+    "exclude_books": [
+      "/home/jihua/quoridor-data/arena/cnn-architecture-20261021-213018/manifest.json",
+      "/home/jihua/quoridor-data/arena/books/gate-v2.json"
+    ],
+    "exclude_state_keys": [
+      "/home/jihua/quoridor-data/experiments/cnn-distillation-20261020/shared-data/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261031-161625-b2fc26/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261207-234652-6806cc/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261207-234652-d0c98b/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261208-025937-2908dd/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261208-025937-eeea63/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-013907-295a0f/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-013907-eed050/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-013907-f3b8d3/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-134828-15dc85/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-174159-493a02/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261209-205650-dfc99a/experiment/training-state-keys.json",
+      "/home/jihua/quoridor-data/jobs/runs/job-20261210-151742-623179/experiment/training-state-keys.json"
+    ]
+  },
+  "pairs": 300,
+  "seed": 2026121111,
+  "max_plies": 500,
+  "agents": [
+    {
+      "id": "minimax_d2",
+      "display_name": "Minimax D2",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 2
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    },
+    {
+      "id": "minimax_d3",
+      "display_name": "Minimax D3",
+      "deterministic": true,
+      "algo": {
+        "type": "minimax",
+        "params": {
+          "depth": 3
+        }
+      },
+      "policy": {
+        "type": "top_k",
+        "k": 1
+      }
+    }
+  ]
+}
