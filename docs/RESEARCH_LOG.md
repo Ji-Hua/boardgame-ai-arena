@@ -179,3 +179,18 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   (~270 ms) and PUCT400 (~1.15 s); search runs at 350–425 simulations/s on one CPU thread.
 - Next: Gumbel AlphaZero versus PUCT at fixed networks (plan step 2b).
 
+## 2026-12-11 — second Gumbel-target iteration, Rust search, play release
+
+- Config 10 (`job-20261211-065554-f8c0c1`): teacher Sg1e4, otherwise identical to config 08. Students Ig1e4
+  (Gumbel target, `8db9d8b3`) and Ip1e4 (PUCT target, `fc2911ba`). Gumbel-target held-out KL 0.464 (teacher) →
+  0.428; D3 key walls in the prior top 3: 60% → 70%; PUCT400 selection 49% → 54%.
+- gate-v3-d2d3 (`job-20261211-100707-d21cd4`), pooled with round 1 (`job-20261210-182513-2d0265`), D2 = 2716:
+  Ig1e4 + PUCT400 2916 (68.0% of decisive games against D3) versus Sg1e4 2895; about +20 Elo at every PUCT budget,
+  +42 for argmax, each within its 95% CI. Ip1e4 now matches the teacher. Diminishing returns: the next gain must
+  come from a stronger teacher (more simulations, outcome-trained value, self-play loop).
+- MCTS/PUCT and Gumbel tree search moved into the Rust engine (`quoridor_engine.SearchBatch`, branch
+  `codex/rust-search`); network inference stays in Python. Bit-identical to the Python search on 100 positions;
+  per move 1.35–1.66× faster, the search itself about 2×; inference is now about 65% of the time.
+- Release `e0ef68c` (Jobs image `quoridor-train-gpu:e0ef68c`): season MCTS Agents playable by humans on the play
+  page (redesigned). Twelve standard-opening games (each pair both seats) are listed on the play page for replay.
+
