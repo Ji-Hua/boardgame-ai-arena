@@ -30,6 +30,11 @@ class Evidence:
     def rankings(self):
         return {A: [dict(season='s1', agent='policy', elo=1510.0)]}, ['season warning']
 
+    def ladder(self):
+        return dict(agents=[dict(id='policy-puct100', season='s1', name='policy-puct100', sha256=A, algo='mcts',
+                                 search='puct', simulations=100, elo=2800.0, ci95=20.0, rank=1, tier=dict(label='高级'),
+                                 model=dict(label='Model-' + A[:4], scheme='策略蒸馏'))])
+
 
 class PlatformV1Tests(unittest.TestCase):
     def test_listing_marks_ranked_by_exact_sha_and_counts_states_separately(self):
@@ -39,6 +44,8 @@ class PlatformV1Tests(unittest.TestCase):
         self.assertEqual(rows[A]['seasons'][0]['season'], 's1')
         self.assertFalse(rows[B]['ranked'])
         self.assertEqual(rows[B]['seasons'], [])
+        self.assertEqual((rows[A]['best']['elo'], rows[A]['description']['scheme']), (2800.0, '策略蒸馏'))
+        self.assertEqual((rows[B]['ladder'], rows[B]['best']), ([], None))
         self.assertEqual(result['summary']['total'], 2)
         self.assertEqual(result['summary']['ranked'], 1)
         self.assertEqual(result['summary']['playable'], 1)

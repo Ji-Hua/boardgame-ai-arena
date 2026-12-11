@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import re
 import threading
+import time
 
 from fastapi import APIRouter, HTTPException
+from . import ladder as ladders
 from .replay import arena_replay, _stable_hash
 from .platform_context import _trajectory
 
@@ -89,6 +91,72 @@ class Evidence:
                     policy=agent['spec'].get('policy'), rank=rank.get('rank'), elo=rank.get('elo'),
                     wins=rank.get('wins'), draws=rank.get('draws'), losses=rank.get('losses')))
         return rows, warnings
+
+    MODEL_TTL = 600.0
+
+    def model_rows(self):
+        """Model-index rows by SHA (descriptions and lineage); the listing joins MLflow, so it is kept a while."""
+        with self.lock:
+            stamp, rows = getattr(self, '_model_rows', (None, None))
+            if stamp is None or time.monotonic() - stamp >= self.MODEL_TTL:
+                rows = {m['sha256']: m for m in self.models.listing()['models']}
+                self._model_rows = (time.monotonic(), rows)
+            return rows
+
+    def ladder(self):
+        """One rating per distinct Agent (ladder.py). Calibration seasons (gate calib-*) when any is complete;
+        until then every complete season pooled, marked provisional."""
+        listing = self.seasons()
+        calibrated = [s for s in listing['seasons'] if str(s.get('gate') or '').startswith('calib-')]
+        chosen = calibrated or listing['seasons']
+        key = tuple((s['id'], s.get('updated_at')) for s in chosen)
+        with self.lock:
+            cached = getattr(self, '_ladder', None)
+            if cached and cached[0] == key and time.monotonic() - cached[1] < self.MODEL_TTL:
+                return cached[2]
+        rosters, warnings = [], list(listing['warnings'])
+        for season in chosen:
+            try:
+                rosters.append(dict(self.roster(season['id']), gate=season.get('gate')))
+            except (ValueError, OSError, KeyError) as exc:
+                warnings.append(f"{season['id']}: {exc}")
+        result = ladders.build(rosters)
+        models = self.model_rows()
+        for row in result['agents']:
+            model = models.get(row['sha256']) if row['sha256'] else None
+            row['model'] = dict(ladders.describe(model), parent=ladders.parent(model, self.root)) if model else None
+            row['tier'] = ladders.tier(row['elo'])
+        result.update(mode='calibrated' if calibrated else 'provisional', warnings=warnings,
+                      tiers=[dict(id=i, label=label, min=None if low == float('-inf') else low) for i, label, low in ladders.TIERS])
+        with self.lock:
+            self._ladder = (key, time.monotonic(), result)
+        return result
+
+    def lineage(self, sha):
+        """Ancestors (root first) of a checkpoint, as training Jobs recorded them, and its direct descendants."""
+        models = self.model_rows()
+        if sha not in models:
+            raise KeyError(sha)
+        parents = {s: ladders.parent(m, self.root) for s, m in models.items()}
+        best = {}
+        for row in self.ladder()['agents']:
+            if row['sha256'] and row['elo'] is not None and row['elo'] > best.get(row['sha256'], {}).get('elo', float('-inf')):
+                best[row['sha256']] = dict(elo=row['elo'], agent=row['name'], tier=row['tier'])
+
+        def node(digest):
+            model = models.get(digest)
+            info = ladders.describe(model) if model else dict(label='Model-' + digest[:4], scheme='不在模型库中', detail=None,
+                                                              created_at=None, training_job=None)
+            return dict(info, sha256=digest, known=model is not None, best=best.get(digest))
+        chain, current, seen = [], sha, set()
+        while current and current not in seen:
+            seen.add(current)
+            chain.append(current)
+            current = parents.get(current)
+        children = sorted((c for c, p in parents.items() if p == sha), key=lambda c: (c not in best, (models[c].get('metadata') or {}).get('created_at') or ''))
+        return dict(ancestors=[node(s) for s in reversed(chain)], children=[node(c) for c in children],
+                    note='Parent = the checkpoint a training Job initialised from (for expert iteration also its teacher); '
+                         'models trained before Jobs recorded lineage have no parent.')
 
     def spec(self, season, agent):
         rows = self.roster(season)['agents']
@@ -225,6 +293,12 @@ def install(app):
 
     @router.get('/seasons')
     def seasons(): return call(evidence.seasons)
+
+    @router.get('/ladder')
+    def ladder(): return call(evidence.ladder)
+
+    @router.get('/lineage/{sha}')
+    def lineage(sha: str): return call(evidence.lineage, sha)
 
     @router.get('/seasons/{season}')
     def roster(season: str): return call(evidence.roster, season)

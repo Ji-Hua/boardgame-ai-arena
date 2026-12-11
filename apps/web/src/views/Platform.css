@@ -49,3 +49,14 @@
 .pd-stack-cell{width:38%}.pd-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:10px}
 .pd-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .pd-model{margin-top:14px}.pd-hot{font-weight:600;color:var(--warn)}.pd-example svg{max-width:100%;height:auto}
+
+/* Model lineage (ancestors root first, then direct descendants) */
+.pf-lineage { display: grid; gap: 12px; }
+.pf-lineage-chain, .pf-lineage-children { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pf-lineage-chain li { display: flex; align-items: flex-start; gap: 6px; }
+.pf-lineage-edge { color: var(--text-muted); font-family: var(--mono, monospace); padding-top: 8px; }
+.pf-lineage-node { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); }
+.pf-lineage-node span { font-size: 13px; }
+.pf-lineage-node small { color: var(--text-muted); }
+.pf-lineage-current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pf-lineage h3 { margin: 8px 0 0; font-size: 14px; }

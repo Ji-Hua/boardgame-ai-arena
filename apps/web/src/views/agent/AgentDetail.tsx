@@ -18,7 +18,7 @@ export function AgentDetail({season,roster}:{season:string;roster:Obj}){
  const run=runs.includes(params.get('run')??'')?params.get('run')!:runs[0]
  function update(values:Record<string,string>){const p=new URLSearchParams(params);Object.entries(values).forEach(([k,v])=>p.set(k,v));setParams(p)}
  const filtered=pairs.filter(([id])=>((roster.agents.find((x:Obj)=>x.id===id)?.name??id)+' '+id).toLowerCase().includes(query.toLowerCase()))
- return <><div className="aw-breadcrumb"><Link to={route('/ladder',season)}>天梯</Link> / {a.name}</div>
+ return <><div className="aw-breadcrumb"><Link to={route('/ladder',season,{view:'season'})}>天梯</Link> / {a.name}</div>
  <div className="aw-toolbar"><h1>{a.name}</h1><Tag agent={a}/><small>{agentVersion(a)}</small><Link className="button-link" to={route('/play',season,{p1:a.id,p2:'human'})}>发起对战</Link></div>
  <div className="aw-toolbar aw-metrics"><span>Elo {fmt(a.ranking?.elo,0)}</span><span>排名 {a.ranking?.rank??'—'}</span><span>胜 / 平 / 负 {a.ranking?`${a.ranking.wins} / ${a.ranking.draws} / ${a.ranking.losses}`:'—'}</span></div>
  <div className="aw-agent-desk">

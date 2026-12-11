@@ -50,7 +50,7 @@ it('prefills a gate Job and links a published season',async()=>{
  expect(screen.queryByRole('checkbox')).toBeNull()
  cleanup()
  at('/jobs/job-2')
- expect((await screen.findByRole('link',{name:'天梯评测批次 job-2'})).getAttribute('href')).toBe('/ladder?season=job-2')
+ expect((await screen.findByRole('link',{name:'天梯评测批次 job-2'})).getAttribute('href')).toBe('/ladder?view=season&season=job-2')
 })
 
 it('sends the chosen on_success steps for training Jobs',async()=>{

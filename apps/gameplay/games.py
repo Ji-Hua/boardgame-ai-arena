@@ -80,30 +80,13 @@ class Games:
         return {**row, 'season': season, 'actual_sha256': row['sha256'] if row['kind'] == 'neural' else None}
 
     def catalog(self):
-        """Playable Agents of every complete season, newest season first; an identical Agent (same spec)
-        is listed once, under its newest season. Ratings are season-specific."""
-        listing = self.evidence.seasons()
-        rows, seen = [], set()
-        for season in listing['seasons']:
-            sid = season['id']
-            if sid not in self.rosters:
-                try:
-                    self.rosters[sid] = [a for a in self.evidence.roster(sid)['agents'] if a['playable']]
-                except (ValueError, OSError, KeyError):
-                    self.rosters[sid] = []
-            for agent in self.rosters[sid]:
-                if agent['identity'] in seen:
-                    continue
-                seen.add(agent['identity'])
-                params = agent['spec']['algo'].get('params', {})
-                rank = agent.get('ranking') or {}
-                rows.append(dict(id=agent['id'], name=agent['name'], kind=agent['kind'], season=sid,
-                                 gate=season.get('gate'), updated=season.get('updated_at'), sha256=agent['sha256'],
-                                 algo=agent['spec']['algo']['type'], simulations=params.get('simulations'),
-                                 search=params.get('algorithm', 'puct') if agent['spec']['algo']['type'] == 'mcts' else None,
-                                 depth=params.get('depth'), elo=rank.get('elo'), rank=rank.get('rank'),
-                                 wins=rank.get('wins'), draws=rank.get('draws'), losses=rank.get('losses')))
-        return dict(agents=rows)
+        """Playable Agents of the unified ladder (training-dashboard/backend/ladder.py): each distinct Agent once,
+        under its newest season, with the unified rating, its strength tier and its model's description."""
+        board = self.evidence.ladder()
+        keep = ('id', 'name', 'kind', 'season', 'sha256', 'algo', 'search', 'simulations', 'depth', 'elo', 'ci95', 'rank',
+                'tier', 'model', 'games', 'wins', 'draws', 'losses', 'aliases')
+        rows = [{k: a.get(k) for k in keep} for a in board['agents'] if a.get('playable')]
+        return dict(agents=rows, mode=board.get('mode'), tiers=board.get('tiers', []), rating=board.get('rating'))
 
     def agent(self, row):
         if row['kind'] == 'human':

@@ -27,6 +27,19 @@ export function agentStyle(a: Obj) {
   return kind(a)
 }
 
+/** "Model-8db9：AlphaZero-lite 专家迭代 · Gumbel 目标 · PUCT 400" for a trained model; the plain name for a baseline. */
+export function agentTitle(a: Obj) {
+  if (!a.model) return a.name
+  const how = a.algo === 'mcts' ? `${a.search === 'gumbel' ? 'Gumbel' : 'PUCT'} ${a.simulations}` : '无搜索'
+  return `${a.model.label}：${a.model.scheme} · ${how}`
+}
+const day = (t?: string | null) => t ? String(t).slice(0, 10) : null
+const eloText = (a: Obj) => typeof a.elo === 'number' ? `Elo ${Math.round(a.elo)}${typeof a.ci95 === 'number' ? ' ±' + Math.round(a.ci95) : ''}` : '未评级'
+export const TIERS = [{id: 'master', label: '大师', min: 2850}, {id: 'advanced', label: '高级', min: 2750},
+  {id: 'intermediate', label: '中级', min: 2600}, {id: 'novice', label: '初级', min: 2300}, {id: 'beginner', label: '入门', min: null}]
+const TIER_HINT: Record<string, string> = {master: '明显强于 Minimax D3', advanced: '与 Minimax D3 相当', intermediate: '与 Minimax D2 相当',
+  novice: '会走最短路，偶尔放墙', beginner: '适合熟悉规则'}
+
 function catalogFrom(roster: Obj, season: string): Obj[] {
   return roster.agents.filter((a: Obj) => a.playable).map((a: Obj) => ({id: a.id, name: a.name, kind: a.kind, season,
     algo: a.spec?.algo?.type, simulations: a.spec?.algo?.params?.simulations, search: a.spec?.algo?.params?.algorithm,
@@ -57,7 +70,6 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
   const [auto, setAuto] = useState(false), [analysis, setAnalysis] = useState(false), [derived, setDerived] = useState<Position | null>(null)
   const [historyPly, setHistoryPly] = useState<number | null>(null), [copied, setCopied] = useState(false)
   const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal'), [filter, setFilter] = useState('')
-  const [showAll, setShowAll] = useState(false)
   const gameId = params.get('game'), watch = params.get('watch')
   const token = () => watch ?? stored('agent-preview:' + gameId)
   const finished = useData(gameId ? null : '/play')
@@ -68,21 +80,12 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     if (Array.isArray(rows) && rows.length && rows.every((a: Obj) => a.season)) return rows
     return catalogData.data || catalogData.error ? catalogFrom(roster, season) : []
   }, [catalogData.data, catalogData.error, roster, season])
-  // Per checkpoint (newest season first): its strongest search in that season. Recommended first, and the default.
-  const strongest = useMemo(() => {
-    const best = new Map<string, Obj>()
-    const rank = (x: Obj) => (x.simulations ?? 0) * 2 + (x.search === 'gumbel' ? 0 : 1)
-    for (const a of catalog) {
-      if (a.algo !== 'mcts' || !a.sha256) continue
-      const cur = best.get(a.sha256)
-      if (!cur || (cur.season === a.season && rank(a) > rank(cur))) best.set(a.sha256, a)
-    }
-    return [...best.values()]
-  }, [catalog])
+  const tiers: Obj[] = catalogData.data?.tiers?.length ? catalogData.data.tiers : TIERS
+  const provisional = catalogData.data?.mode === 'provisional'
   const side = params.get('side') ?? 'p1'
   const opponent = params.get('opponent') ?? '', opponentSeason = params.get('os') ?? ''
   const chosen = catalog.find(a => a.id === opponent && (!opponentSeason || a.season === opponentSeason))
-    ?? strongest[0] ?? catalog.find(a => a.algo === 'greedy') ?? catalog[0]
+    ?? catalog.find(a => a.tier?.id === 'intermediate') ?? catalog[0]
   const aiP1 = params.get('ai1') ?? '', aiP2 = params.get('ai2') ?? ''
   const find = (value: string) => catalog.find(a => a.season + '/' + a.id === value)
 
@@ -189,24 +192,19 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
   // ---- Lobby ---------------------------------------------------------------------------------------
   if (!gameId) {
     const q = filter.trim().toLowerCase()
-    const match = (a: Obj) => !q || String(a.name).toLowerCase().includes(q) || String(a.id).toLowerCase().includes(q)
-    const baselines = ['minimax_d3', 'minimax_d2', 'greedy'].map(id => catalog.find(a => a.id === id)).filter(Boolean) as Obj[]
-    const recommended = [...strongest.slice(0, 6), ...baselines]
-    if (chosen && !recommended.includes(chosen)) recommended.unshift(chosen)
-    const seasons: [string, Obj[]][] = []
-    for (const a of catalog) {
-      const last = seasons[seasons.length - 1]
-      if (last && last[0] === a.season) last[1].push(a); else seasons.push([a.season, [a]])
-    }
-    const card = (a: Obj, compact = false) => {
+    const match = (a: Obj) => !q || [agentTitle(a), a.name, a.id, ...(a.aliases ?? []), a.model?.detail ?? ''].join(' ').toLowerCase().includes(q)
+    const groups: Obj[] = [...tiers.map(t => ({...t, rows: catalog.filter(a => a.tier?.id === t.id && match(a))})),
+      {id: 'unrated', label: '未评级', min: null, rows: catalog.filter(a => !a.tier && match(a))}].filter(g => g.rows.length)
+    const card = (a: Obj) => {
       const on = chosen && a.id === chosen.id && a.season === chosen.season
-      return <button key={a.season + '/' + a.id} className={'pg-opponent' + (on ? ' pg-on' : '') + (compact ? ' pg-compact' : '')} aria-pressed={!!on} onClick={() => set({opponent: a.id, os: a.season})}>
-        <span className="pg-opponent-icon">{a.algo === 'mcts' ? <Cpu aria-hidden="true"/> : <Bot aria-hidden="true"/>}</span>
-        <strong>{a.name}</strong>
-        <small>{agentStyle(a)}</small>
-        {!compact && <span className="pg-opponent-meta">{typeof a.elo === 'number' && <em title="评测批次内的 Elo，不同批次不可直接比较">批次 Elo {Math.round(a.elo)}</em>}<span title={a.season}>{a.gate ?? a.season}</span></span>}
+      return <button key={a.season + '/' + a.id} className={'pg-opponent' + (on ? ' pg-on' : '')} aria-pressed={!!on} onClick={() => set({opponent: a.id, os: a.season})}>
+        <span className="pg-opponent-icon">{a.model ? <Cpu aria-hidden="true"/> : <Bot aria-hidden="true"/>}</span>
+        <strong>{agentTitle(a)}</strong>
+        <small>{a.model ? <>训练于 {day(a.model.created_at) ?? '未记录'}</> : agentStyle(a)}</small>
+        <span className="pg-opponent-meta"><em>{eloText(a)}</em>{a.model && <span title={(a.aliases ?? []).join(' / ')}>{a.name}</span>}</span>
       </button>
     }
+    const option = (a: Obj) => <option key={a.season + '/' + a.id} value={a.season + '/' + a.id}>{agentTitle(a)} — {a.model ? (day(a.model.created_at) ?? '') + ' — ' : ''}{eloText(a)}</option>
     return <div className="pg-lobby">
       <header className="pg-hero">
         <div><h1><Swords aria-hidden="true"/>人机对战</h1><p>和训练出的模型下一盘。对局不计入天梯，服务重启后可继续。</p></div>
@@ -218,21 +216,20 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
       {side === 'ai' ? <section className="pg-card pg-ai-pick">
         {[['ai1', 'P1 · 先手', aiP1], ['ai2', 'P2 · 后手', aiP2]].map(([k, label, value]) => <label key={k}>{label}
           <select aria-label={(k === 'ai1' ? 'P1' : 'P2') + ' 对战方'} value={value || (chosen ? chosen.season + '/' + chosen.id : '')} onChange={e => set({[k]: e.target.value})}>
-            {catalog.map(a => <option key={a.season + '/' + a.id} value={a.season + '/' + a.id}>{a.name} · {agentStyle(a)}{typeof a.elo === 'number' ? ` · Elo ${Math.round(a.elo)}` : ''}</option>)}
+            {groups.map(g => <optgroup key={g.id} label={g.label}>{g.rows.map(option)}</optgroup>)}
           </select></label>)}
       </section> : <section className="pg-card">
-        <div className="pg-card-head"><h2>选择对手</h2><input type="search" placeholder="搜索模型名…" aria-label="搜索对手" value={filter} onChange={e => setFilter(e.target.value)}/></div>
-        {catalogData.error && <p className="pg-note">无法读取全部评测批次，只列出当前批次的 Agent。</p>}
-        {q ? <div className="pg-opponents">{catalog.filter(match).map(a => card(a))}</div> : <>
-          <div className="pg-group"><h3>推荐对手</h3><div className="pg-opponents">{recommended.map(a => card(a))}</div></div>
-          <div className="pg-all"><button className="pg-all-toggle" aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? '收起' : '显示'}全部 Agent（{catalog.length}，按评测批次）</button>
-            {showAll && seasons.map(([id, rows]) => <div key={id} className="pg-group"><h3>{rows[0].gate ?? '天梯'} · <span className="aw-hash">{id}</span>{rows[0].updated ? ' · ' + String(rows[0].updated).slice(0, 10) : ''}</h3>
-              <div className="pg-opponents">{rows.map(a => card(a, true))}</div></div>)}
-          </div></>}
+        <div className="pg-card-head"><h2>选择对手</h2><input type="search" placeholder="搜索模型、训练方案…" aria-label="搜索对手" value={filter} onChange={e => setFilter(e.target.value)}/></div>
+        {provisional && <p className="pg-note">统一校准进行中：当前分数由旧评测合并得出，仅供参考。</p>}
+        {catalogData.error && <p className="pg-note">无法读取统一天梯，只列出当前批次的 Agent。</p>}
+        {groups.map(g => <div key={g.id} className={'pg-group pg-tier pg-tier-' + g.id}>
+          <h3>{g.label}<small>{g.min != null ? `Elo ≥ ${g.min}` : g.id === 'beginner' ? `Elo < ${tiers.find(t => t.id === 'novice')?.min ?? 2300}` : ''}{TIER_HINT[g.id] ? ' · ' + TIER_HINT[g.id] : ''}</small></h3>
+          <div className="pg-opponents">{g.rows.map(card)}</div></div>)}
+        {q && !groups.length && <p>没有匹配的对手</p>}
         {!catalog.length && <p role="status">{catalogData.data || catalogData.error ? '当前没有可对战的 Agent' : '加载 Agent…'}</p>}
       </section>}
       <div className="pg-start">
-        <span>{side === 'ai' ? '两个 Agent 对弈，你可以逐步或自动播放' : chosen ? <>你将执 <b>{side === 'p2' ? '后手 P2' : '先手 P1'}</b> 对阵 <b>{chosen.name}</b></> : null}</span>
+        <span>{side === 'ai' ? '两个 Agent 对弈，你可以逐步或自动播放' : chosen ? <>你将执 <b>{side === 'p2' ? '后手 P2' : '先手 P1'}</b> 对阵 <b>{agentTitle(chosen)}</b></> : null}</span>
         <button className="pf-primary pg-start-button" disabled={busy || !catalog.length} onClick={start}>{busy ? '加载模型…' : '开始对局'}</button>
       </div>
       <section className="pg-card">
