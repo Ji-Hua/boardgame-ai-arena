@@ -209,3 +209,28 @@ def test_search_probe_scores_reference_positions_for_each_search(model, tmp_path
         assert row['match'] <= row['visited'] and row['discovered'] == round(row['visited'] * row['positions'])
     assert rows[('puct3', 'all')]['visited_actions_mean'] <= 3
     json.dumps(report, allow_nan=False)
+
+
+@pytest.mark.parametrize('seat', [1, 2])
+def test_analyze_mcts_ranks_as_the_rust_puct_agent_plays(model, seat):
+    entry, network = model
+    position = Position(turn=seat)
+    client = TestClient(app)
+    base = {'position': position.model_dump(), 'model_id': entry['id'], 'algorithm': 'mcts'}
+    response = client.post('/api/analyze', json={**base, 'simulations': 9})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data['algorithm'] == 'mcts' and data['search']['simulations'] == 9 and data['search']['backend'] == 'rust'
+    rows = data['candidates']
+    assert sum(r['visits'] for r in rows) == 9 and all(r['value'] == r['visits'] for r in rows)
+    assert [r['order'] for r in rows] == list(range(len(rows)))
+    assert all((a['visits'], a['prior']) >= (b['visits'], b['prior']) for a, b in zip(rows, rows[1:]))
+    assert data['selected_id'] == rows[0]['id'] and 'network_output' in rows[0]
+    assert data['search']['network_value'] == pytest.approx(data['neural']['value'])
+    scorer = MCTSScorer(entry['checkpoint'], entry['sha256'], simulations=9, backend='rust')
+    chosen = max(scorer.score(_serialize_state(build_state(position))), key=lambda v: v[1])[0]
+    assert chosen == rows[0]['action']
+    branch = client.post('/api/branch', json={**base, 'simulations': 9, 'action': rows[1]['action']})
+    assert branch.status_code == 200, branch.text
+    assert client.post('/api/analyze', json={**base, 'simulations': 1601}).status_code == 422
+    assert client.post('/api/analyze', json={'position': position.model_dump(), 'algorithm': 'mcts'}).status_code == 422

@@ -21,14 +21,15 @@ slots = threading.BoundedSemaphore(2)
 class AnalyzeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     position: Position
-    algorithm: Literal["greedy", "minimax", "dqn"] = "greedy"
+    algorithm: Literal["greedy", "minimax", "dqn", "mcts"] = "greedy"
     depth: StrictInt = Field(default=2, ge=1, le=3)
     model_id: str | None = Field(default=None, min_length=1, max_length=128)
+    simulations: StrictInt = Field(default=400, ge=1, le=1600)  # mcts: the Agent's PUCT budget
 
     @model_validator(mode="after")
     def require_model(self):
-        if self.algorithm == "dqn" and not self.model_id:
-            raise ValueError("DQN 分析需要选择 model_id。")
+        if self.algorithm in ("dqn", "mcts") and not self.model_id:
+            raise ValueError("神经网络分析需要选择 model_id。")
         return self
 
 
@@ -112,6 +113,8 @@ def analyze(request: AnalyzeRequest):
     with guarded():
         if request.algorithm == "dqn":
             return neural_module().analyze(request.position, request.model_id)
+        if request.algorithm == "mcts":
+            return neural_module().analyze_search(request.position, request.model_id, request.simulations)
         return explain.analyze(request.position, request.algorithm, request.depth)
 
 
@@ -172,7 +175,7 @@ def multi_compare(request: MultiCompareRequest):
 @app.post("/api/branch")
 def branch(request: BranchRequest):
     with guarded():
-        if request.algorithm == "dqn":
+        if request.algorithm in ("dqn", "mcts"):  # mcts: the network's sensitivities, not a search tree
             return neural_module().branch(request.position, request.action, request.model_id)
         return explain.branch(request.position, request.action, request.algorithm, request.depth)
 

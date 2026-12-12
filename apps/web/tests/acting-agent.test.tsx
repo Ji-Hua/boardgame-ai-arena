@@ -40,6 +40,25 @@ it('does not claim a random historical choice was reproduced, nor subtract minim
  expect(screen.getByText('实际动作在本次评分的 Top-k 内；历史抽样状态未记录')).toBeTruthy()
  expect(screen.getByText(/排序包含搜索界/)).toBeTruthy()
 })
+it('re-searches a PUCT Agent with its own budget and shows visits, Q and prior',async()=>{
+ const puct={id:'p',name:'PUCT400',kind:'neural',sha256:'b'.repeat(64),spec:{algo:{type:'mcts',params:{simulations:400,backend:'rust'}},policy:{type:'top_k',k:1}}}
+ const gumbel={...puct,id:'q',spec:{...puct.spec,algo:{type:'mcts',params:{simulations:200,algorithm:'gumbel'}}}}
+ const actual={type:'vertical',target:[4,5],player:2}
+ const candidates=[{id:'horizontal:5:6',label:'f7h',value:300,visits:300,q:.6,prior:.285,order:0,action:{type:'horizontal',target:[5,6],player:2}},
+  {id:'vertical:4:5',label:'e6v',value:100,visits:100,q:.07,prior:.603,order:1,action:actual}]
+ const request=vi.spyOn(lab,'labRequest').mockResolvedValue({candidates,selected_id:'horizontal:5:6',algorithm:'mcts',search:{simulations:400,network_value:.18}})
+ const view=render(<StepAnalysis position={{...lab.opening,turn:2}} actor={puct} roster={{agents:[puct]}} actual={actual} onBranch={()=>{}}/>)
+ expect(screen.queryByText('此 Agent 暂无诊断接口')).toBeNull()
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'运行分析'})))
+ expect(request.mock.calls[0][1]).toMatchObject({algorithm:'mcts',model_id:puct.sha256,simulations:400})
+ expect(screen.getByText(/300 次 · Q 0\.6/)).toBeTruthy()
+ expect(screen.getByText(/PUCT 400 次模拟 · 选访问最多的着法/)).toBeTruthy()
+ expect(screen.getByText('与复算 Top1 的 Q 差')).toBeTruthy()
+ expect(screen.getByText('复算 Top1 与历史落子不一致')).toBeTruthy()
+ view.unmount()
+ render(<StepAnalysis position={lab.opening} actor={gumbel} roster={{agents:[gumbel]}} onBranch={()=>{}}/>)
+ expect(screen.getByText('此 Agent 暂无诊断接口')).toBeTruthy()
+})
 it('formats short tensor labels, retains full hover values and can hide labels',()=>{
  const {container}=render(<Tensor data={{layout:'matrix',values:[[0.123456789,0.000000123456]],name:'activation'}}/>)
  expect(container.querySelector('text')?.textContent).toBe('0.123')
