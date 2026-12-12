@@ -161,6 +161,17 @@ class ModelIndexTests(unittest.TestCase):
         self.assertFalse(row["deployed"])
         self.assertIn("actual_load_not_verified", row["reasons"]["playable"])
 
+    def test_distance_plane_observation_is_analyzable_but_not_research_playable(self):
+        self.metadata["observation_version"] = "dqn_obs_cnn_v2"
+        self.write("catalog.json", dict(models=[self.model()]))
+        row = self.index().detail(self.sha)
+        self.assertTrue(row["analyzable"])
+        self.assertNotIn("unsupported_or_unknown_observation", row["reasons"]["analyzable"])
+        self.assertIn("research_play_requires_obs_cnn_v1", row["reasons"]["research_playable"])
+        self.metadata["observation_version"] = "dqn_obs_v9"
+        self.write("catalog.json", dict(models=[self.model()]))
+        self.assertIn("unsupported_or_unknown_observation", self.index().detail(self.sha)["reasons"]["analyzable"])
+
     def test_missing_spec_checkpoint_cannot_borrow_available_catalog_path(self):
         self.write("agent_defs/model.json", dict(id="pinned", algo=dict(type="dqn", params=dict(
             sha256=self.sha, checkpoint=str(self.root / "missing.pt"))), policy=dict(type="top_k", k=1)))

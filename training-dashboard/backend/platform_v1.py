@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.routing import APIRoute
 
 from .experiments import Experiments
+from . import ladder as ladders
 
 # Legacy prefix -> /api/v1 prefix. The old paths keep working until every caller has moved;
 # /api/platform/models* is replaced by /api/v1/models (a superset) and has no alias.
@@ -94,9 +95,13 @@ def _ranked(row, rankings, board=None):
     agents = [a for a in (board or {}).get('agents', []) if a.get('sha256') == row['sha256']]
     ladder = [{k: a.get(k) for k in ('id', 'season', 'name', 'algo', 'search', 'simulations', 'elo', 'ci95',
                                     'rank', 'tier', 'games', 'wins', 'draws', 'losses')} for a in agents]
-    described = next((a['model'] for a in agents if a.get('model')), None)
-    return dict(row, ranked=bool(seasons), seasons=seasons, ladder=ladder,
-                best=next((x for x in ladder if x['elo'] is not None), None), description=described)
+    described = next((a['model'] for a in agents if a.get('model')), None) or ladders.describe(row)
+    row = dict(row, ranked=bool(seasons), seasons=seasons, ladder=ladder,
+               best=next((x for x in ladder if x['elo'] is not None), None), description=described)
+    if any(a.get('playable') for a in agents):
+        # Its ladder Agents are offered on the play page (apps/gameplay catalog), whatever static specs say.
+        row.update(playable=True, reasons=dict(row.get('reasons') or {}, playable=['unified_ladder_agent']))
+    return row
 
 
 def _board(evidence, warnings):

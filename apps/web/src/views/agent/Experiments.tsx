@@ -1,18 +1,24 @@
 import {Link, useParams, useSearchParams} from 'react-router-dom'
-import {type Obj, useV1, enc, fmt, when, ErrorBox, Json} from './shared'
+import {type Obj, useV1, enc, fmt, when, ErrorBox, Json, useSort} from './shared'
 import {modelName, semantics} from './Models'
 import {JobStatus} from './Jobs'
 
 export function ExperimentList(){
- const r=useV1('/experiments'),jobs=useV1('/jobs')
+ const r=useV1('/experiments'),jobs=useV1('/jobs');const [params,setParams]=useSearchParams();const q=params.get('q')??''
+ const all:Obj[]=jobs.data?.jobs??[]
  // Experiments created by Jobs need no directory; they are listed by their slug.
  const named=new Set((r.data?.experiments??[]).map((e:Obj)=>e.id))
- const fromJobs=[...new Set<string>((jobs.data?.jobs??[]).map((j:Obj)=>j.experiment).filter((x:string|null)=>x&&!named.has(x)))].map(id=>({id,modified:Math.max(...jobs.data!.jobs.filter((j:Obj)=>j.experiment===id).map((j:Obj)=>j.created)),arms:[],reports:[],has_assessment:false,jobs_only:true}))
- const rows:Obj[]=[...(r.data?.experiments??[]),...fromJobs].sort((a,b)=>b.modified-a.modified)
- const count=(id:string)=>(jobs.data?.jobs??[]).filter((j:Obj)=>j.experiment===id).length
- return <><div className="aw-toolbar"><h1>实验</h1><small>只读外部实验目录 · 报告与评估按原始记录展示</small></div><ErrorBox text={r.error} retry={r.retry}/>{!r.data&&!r.error&&<p role="status">加载实验…</p>}
- {r.data&&<div className="aw-table"><table><thead><tr><th>实验</th><th>更新时间</th><th>训练 arm</th><th>平台任务</th><th>报告</th><th>评估</th></tr></thead><tbody>{rows.map(e=><tr key={e.id}><td><Link to={'/experiments/'+enc(e.id)}>{e.id}</Link>{e.jobs_only&&<small>仅平台任务</small>}</td><td>{when(e.modified)}</td><td>{e.arms.length}</td><td>{count(e.id)||'—'}</td><td>{e.reports.length?e.reports.length+' 份':'—'}</td><td>{e.has_assessment?'有':'—'}</td></tr>)}</tbody></table></div>}
- {r.data&&!rows.length&&<p>暂无实验目录</p>}</>
+ const fromJobs=[...new Set<string>(all.map((j:Obj)=>j.experiment).filter((x:string|null)=>x&&!named.has(x)))].map(id=>({id,modified:Math.max(...all.filter((j:Obj)=>j.experiment===id).map((j:Obj)=>j.created)),arms:[],reports:[],has_assessment:false,jobs_only:true}))
+ const of=(id:string)=>all.filter((j:Obj)=>j.experiment===id)
+ const count=(id:string)=>of(id).length
+ const latest=(id:string)=>of(id).sort((a,b)=>b.created-a.created)[0]
+ const sorting=useSort<Obj>(params,setParams,{name:e=>e.id,modified:e=>e.modified,arms:e=>e.arms.length||null,jobs:e=>count(e.id)||null,reports:e=>e.reports.length||null},'modified')
+ const rows:Obj[]=sorting.sort([...(r.data?.experiments??[]),...fromJobs].filter(e=>e.id.toLowerCase().includes(q.toLowerCase())))
+ function search(v:string){const p=new URLSearchParams(params);if(v)p.set('q',v);else p.delete('q');setParams(p,{replace:true})}
+ return <><div className="aw-toolbar"><h1>实验</h1><small>一个实验 = 一个研究问题下的一组训练任务与报告；点进去看报告、产出模型和任务曲线</small></div><ErrorBox text={r.error} retry={r.retry}/>{!r.data&&!r.error&&<p role="status">加载实验…</p>}
+ {r.data&&<><div className="aw-toolbar"><input aria-label="搜索实验" placeholder="实验名" value={q} onChange={e=>search(e.target.value)}/><small>{rows.length} 个实验 · 点击表头排序</small><Link className="button-link" to="/jobs/new">新建任务</Link></div>
+ <div className="aw-table"><table><thead><tr>{sorting.th('name','实验')}{sorting.th('modified','更新时间')}<th>最近任务</th>{sorting.th('jobs','平台任务')}{sorting.th('arms','训练 arm')}{sorting.th('reports','报告')}<th>评估</th></tr></thead><tbody>{rows.map(e=>{const j=latest(e.id);return <tr key={e.id}><td><Link to={'/experiments/'+enc(e.id)}>{e.id}</Link>{e.jobs_only&&<small>只有平台任务，没有实验目录</small>}</td><td>{when(e.modified)}</td><td>{j?<><JobStatus status={j.status}/><small>{j.name}</small></>:'—'}</td><td>{count(e.id)||'—'}</td><td>{e.arms.length||'—'}</td><td>{e.reports.length?e.reports.length+' 份':'—'}</td><td>{e.has_assessment?'有':'—'}</td></tr>})}</tbody></table></div>
+ {!rows.length&&<p>{q?'没有匹配的实验':'暂无实验目录'}</p>}</>}</>
 }
 
 export function ExperimentDetail({season}:{season:string}){

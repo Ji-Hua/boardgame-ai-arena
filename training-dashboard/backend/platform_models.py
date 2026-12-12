@@ -386,7 +386,8 @@ class ModelIndex:
         analysis_blockers = list(blockers)
         if architecture not in ("cnn", "mlp"):
             analysis_blockers.append("unsupported_or_unknown_architecture")
-        if metadata.get("observation_version") not in ("dqn_obs_v1", "dqn_obs_cnn_v1"):
+        # The Lab encodes with the checkpoint's own observation (runtime/inference/dqn.py), distance planes included.
+        if metadata.get("observation_version") not in ("dqn_obs_v1", "dqn_obs_cnn_v1", "dqn_obs_cnn_v2"):
             analysis_blockers.append("unsupported_or_unknown_observation")
         if metadata.get("action_space_version") != "dqn_action_v1" or metadata.get("action_count") != 209:
             analysis_blockers.append("unsupported_or_unknown_action_space")
@@ -424,6 +425,8 @@ class ModelIndex:
         research_blockers = list(analysis_blockers)
         if architecture != "cnn":
             research_blockers.append("research_play_requires_cnn")
+        if metadata.get("observation_version") != "dqn_obs_cnn_v1":  # runtime/service/research.py loads v1 only
+            research_blockers.append("research_play_requires_obs_cnn_v1")
         if semantics not in ("policy_logits", "q_values"):
             research_blockers.append("unsupported_output_semantics")
         if not any(entry["source"]["kind"] == "catalog" for entry in group):
