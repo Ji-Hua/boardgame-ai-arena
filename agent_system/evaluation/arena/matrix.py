@@ -73,6 +73,11 @@ def play_blocks(tasks, max_plies, seed, games):
     if batcher is None:
         raise RuntimeError("play_blocks needs a batched worker (worker_init(batched=True))")
 
+    # Load each Agent once, before the threads start: the definition cache is not locked, and games on separate
+    # copies of a network would never share a pass.
+    for spec in {json.dumps(s, sort_keys=True) for task in tasks for s in task[:2]}:
+        _materialized(spec)
+
     def one(task):
         with batcher.participant():
             return play_block(*task, max_plies, seed)

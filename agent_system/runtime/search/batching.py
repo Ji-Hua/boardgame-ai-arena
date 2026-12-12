@@ -110,7 +110,7 @@ class Batcher:
             self._flush_if_idle()
             while not request.done:
                 self._cv.wait()
-            self._running += 1
+            # counted as running again by the pass that answered it (see _flush_if_idle)
         if request.error is not None:
             raise request.error
         return request.result
@@ -133,6 +133,9 @@ class Batcher:
                     request.error = exc
             for request in requests:
                 request.done = True
+            # The answered games run again from now on, before they wake: otherwise the first one to wake would
+            # find nobody else running and send its next request alone.
+            self._running += len(requests)
         self._cv.notify_all()
 
     @staticmethod
