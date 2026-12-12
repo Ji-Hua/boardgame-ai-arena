@@ -10,6 +10,11 @@ succeeds: ``arena:<gate id>`` (gate evaluation, published as a ladder season), `
 what was queued, or why not, in ``follow_ups``. Registration itself always happens and is not a step; promotion
 is never automatic.
 
+Every training Job is also calibrated by default (``spec.calibrate``; submit ``"calibrate": false`` to opt out):
+once it succeeds, its final checkpoint is evaluated under the calibration protocol (``CALIBRATION``) as argmax and,
+when it has a usable value head, PUCT100/PUCT400; configurations already in a complete calibration season are
+skipped by the Job itself. The result is published as a season and joins the unified ladder.
+
 Layout under ``<data root>/jobs``:
   jobs.sqlite              Job records
   <id>/job.json            container-facing specification (mounted read-only)
@@ -60,6 +65,8 @@ DEFAULTS = dict(gpu=dict(cpus=6, memory_gb=24, timeout_h=12), cpu=dict(cpus=4, m
 PRIORITY = (-10, 10)
 MAX_AFTER = 20
 MAX_STEPS = 5
+CALIBRATION = 'calib-v1'
+CALIBRATION_RESOURCES = dict(cpus=8, memory_gb=16, timeout_h=24)
 GATE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}\Z')
 STEP_ENTRYPOINTS = dict(arena='run_arena_matrix', diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints',
                         holdout='evaluate_holdout')
@@ -167,6 +174,8 @@ class Controller:
                     source=dict(ref=payload.get('source') or self.source_ref, commit=commit))
         if steps:
             spec['on_success'] = steps
+        if meta['kind'] == 'train' and payload.get('calibrate', True) is not False:
+            spec['calibrate'] = True
         if isinstance(payload.get('_parent'), dict):
             spec['parent'] = payload['_parent']
         if after:  # prerequisites only exist before this Job, so the graph cannot have a cycle
@@ -221,10 +230,11 @@ class Controller:
         """Queue each on_success step on the final registered checkpoint; never fail the parent."""
         steps = job['spec'].get('on_success') or ([f"arena:{job['spec']['follow_up']['gate']}"]
                                                   if job['spec'].get('follow_up', {}).get('gate') else [])
-        if not steps:
+        calibrate = bool(job['spec'].get('calibrate'))
+        if not steps and not calibrate:
             return None
         if not registered:
-            return [dict(step=step, error='no registered checkpoint') for step in steps]
+            return [dict(step=step, error='no registered checkpoint') for step in steps + (['calibrate'] if calibrate else [])]
         sha, results = registered[-1], []
         for step in steps:
             kind, _, argument = step.partition(':')
@@ -253,7 +263,30 @@ class Controller:
                 continue
             log.info('queued %s %s after %s', step, follow['id'], job['id'])
             results.append(dict(step=step, id=follow['id']))
+        if calibrate:
+            results.append(self._calibrate(job, sha))
         return results
+
+    def _calibrate(self, job, sha):
+        """Queue the calibration of a trained checkpoint: the parent's commit when it has the protocol, else the
+        current source ref, so that every calibration season uses the same protocol and book."""
+        commit = job['spec']['source']['commit']
+        try:
+            self.git.show(commit, f'agent_system/evaluation/arena/gates/{CALIBRATION}.json')
+        except KeyError:
+            commit = self.source_ref
+        name = job['name'] or sha[:12]
+        try:
+            follow = self.submit(dict(entrypoint='run_arena_matrix', name=f'{name[:70]}-calib', experiment=job['experiment'],
+                                      source=commit, project_id=job.get('project_id', LEGACY_PROJECT),
+                                      priority=job.get('priority', 0), resources=CALIBRATION_RESOURCES,
+                                      config=dict(candidates=[sha], names={sha: name}, gate=CALIBRATION, workers=8, calibrate=True),
+                                      _parent=dict(id=job['id'], step='calibrate')))
+        except Exception as exc:
+            log.exception('calibration after %s could not be queued', job['id'])
+            return dict(step='calibrate', error=str(exc))
+        log.info('queued calibration %s after %s', follow['id'], job['id'])
+        return dict(step='calibrate', id=follow['id'])
 
     @staticmethod
     def _priority(value):

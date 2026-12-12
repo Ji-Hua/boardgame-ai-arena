@@ -65,6 +65,23 @@ it('sends the chosen on_success steps for training Jobs',async()=>{
  const body=JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string)
  expect(body.on_success).toEqual(['arena:gate-v2','arena:gate-v1','evaluate'])
  expect(body.follow_up).toBeUndefined()
+ expect(body.calibrate).toBeUndefined()  // calibration is on by default; only an opt-out is sent
+})
+
+it('lets a training Job opt out of calibration and shows the queued calibration',async()=>{
+ const calls=mock({'/api/v1/jobs/entrypoints':()=>({source_ref:'feature/x',source_commit:commit,image:'img',entrypoints:{train_dqn:{title:'DQN',kind:'train',gpu:true,format:'yaml',templates:[],description:'d'}}}),'/api/v1/jobs':()=>({...job,status:'queued'}),
+  '/api/v1/jobs/job-1':()=>({...job,status:'succeeded',events:[],run_id:'job-1',run_files:[],checkpoints:[],diagnoses:[],spec:{...job.spec,calibrate:true},follow_ups:[{step:'calibrate',id:'job-3'}]}),
+  '/api/v1/jobs/job-1/metrics':()=>({status:'succeeded',metrics:[],alerts:[]})})
+ at('/jobs/new')
+ fireEvent.change(await screen.findByLabelText('任务配置'),{target:{value:'episodes: 1\n'}})
+ const box=screen.getByRole('checkbox',{name:/统一校准 calib-v1/}) as HTMLInputElement
+ expect(box.checked).toBe(true)
+ fireEvent.click(box)
+ fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
+ await waitFor(()=>expect(calls.some(c=>c.init?.method==='POST')).toBe(true))
+ expect(JSON.parse(calls.find(c=>c.init?.method==='POST')!.init!.body as string).calibrate).toBe(false)
+ cleanup();at('/jobs/job-1')
+ expect((await screen.findByRole('link',{name:'统一校准 calib-v1'})).getAttribute('href')).toBe('/jobs/job-3')
 })
 
 it('links the Jobs queued on success and the parent of a step',async()=>{

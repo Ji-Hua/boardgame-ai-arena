@@ -178,6 +178,41 @@ class JobEntrypointTests(unittest.TestCase):
         self.assertEqual(d2d3['agents'], expected)
         self.assertEqual(pilot['agents'], expected)
 
+    def test_calibration_fixes_configurations_and_skips_rated_ones(self):
+        from unittest import mock
+        root = Path(self.tmp.name)
+        a, b = 'a' * 64, 'b' * 64
+        season = root / 'arena' / 'job-calib'
+        season.mkdir(parents=True)
+        rated = [dict(id='old-argmax', algo=dict(type='dqn', params=dict(checkpoint='/elsewhere/a.pt', sha256=a, device='cuda'))),
+                 dict(id='old-puct100', algo=dict(type='mcts', params=dict(checkpoint='/x', sha256=a, device='cpu', simulations=100)))]
+        (season / 'manifest.json').write_text(json.dumps(dict(roster=dict(gate='calib-v1', agents=rated))))
+        (season / 'report.json').write_text(json.dumps(dict(status='complete')))
+        gate_season = root / 'arena' / 'job-gate'  # a gate season never counts as calibrated
+        gate_season.mkdir()
+        (gate_season / 'manifest.json').write_text(json.dumps(dict(roster=dict(gate='gate-v3', agents=[
+            dict(id='b-argmax', algo=dict(type='dqn', params=dict(sha256=b)))]))))
+        (gate_season / 'report.json').write_text(json.dumps(dict(status='complete')))
+        with mock.patch.object(jobs, '_searchable', side_effect=lambda path, sha: sha == a):
+            roster, gate = jobs.gate_roster({'gate': 'calib-v1', 'calibrate': True, 'candidates': [a, b], 'names': {a: 'Ig'}}, str(root))
+        self.assertEqual([x['id'] for x in roster['agents'][:-len(gate['agents'])]], ['Ig-puct400', f'cand-{b[:12]}-argmax'])
+        self.assertEqual(roster['skipped'], ['Ig-argmax', 'Ig-puct100'])
+        self.assertEqual(roster['agents'][0]['algo']['params']['backend'], 'rust')
+        for bad in ({'gate': 'gate-v3', 'calibrate': True, 'candidates': [a]},
+                    {'gate': 'calib-v1', 'calibrate': True, 'candidates': [{'sha256': a, 'search': {'simulations': 5}}]}):
+            with self.assertRaises(ValueError):
+                jobs.gate_roster(bad, str(root))
+        events = jobs.Events(self.run_dir)
+        with mock.patch.object(jobs, '_searchable', return_value=True), mock.patch.object(jobs, 'sha256', return_value=gate['book_sha256']), \
+                mock.patch.object(jobs.subprocess, 'run') as run:
+            (season / 'manifest.json').write_text(json.dumps(dict(roster=dict(gate='calib-v1', agents=rated + [
+                dict(id='old-puct400', algo=dict(type='mcts', params=dict(sha256=a, simulations=400, backend='rust')))]))))
+            job = dict(config={'gate': 'calib-v1', 'calibrate': True, 'candidates': [a]}, data_root=str(root), resources=dict(cpus=8))
+            self.assertEqual(jobs.run_arena_matrix(job, self.run_dir, events), [])
+        run.assert_not_called()
+        logged = [json.loads(line) for line in (self.run_dir / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(logged[-1]['status'], 'skipped')
+
     def test_search_probe_validates_its_settings(self):
         events = jobs.Events(self.run_dir)
         root = Path(self.tmp.name)

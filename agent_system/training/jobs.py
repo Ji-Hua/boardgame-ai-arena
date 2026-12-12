@@ -280,15 +280,70 @@ def _candidate(item, names):
     return sha, search, name
 
 
+CALIBRATION_SEARCHES = (100, 400)
+
+
+def _behaviour(spec: dict) -> tuple:
+    """What an Agent plays: checkpoint, algorithm and search parameters (not its name, path, device or backend)."""
+    params = {k: v for k, v in (spec['algo'].get('params') or {}).items() if k not in ('checkpoint', 'device', 'backend')}
+    return spec['algo']['type'], json.dumps(params, sort_keys=True)
+
+
+def calibrated(data_root: str) -> set:
+    """Behaviours of the candidates of every complete calibration season (gate calib-*) under <data root>/arena."""
+    seen = set()
+    for path in sorted(Path(data_root, 'arena').glob('*/manifest.json')):
+        try:
+            roster = json.loads(path.read_text())['roster']
+            if not str(roster.get('gate') or '').startswith('calib-') \
+                    or json.loads((path.parent / 'report.json').read_text()).get('status') != 'complete':
+                continue
+            seen.update(_behaviour(a) for a in roster['agents'] if (a['algo'].get('params') or {}).get('sha256'))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return seen
+
+
+def _searchable(path: str, sha: str) -> bool:
+    """Whether PUCT over this network is meaningful: its value head was outcome-calibrated or trained."""
+    try:
+        from agent_system.runtime.inference.dqn import DQNInference
+        return DQNInference(path, sha, 'cpu').metadata['eval_summary'].get('value_head_status') in {'calibrated', 'trained'}
+    except Exception:
+        return False
+
+
+def _calibration_items(items: list, names: dict, data_root: str) -> list:
+    """Each checkpoint as argmax and, with a usable value head, PUCT100 and PUCT400 (Rust search)."""
+    out = []
+    for item in items:
+        sha = item if isinstance(item, str) else item.get('sha256') if isinstance(item, dict) else None
+        if not isinstance(sha, str) or len(sha) != 64 or (isinstance(item, dict) and item.get('search')):
+            raise ValueError('calibration candidates are checkpoint SHA-256 identities; the configurations are fixed')
+        base = (item.get('name') if isinstance(item, dict) else None) or names.get(sha) or f'cand-{sha[:12]}'
+        out.append(dict(sha256=sha, name=f'{base}-argmax'))
+        if _searchable(f'{data_root}/models/{sha}.pt', sha):
+            out += [dict(sha256=sha, name=f'{base}-puct{n}', search=dict(simulations=n, backend='rust')) for n in CALIBRATION_SEARCHES]
+    return out
+
+
 def gate_roster(config: dict, data_root: str) -> tuple[dict, dict]:
     """Candidate AgentSpecs plus the gate opponents, restricted to candidate-versus-gate matchups.
-    A candidate with ``search`` plays PUCT over its network (checkpoints with a calibrated or trained value head)."""
+    A candidate with ``search`` plays PUCT over its network (checkpoints with a calibrated or trained value head).
+    With ``calibrate`` the configurations are fixed (see ``_calibration_items``) and any already in a complete
+    calibration season is left out (``roster['skipped']``); the roster may then have no candidates."""
     from agent_system.evaluation.arena.books import load_gate
     gate = load_gate(config.get('gate', 'gate-v1'))
     items = config.get('candidates') or []
     if not items:
         raise ValueError('candidates must be a non-empty list of full SHA-256 identities')
     names = config.get('names') or {}
+    calibrate = bool(config.get('calibrate'))
+    if calibrate:
+        if not str(gate['id']).startswith('calib-'):
+            raise ValueError('calibrate needs a calibration protocol (calib-*)')
+        items = _calibration_items(items, names, data_root)
+    rated, skipped = calibrated(data_root) if calibrate else set(), []
     taken = {a['id'] for a in gate['agents']}
     candidates, seen = [], set()
     for item in items:
@@ -301,15 +356,28 @@ def gate_roster(config: dict, data_root: str) -> tuple[dict, dict]:
             raise ValueError(f'Candidate name collides with another agent: {identifier}')
         taken.add(identifier)
         params = dict(checkpoint=f'{data_root}/models/{sha}.pt', sha256=sha, device='cpu')
-        candidates.append(dict(id=identifier, display_name=identifier, deterministic=True, policy=dict(type='top_k', k=1),
-                               algo=dict(type='mcts', params=dict(params, **search)) if search else dict(type='dqn', params=params)))
+        spec = dict(id=identifier, display_name=identifier, deterministic=True, policy=dict(type='top_k', k=1),
+                    algo=dict(type='mcts', params=dict(params, **search)) if search else dict(type='dqn', params=params))
+        if _behaviour(spec) in rated:
+            skipped.append(identifier)
+            continue
+        candidates.append(spec)
     matchups = [[c['id'], g['id']] for c in candidates for g in gate['agents']]
-    return dict(agents=candidates + gate['agents'], matchups=matchups, gate=gate['id']), gate
+    roster = dict(agents=candidates + gate['agents'], matchups=matchups, gate=gate['id'])
+    if calibrate:
+        roster['skipped'] = skipped
+    return roster, gate
 
 
 def run_arena_matrix(job: dict, run: Path, events: Events):
     config = json.loads(job['config']) if isinstance(job['config'], str) else job['config']
     roster, gate = gate_roster(config, job['data_root'])
+    skipped = roster.pop('skipped', None)
+    if skipped:
+        events.emit('calibration', skipped=skipped, reason='already in a complete calibration season')
+    if len(roster['agents']) == len(gate['agents']):
+        events.emit('arena', status='skipped', reason='every configuration is already calibrated')
+        return []
     if gate.get('book_sha256') and sha256(Path(gate['book'])) != gate['book_sha256']:
         raise ValueError(f"The {gate['id']} book does not match its protocol SHA-256 (published by the release hook)")
     path = run / 'arena-roster.json'

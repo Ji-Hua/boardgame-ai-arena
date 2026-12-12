@@ -75,6 +75,7 @@ class ControllerTests(unittest.TestCase):
 
     def submit(self, entrypoint='train_dqn', **extra):
         config = YAML if entrypoint == 'train_dqn' else {'checkpoints': ['a' * 64], 'opponents': []}
+        extra.setdefault('calibrate', False)  # calibration has its own tests below
         return self.controller.submit(dict(entrypoint=entrypoint, config=config, **extra))
 
     def finish(self, job, code=0):
@@ -380,6 +381,28 @@ class ControllerTests(unittest.TestCase):
             self.assertNotIn('on_success', child['spec'])  # steps do not chain further
         self.assertEqual(children['diagnose']['name'], 'cand-diagnose')
         self.assertEqual(self.controller.detail(job['id'])['follow_ups'], follow_ups)
+
+    def test_training_jobs_are_calibrated_by_default(self):
+        job = self.submit(name='cand', experiment='exp-4', priority=3, calibrate=True, on_success=['diagnose'])
+        self.assertTrue(job['spec']['calibrate'])
+        default, opted_out = self.controller.submit(dict(entrypoint='train_dqn', config=YAML)), self.submit()
+        self.assertEqual((default['spec'].get('calibrate'), opted_out['spec'].get('calibrate')), (True, None))
+        for other in (default, opted_out):
+            self.controller.cancel(other['id'])
+        self.assertNotIn('calibrate', self.submit('evaluate_checkpoints', calibrate=True)['spec'])  # only training Jobs
+        sha = self.train_to_success(job)
+        follow_ups = self.controller.store.get(job['id'])['follow_ups']
+        self.assertEqual([f['step'] for f in follow_ups], ['diagnose', 'calibrate'])
+        child = self.controller.store.get(follow_ups[1]['id'])
+        config = json.loads(child['spec']['config'])
+        self.assertEqual((child['entrypoint'], child['name'], child['experiment'], child['priority']), ('run_arena_matrix', 'cand-calib', 'exp-4', 3))
+        self.assertEqual(config, dict(candidates=[sha], names={sha: 'cand'}, gate='calib-v1', workers=8, calibrate=True))
+        self.assertEqual((child['spec']['resources']['cpus'], child['spec']['resources']['gpu']), (8, False))
+        self.assertEqual(child['spec']['parent'], dict(id=job['id'], step='calibrate'))
+        self.assertNotIn('calibrate', child['spec'])
+        empty = self.submit(calibrate=True)
+        self.train_to_success(empty, data=None)
+        self.assertEqual(self.controller.store.get(empty['id'])['follow_ups'], [dict(step='calibrate', error='no registered checkpoint')])
 
     def test_on_success_is_skipped_without_success_or_checkpoint(self):
         failed = self.submit(on_success=['diagnose'])
