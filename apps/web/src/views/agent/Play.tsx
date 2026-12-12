@@ -35,8 +35,8 @@ export function agentTitle(a: Obj) {
 }
 const day = (t?: string | null) => t ? String(t).slice(0, 10) : null
 const eloText = (a: Obj) => typeof a.elo === 'number' ? `Elo ${Math.round(a.elo)}${typeof a.ci95 === 'number' ? ' ±' + Math.round(a.ci95) : ''}` : '未评级'
-export const TIERS = [{id: 'master', label: '大师', min: 2850}, {id: 'advanced', label: '高级', min: 2750},
-  {id: 'intermediate', label: '中级', min: 2600}, {id: 'novice', label: '初级', min: 2300}, {id: 'beginner', label: '入门', min: null}]
+export const TIERS = [{id: 'master', label: '大师', min: 1975}, {id: 'advanced', label: '高级', min: 1875},
+  {id: 'intermediate', label: '中级', min: 1725}, {id: 'novice', label: '初级', min: 1425}, {id: 'beginner', label: '入门', min: null}]
 const TIER_HINT: Record<string, string> = {master: '明显强于 Minimax D3', advanced: '与 Minimax D3 相当', intermediate: '与 Minimax D2 相当',
   novice: '会走最短路，偶尔放墙', beginner: '适合熟悉规则'}
 
@@ -225,7 +225,7 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
         {provisional && <p className="pg-note">统一校准进行中：当前分数由旧评测合并得出，仅供参考。</p>}
         {catalogData.error && <p className="pg-note">无法读取统一天梯，只列出当前批次的 Agent。</p>}
         {groups.map(g => <div key={g.id} className={'pg-group pg-tier pg-tier-' + g.id}>
-          <h3>{g.label}<small>{g.min != null ? `Elo ≥ ${g.min}` : g.id === 'beginner' ? `Elo < ${tiers.find(t => t.id === 'novice')?.min ?? 2300}` : ''}{TIER_HINT[g.id] ? ' · ' + TIER_HINT[g.id] : ''}</small></h3>
+          <h3>{g.label}<small>{g.min != null ? `Elo ≥ ${g.min}` : g.id === 'beginner' ? `Elo < ${tiers.find(t => t.id === 'novice')?.min ?? 1425}` : ''}{TIER_HINT[g.id] ? ' · ' + TIER_HINT[g.id] : ''}</small></h3>
           <div className="pg-opponents">{g.rows.map(card)}</div></div>)}
         {q && !groups.length && <p>没有匹配的对手</p>}
         {!catalog.length && <p role="status">{catalogData.data || catalogData.error ? '当前没有可对战的 Agent' : '加载 Agent…'}</p>}

@@ -32,7 +32,7 @@ def mirror(matrix):
 
 
 SHA = 'a' * 64
-D2 = spec('minimax_d2', 'minimax', {'depth': 2}, name='Minimax D2')
+D1 = spec('minimax_d1', 'minimax', {'depth': 1}, name='Minimax D1')
 
 
 class LadderTests(unittest.TestCase):
@@ -43,33 +43,33 @@ class LadderTests(unittest.TestCase):
         self.assertNotEqual(ladder.agent_key(a), ladder.agent_key(spec('x400', 'mcts', {'sha256': SHA, 'simulations': 400})))
 
     def test_unrecorded_determinism_of_a_top_1_policy_is_deterministic(self):
-        self.assertEqual(ladder.agent_key(spec('m', 'minimax', {'depth': 2}, deterministic=None)), ladder.agent_key(D2))
+        self.assertEqual(ladder.agent_key(spec('m', 'minimax', {'depth': 1}, deterministic=None)), ladder.agent_key(D1))
         self.assertNotEqual(ladder.agent_key(spec('r', 'random', k=209, deterministic=None)),
                             ladder.agent_key(spec('r', 'random', k=209, deterministic=False)))
 
-    def test_pools_seasons_into_one_rating_per_agent_anchored_on_minimax_d2(self):
+    def test_pools_seasons_into_one_rating_per_agent_anchored_on_minimax_d1(self):
         strong = spec('s-new', 'mcts', {'sha256': SHA, 'simulations': 400})
         strong_old = dict(strong, id='s-old', display_name='s-old')
         weak = spec('weak', 'greedy')
         lone = spec('lone', 'greedy', {'x': 1})
-        new = dict(season='new', agents=[agent(strong, 'neural', SHA, 1500), agent(D2, elo=1200)],
-                   matrix=mirror({'s-new': {'minimax_d2': cell(70, 30)}}))
-        old = dict(season='old', agents=[agent(strong_old, 'neural', SHA, 1900), agent(D2), agent(weak), agent(lone)],
-                   matrix=mirror({'s-old': {'minimax_d2': cell(70, 30)}, 'weak': {'minimax_d2': cell(20, 80)}}))
+        new = dict(season='new', agents=[agent(strong, 'neural', SHA, 1500), agent(D1, elo=1200)],
+                   matrix=mirror({'s-new': {'minimax_d1': cell(70, 30)}}))
+        old = dict(season='old', agents=[agent(strong_old, 'neural', SHA, 1900), agent(D1), agent(weak), agent(lone)],
+                   matrix=mirror({'s-old': {'minimax_d1': cell(70, 30)}, 'weak': {'minimax_d1': cell(20, 80)}}))
         board = ladder.build([new, old])
         rows = {r['name']: r for r in board['agents']}
         self.assertEqual(len(board['agents']), 4)
         self.assertEqual(rows['s-new']['aliases'], ['s-new', 's-old'])
         self.assertEqual((rows['s-new']['season'], rows['s-new']['games'], rows['s-new']['wins']), ('new', 200, 140))
-        self.assertAlmostEqual(rows['Minimax D2']['elo'], 2716.0)
-        self.assertGreater(rows['s-new']['elo'], 2716 + 100)
-        self.assertLess(rows['weak']['elo'], 2716 - 150)
+        self.assertAlmostEqual(rows['Minimax D1']['elo'], 1500.0)
+        self.assertGreater(rows['s-new']['elo'], 1500 + 100)
+        self.assertLess(rows['weak']['elo'], 1500 - 150)
         self.assertIsNone(rows['lone']['elo'])  # never connected to the anchor
         self.assertEqual([r['rank'] for r in board['agents'] if r['elo'] is not None], [1, 2, 3])
         self.assertGreater(rows['s-new']['ci95'], 0)
 
     def test_tiers(self):
-        self.assertEqual([ladder.tier(e)['label'] for e in (2900, 2800, 2700, 2400, 2000)], ['大师', '高级', '中级', '初级', '入门'])
+        self.assertEqual([ladder.tier(e)['label'] for e in (2000, 1900, 1800, 1500, 1000)], ['大师', '高级', '中级', '初级', '入门'])
         self.assertIsNone(ladder.tier(None))
 
     def test_describe_reads_the_scheme_and_target_from_recorded_metadata(self):

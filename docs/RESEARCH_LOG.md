@@ -231,3 +231,8 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 - What changed: a worker process now plays several games at once on threads. Their leaf evaluations go through one shared forward pass, padded to at least 16 rows. From 16 rows up, a row's CPU output no longer depends on its batch, and a check enforces this on first use. Unified calibration uses 16 games per worker; every other Job still evaluates one game at a time (#65).
 - Measured on Training, one CPU, Ig1e4 PUCT100 vs greedy, 32 openings: one game per worker took 57.9 ms per move, 16 per worker 43.5 ms (11.0 rows per pass), 32 per worker 44.8 ms (14.1 rows per pass). Trajectory hashes were identical in all three runs.
 - Ceiling: about 25%. Every evaluation still spends about 0.3 ms on encoding, Rust search and Python glue, which no batch removes on one CPU. Moving inference itself out of PyTorch is the next lever (deferred, ask first).
+
+## 2026-12-12 — unified ladder re-anchored at Minimax D1 = 1500
+
+- The unified ladder now anchors Minimax D1 = 1500 instead of Minimax D2 = 2716 (user decision). No games were replayed: the Bradley-Terry fit fixes only rating differences, so every rating moves by the same amount, 1500 − 2377.2 = −877.2. Convert older numbers with new = old − 877 (D2 2716 → 1839, D3 2798 → 1921, Ip1e4 + PUCT400 2876 → 1998). The 95% intervals are now measured relative to D1.
+- Tier thresholds moved by the same amount and were rounded: 大师 ≥ 1975, 高级 ≥ 1875, 中级 ≥ 1725, 初级 ≥ 1425. No Agent changes tier. Elo figures in earlier entries and in `documents/agent/training/alphazero-lite.md` remain on the old D2 = 2716 scale.

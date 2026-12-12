@@ -16,7 +16,8 @@ import numpy as np
 
 from .replay import _stable_hash
 
-ANCHOR_NAME, ANCHOR_ELO = 'Minimax D2', 2716.0
+# The fit fixes only differences; the anchor sets the origin (until 2026-12-12: Minimax D2 = 2716, i.e. D1 = 2377).
+ANCHOR_NAME, ANCHOR_ELO = 'Minimax D1', 1500.0
 SCALE = 400 / math.log(10)
 PRIOR_PRECISION = 1 / math.log(10) ** 2  # 400 Elo prior SD, as in the season fit
 IGNORED_PARAMS = ('checkpoint', 'device', 'backend')  # backend: same search, tree in Rust or Python
@@ -136,9 +137,9 @@ def build(seasons):
                          'strength does not depend on the book. Agents never connected to the anchor are unrated.'))
 
 
-# Strength tiers on the unified scale (Minimax D2 = 2716, D3 about 2810).
-TIERS = (('master', '大师', 2850.0), ('advanced', '高级', 2750.0), ('intermediate', '中级', 2600.0),
-         ('novice', '初级', 2300.0), ('beginner', '入门', -math.inf))
+# Strength tiers on the unified scale (Minimax D1 = 1500, D2 about 1839, D3 about 1921).
+TIERS = (('master', '大师', 1975.0), ('advanced', '高级', 1875.0), ('intermediate', '中级', 1725.0),
+         ('novice', '初级', 1425.0), ('beginner', '入门', -math.inf))
 
 
 def tier(elo):
