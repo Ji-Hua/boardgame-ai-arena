@@ -237,6 +237,42 @@ def search(position, model_id, simulations=50, c_puct=1.5):
                 Path(puct.__file__).read_bytes()).hexdigest()}}
 
 
+def analyze_search(position, model_id, simulations=400, c_puct=1.5):
+    """A PUCT Agent's decision: the network analysis of ``analyze`` plus the Rust PUCT search the Arena and play
+    Agents run (no root noise). Candidates rank as the Agent chooses -- most visits, then prior, then action
+    index -- with ``value`` = visits; the network output moves to ``network_output``."""
+    from agent_system.runtime.search import rust
+    from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator
+    entry, runner = get_runner(model_id)
+    if runner.inference.metadata["eval_summary"].get("value_head_status") not in {"calibrated", "trained"}:
+        raise ValueError("该模型没有经过真实对局校准的 Value Head。")
+    result = analyze(position, model_id)
+    config = SearchConfig(simulations=simulations, c_puct=c_puct)
+    search = {"algorithm": "puct", "backend": "rust", "simulations": simulations, "c_puct": c_puct,
+              "network_value": result["neural"]["value"]}
+    result.update(algorithm="mcts", search=search, agent_spec={**result["agent_spec"], "algo_type": "mcts", "algo_params": {
+        **result["agent_spec"]["algo_params"], "simulations": simulations, "c_puct": c_puct, "backend": "rust"}})
+    if not result["candidates"]:
+        return result
+    state = build_state(position)
+    start = time.monotonic()
+    with runner.lock:
+        searched = rust.search_batch([state], TorchEvaluator(runner.network), config)[0]
+    data = searched.details()
+    rows = {row["id"]: row for row in result["candidates"]}
+    ranked = []
+    for order, row in enumerate(data["actions"]):
+        candidate = rows[action_id(decode_action_id(row["action_index"], state.current_player))]
+        ranked.append({**candidate, "network_output": candidate["value"], "value": row["visits"], "order": order,
+                       "visits": row["visits"], "visit_probability": row["visit_probability"], "q": row["q"],
+                       "prior": row["prior"]})
+    search.update(root_value=data["root_value"], seconds=time.monotonic() - start,
+                  nodes=getattr(searched.root, "node_count", None))
+    result.update(candidates=ranked, selected_id=ranked[0]["id"],
+                  stats={**result["stats"], "seconds": result["stats"]["seconds"] + search["seconds"]})
+    return result
+
+
 def branch(position, move, model_id):
     start = time.monotonic()
     state = build_state(position)
