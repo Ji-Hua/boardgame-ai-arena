@@ -67,6 +67,7 @@ MAX_AFTER = 20
 MAX_STEPS = 5
 CALIBRATION = 'calib-v1'
 CALIBRATION_RESOURCES = dict(cpus=8, memory_gb=16, timeout_h=24)
+CALIBRATION_GAMES = 16  # games per worker with cross-game batched inference
 GATE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}\Z')
 STEP_ENTRYPOINTS = dict(arena='run_arena_matrix', diagnose='diagnose_checkpoint', evaluate='evaluate_checkpoints',
                         holdout='evaluate_holdout')
@@ -280,7 +281,8 @@ class Controller:
             follow = self.submit(dict(entrypoint='run_arena_matrix', name=f'{name[:70]}-calib', experiment=job['experiment'],
                                       source=commit, project_id=job.get('project_id', LEGACY_PROJECT),
                                       priority=job.get('priority', 0), resources=CALIBRATION_RESOURCES,
-                                      config=dict(candidates=[sha], names={sha: name}, gate=CALIBRATION, workers=8, calibrate=True),
+                                      config=dict(candidates=[sha], names={sha: name}, gate=CALIBRATION, workers=8, calibrate=True,
+                                                  games_per_worker=CALIBRATION_GAMES),
                                       _parent=dict(id=job['id'], step='calibrate')))
         except Exception as exc:
             log.exception('calibration after %s could not be queued', job['id'])
