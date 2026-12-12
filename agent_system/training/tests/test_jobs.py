@@ -401,6 +401,44 @@ class RegisteredCheckpointTests(unittest.TestCase):
 
 
 
+class ValueProbeHookTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name)
+        sha, other = 'a' * 64, 'b' * 64
+        mcts = lambda s, n, **extra: dict(id=f'{s[:4]}-{n}', algo=dict(type='mcts', params=dict(
+            checkpoint=f'/m/{s}.pt', sha256=s, simulations=n, backend='rust', **extra)))
+        self.agents = [dict(id='argmax', algo=dict(type='dqn', params=dict(checkpoint=f'/m/{sha}.pt', sha256=sha))),
+                       mcts(sha, 400), mcts(sha, 100), mcts(other, 50, value='path-v1'), mcts(other, 60, mirror=True)]
+
+    def test_probes_each_network_once_at_its_puct_budgets(self):
+        from unittest import mock
+        from agent_system.evaluation import value_probe
+        calls = []
+
+        def fake(path, suite, searches):
+            calls.append((path, suite['name'], list(searches)))
+            return dict(summary=dict(value=dict(passed=1, count=2)))
+        with mock.patch.object(value_probe, 'evaluate_checkpoint', side_effect=fake):
+            jobs.value_probes(self.agents, self.tmp.name, self.run_dir, jobs.Events(self.run_dir))
+        self.assertEqual(calls, [(f"/m/{'a' * 64}.pt", 'human-barrier', [100, 400])])
+        report = json.loads((self.run_dir / 'value-probe.json').read_text())
+        self.assertEqual(report['human-barrier/v1']['origin'], 'built-in')
+        self.assertEqual(list(report['human-barrier/v1']['models']), ['a' * 64])
+        logged = [json.loads(line) for line in (self.run_dir / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(logged[-1]['summary'], dict(value=dict(passed=1, count=2)))
+
+    def test_a_failing_probe_is_an_event_not_a_failed_job(self):
+        from unittest import mock
+        from agent_system.evaluation import value_probe
+        with mock.patch.object(value_probe, 'evaluate_checkpoint', side_effect=RuntimeError('boom')):
+            jobs.value_probes(self.agents, self.tmp.name, self.run_dir, jobs.Events(self.run_dir))
+        logged = [json.loads(line) for line in (self.run_dir / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(logged[-1]['error'], 'RuntimeError: boom')
+        self.assertFalse((self.run_dir / 'value-probe.json').exists())
+
+
 class MirrorCandidateTests(unittest.TestCase):
     def test_mirror_is_a_search_option_named_and_kept_only_when_on(self):
         sha = 'a' * 64

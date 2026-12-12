@@ -439,7 +439,37 @@ def run_arena_matrix(job: dict, run: Path, events: Events):
              for c in names for o in gate['agents'] if (cell := (report.get('matrix', {}).get(c) or {}).get(o['id']))]
     events.emit('arena', status=report.get('status'), ranking=[(r.get('id'), r.get('rank'), r.get('elo')) for r in report.get('ranking', [])],
                 cells=cells)
+    if config.get('calibrate'):
+        value_probes(roster['agents'][:len(names)], job['data_root'], run, events)
     return []
+
+
+VALUE_PROBE_SUITES = ('human-barrier/v1',)
+
+
+def value_probes(agents: list, data_root: str, run: Path, events: Events):
+    """Value suites on every searched candidate network of a calibration, at the candidates' PUCT budgets, into
+    ``value-probe.json``. Evidence beside the season: a failure is reported as an event and never fails the Job."""
+    from agent_system.evaluation import value_probe
+    networks = {}
+    for agent in agents:
+        params = agent['algo']['params']
+        if (agent['algo']['type'] == 'mcts' and params.get('algorithm', 'puct') == 'puct' and not params.get('mirror')
+                and params.get('value', 'network') == 'network'):
+            networks.setdefault(params['sha256'], dict(path=params['checkpoint'], searches=set()))['searches'].add(int(params['simulations']))
+    if not networks:
+        return
+    try:
+        reports = {}
+        for item in VALUE_PROBE_SUITES:
+            suite, origin = value_probe.load_suite(data_root, *item.split('/', 1))
+            for sha, network in networks.items():
+                report = value_probe.evaluate_checkpoint(network['path'], suite, sorted(network['searches']))
+                reports.setdefault(item, dict(origin=origin, models={}))['models'][sha] = report
+                events.emit('value_probe', suite=item, sha256=sha, summary=report['summary'])
+        (run / 'value-probe.json').write_text(json.dumps(reports, ensure_ascii=False))
+    except Exception as exc:  # the season stands without its probe
+        events.emit('value_probe', error=f'{type(exc).__name__}: {exc}')
 
 
 def diagnose_checkpoints(job: dict, run: Path, events: Events):

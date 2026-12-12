@@ -5,9 +5,12 @@ of its canonical JSON, and is never rewritten. Diagnoses record the name, versio
 suite they ran. The generators below exist to publish a suite and to give diagnoses run without a
 data root the same positions; ``load`` checks that a published file still hashes to its recorded SHA.
 
-Expectations are decided by the Rust engine only:
+Expectations of the action suites are decided by the Rust engine only:
   immediate_win  the chosen action ends the game
   block          after the chosen action the opponent has no winning pawn move
+The value suites (expectation ``value``) carry a per-position label instead: ``value`` is the sign of the
+position for the player to move and ``avoid`` lists moves the agent should not play. Those labels come from a
+recorded game and a deep search, not from the engine; they are evaluated by ``value_probe``.
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from agent_system.analysis.state import ENGINE, Position, build_state, wire_action
+from agent_system.analysis.state import ENGINE, Move, Position, build_state, to_position, wire_action
 
 GOAL = {1: 8, 2: 0}
 
@@ -51,9 +54,60 @@ def _must_block_v1():
                 yield f'seat{seat}-x{x}', position
 
 
+# Play bb6b87109b6ac6a2dde8ab7919eb6cfc (2026-12-12): a human (P1) beat PUCT400 over checkpoint 8bae4110 by
+# walling the AI's goal line (d1h f1h h1h b1h, then a2v b3h d3h f3h). Moves in board notation, P1 first.
+HUMAN_BARRIER_GAME = (
+    "e2 e8 e3 e7 e4 e6 e5 e4 e6 e3 e7 e2 d1h d7h f1h e6v h1h c6v b1h e3 a2v a4h b3h c4h d3h e4v f3h f3 e6 d5v "
+    "e7 g3 d7 h3 d6 h4 d5 h5 c5 b6h c6 a7h b6 h6 a6 h7 a7 b8h b7 h8 c7 h9 c8 i9 d8 h9 d9").split()
+# Labels by ply (the position before that ply's move). Plies 17-26: the AI (P2) is lost after the human's h1h
+# at ply 17 -- the game outcome, and a 12800-simulation PUCT search of 8bae4110 scores every AI move below zero
+# from ply 18 -- while that checkpoint's value head still rates the AI ahead on shortest paths. Ply 16: the AI's
+# e6v let the barrier through; the deep search prefers f7h (Q +0.59 against +0.07).
+HUMAN_BARRIER_LABELS = {16: dict(avoid=["e6v"]), **{ply: dict(value=1 if ply % 2 else -1) for ply in range(17, 27)}}
+
+
+def parse_move(token, player):
+    """Board notation (``e2``, ``d1h``, ``e6v``) to a wire move for ``player``."""
+    kind = {"h": "horizontal", "v": "vertical"}.get(token[-1], "pawn")
+    square = token if kind == "pawn" else token[:-1]
+    return Move(type=kind, target=(ord(square[0]) - 97, int(square[1:]) - 1), player=player)
+
+
+def mirror_position(position):
+    """The left-right reflection, which keeps both goal rows: pawn x -> 8 - x, wall anchor x -> 7 - x."""
+    data = position.model_dump(mode='json')
+    data['pawns'] = [[8 - x, y] for x, y in data['pawns']]
+    data['walls'] = [dict(w, x=7 - w['x']) for w in data['walls']]
+    return Position.model_validate(data)
+
+
+def mirror_move(move):
+    x, y = move.target
+    return move.model_copy(update=dict(target=(8 - x if move.type == 'pawn' else 7 - x, y)))
+
+
+def _human_barrier_v1():
+    """Positions of the human barrier game (plies 16-26) and their left-right mirrors."""
+    state = ENGINE.initial_state()
+    for ply, token in enumerate(HUMAN_BARRIER_GAME, 1):
+        player = 1 if ply % 2 else 2
+        if ply in HUMAN_BARRIER_LABELS:
+            label = HUMAN_BARRIER_LABELS[ply]
+            position = Position.model_validate(to_position(state))
+            avoid = [parse_move(t, player) for t in label.get('avoid', [])]
+            for suffix, pos, moves in (('', position, avoid), ('-mirror', mirror_position(position), [mirror_move(m) for m in avoid])):
+                extra = {k: v for k, v in label.items() if k != 'avoid'}
+                if moves:
+                    extra['avoid'] = [m.model_dump(mode='json') for m in moves]
+                yield f'ply{ply}{suffix}', pos, extra
+        state = ENGINE.apply_action(state, parse_move(token, player).engine_action())
+
+
 SUITES = {
     ('immediate-win', 'v1'): ('immediate_win', 'Mover one step from its goal row: does the agent take the win?', _immediate_win_v1),
     ('must-block', 'v1'): ('block', 'Opponent one step from its goal on an open board: does the agent block?', _must_block_v1),
+    ('human-barrier', 'v1'): ('value', 'A human walls the goal line of an agent that leads on shortest paths: does the '
+                              'value head see the loss, and does the agent avoid the move that let it happen?', _human_barrier_v1),
 }
 DEFAULT = (('immediate-win', 'v1'), ('must-block', 'v1'))
 
@@ -66,7 +120,8 @@ def sha256(suite):
 def build(name, version):
     expectation, description, generate = SUITES[(name, version)]
     suite = dict(name=name, version=version, expectation=expectation, description=description,
-                 positions=[dict(id=i, position=p.model_dump(mode='json')) for i, p in generate()])
+                 positions=[dict(id=item[0], position=item[1].model_dump(mode='json'), **(item[2] if len(item) > 2 else {}))
+                            for item in generate()])
     return dict(suite, sha256=sha256(suite))
 
 
@@ -98,6 +153,8 @@ def publish(data_root, name, version):
 
 def evaluate(suite, choose):
     """Run ``choose(state) -> engine action`` on every position and check the suite expectation."""
+    if suite['expectation'] not in ('immediate_win', 'block'):
+        raise ValueError(f"{suite['name']}/{suite['version']} is a {suite['expectation']} suite; evaluate it with value_probe")
     items = []
     for row in suite['positions']:
         position = Position.model_validate(row['position'])
