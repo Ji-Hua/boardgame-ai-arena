@@ -19,7 +19,8 @@ from .experiments import Experiments
 
 # Legacy prefix -> /api/v1 prefix. The old paths keep working until every caller has moved;
 # /api/platform/models* is replaced by /api/v1/models (a superset) and has no alias.
-LEGACY = (('/api/agents/seasons', '/api/v1/seasons'), ('/api/platform/runs', '/api/v1/research/runs'),
+LEGACY = (('/api/agents/seasons', '/api/v1/seasons'), ('/api/agents/ladder', '/api/v1/ladder'),
+          ('/api/agents/lineage', '/api/v1/lineage'), ('/api/platform/runs', '/api/v1/research/runs'),
           ('/api/platform/context', '/api/v1/research/context'), ('/api/runs', '/api/v1/research/runs'),
           ('/api/summary', '/api/v1/research/summary'), ('/api/arena', '/api/v1/research/arena'),
           ('/api/mlflow', '/api/v1/research/mlflow'), ('/api/models', '/api/v1/research/catalog'))
@@ -86,15 +87,31 @@ def holdout_index(data_root):
     return index, warnings
 
 
-def _ranked(row, rankings):
+def _ranked(row, rankings, board=None):
+    """Season appearances (each with its own season-only rating) plus the unified ladder entries of the checkpoint,
+    strongest first, and its description."""
     seasons = rankings.get(row['sha256'], [])
-    return dict(row, ranked=bool(seasons), seasons=seasons)
+    agents = [a for a in (board or {}).get('agents', []) if a.get('sha256') == row['sha256']]
+    ladder = [{k: a.get(k) for k in ('id', 'season', 'name', 'algo', 'search', 'simulations', 'elo', 'ci95',
+                                    'rank', 'tier', 'games', 'wins', 'draws', 'losses')} for a in agents]
+    described = next((a['model'] for a in agents if a.get('model')), None)
+    return dict(row, ranked=bool(seasons), seasons=seasons, ladder=ladder,
+                best=next((x for x in ladder if x['elo'] is not None), None), description=described)
+
+
+def _board(evidence, warnings):
+    try:
+        return evidence.ladder()
+    except (ValueError, OSError, KeyError, RuntimeError) as exc:
+        warnings.append(f'Unified ladder unavailable: {exc}')
+        return None
 
 
 def model_listing(models, evidence):
     listing = models.listing()
     rankings, warnings = evidence.rankings()
-    rows = [_ranked(row, rankings) for row in listing['models']]
+    board = _board(evidence, warnings)
+    rows = [_ranked(row, rankings, board) for row in listing['models']]
     summary = dict(total=len(rows), **{k: sum(1 for row in rows if row.get(k)) for k in CAPABILITIES})
     return dict(listing, models=rows, summary=summary, warnings=listing['warnings'] + warnings)
 
@@ -102,7 +119,8 @@ def model_listing(models, evidence):
 def model_detail(models, evidence, sha):
     detail = models.detail(sha, verify_sha=True)
     rankings, warnings = evidence.rankings()
-    return dict(_ranked(detail, rankings), warnings=detail['warnings'] + warnings)
+    board = _board(evidence, warnings)
+    return dict(_ranked(detail, rankings, board), warnings=detail['warnings'] + warnings)
 
 
 def alias_legacy(app):

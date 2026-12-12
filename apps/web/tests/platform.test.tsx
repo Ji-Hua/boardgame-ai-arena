@@ -57,6 +57,11 @@ function mockV1(detail: object = v1Model) {
     if (url === '/api/v1/models') return reply({ models: [v1Model, unsupported], count: 2, sources: [], warnings: [], summary: { total: 2, available: 2, sha_verified: 0, analyzable: 1, playable: 0, research_playable: 0, ranked: 1, deployed: 0 } })
     if (url === `/api/v1/models/${sha}`) return reply(detail)
     if (url === `/api/v1/models/${sha}/diagnoses`) return reply({ sha256: sha, warnings: [], holdout: [{ sha256: sha, job: 'job-h', source: 'jobs/runs/job-h/holdout.json', positions: 400, strict_action_agreement: 0.6, equivalent_optimal_action_rate: 0.75, d1_agreement: 0.5, immediate_win_available: 10, immediate_win_taken: 10, cross_entropy: 1.1, dataset_sha256: 'e'.repeat(64), source_game_family: 'heldout-11' }], diagnoses: [{ source: 'experiments/e/arm/diagnoses.json', model_id: 'arm_ep1', games: 50, wins: 38, losses: 12, tactical_wins: 18, tactical_count: 18, missed_immediate_win: 0, immediate_win_available: 38 }] })
+    if (url === `/api/v1/lineage/${sha}`) return reply({ note: 'parent = init', children: [
+      { sha256: 'c'.repeat(64), known: true, label: 'Model-cccc', scheme: 'AlphaZero-lite 专家迭代', created_at: '2026-12-11T00:00:00', training_job: 'job-k', best: { elo: 2918, agent: 'K-puct400', tier: { label: '大师' } } },
+      { sha256: 'd'.repeat(64), known: true, label: 'Model-dddd', scheme: 'AlphaZero-lite 专家迭代', created_at: '2026-12-11T00:00:00', training_job: 'job-k', best: null }],
+      ancestors: [{ sha256: '9'.repeat(64), known: true, label: 'Model-9999', scheme: '策略蒸馏', created_at: '2026-10-20T00:00:00', best: null },
+        { sha256: sha, known: true, label: 'Model-0faa', scheme: 'AlphaZero-lite 专家迭代', created_at: '2026-12-10T00:00:00', training_job: 'job-p', best: { elo: 2850, agent: 'C-puct400', tier: { label: '大师' } } }] })
     if (url === '/api/v1/experiments') return reply({ experiments: [{ id: 'cnn-test', modified: 1761900000, arms: ['01-arm'], reports: ['report.md'], has_assessment: true, catalogs: [] }], warnings: [] })
     if (url === '/api/v1/experiments/cnn-test') return reply({ id: 'cnn-test', modified: 1761900000, arms: ['01-arm'], reports: [{ path: 'report.md', size: 8, truncated: false, text: '# Result' }], has_assessment: false, catalogs: [], assessment: null, files: [], models: [{ sha256: sha, aliases: ['C-resnet'], arms: ['01-arm'], architecture: 'cnn', output_semantics: 'policy_logits', ranked: true, seasons: [seasonEntry] }], warnings: [] })
     if (url === '/api/v1/research/runs') return reply({ runs: [run], count: 1, warnings: [] })
@@ -124,6 +129,16 @@ describe('research shell and URL contracts', () => {
     fireEvent.click(screen.getByRole('tab', { name: /训练来源/ }))
     expect(screen.getByRole('link', { name: 'cnn-test' }).getAttribute('href')).toBe('/experiments/cnn-test')
     expect(screen.getByRole('link', { name: runId }).getAttribute('href')).toContain('run=' + encodeURIComponent(runId))
+  })
+  it('shows the ancestry of a model, root first, and its rated descendants', async () => {
+    mockV1()
+    mount(`/models/${sha}?tab=lineage`)
+    expect(await screen.findByRole('link', { name: 'Model-9999' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Model-9999' }).getAttribute('href')).toBe('/models/' + '9'.repeat(64))
+    expect(screen.getByText('Model-0faa')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Model-cccc' })).toBeTruthy()
+    expect(screen.getByText(/Elo 2918（大师 · K-puct400）/)).toBeTruthy()
+    expect(screen.getByText(/另有 1 个未评级的 checkpoint/)).toBeTruthy()
   })
   it('marks a checkpoint saved before its training Job was cancelled', async () => {
     mockV1({ ...v1Model, evidence: [{ record: { training_job: 'job-c', experiment: 'exp-c', source_commit: 'c'.repeat(40), interrupted: true } }] })

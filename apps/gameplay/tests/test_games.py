@@ -34,6 +34,17 @@ class Evidence:
         return dict(agents=[row('minimax_d2', 'd2', params={'depth': 2}), row('greedy', 'g', algo='greedy')])
 
 
+    def ladder(self):
+        tier = dict(id='master', label='大师', min=2850.0)
+        return dict(mode='calibrated', tiers=[tier], rating='r', agents=[
+            dict(id='m-puct400', name='m-puct400', kind='neural', season='new', sha256='a' * 64, algo='mcts', search='puct',
+                 simulations=400, depth=None, elo=2900.0, ci95=20.0, rank=1, tier=tier, playable=True,
+                 model=dict(label='Model-aaaa', scheme='AlphaZero-lite', created_at='2026-12-11T00:00:00')),
+            dict(id='minimax_d2', name='Minimax D2', kind='heuristic', season='new', sha256=None, algo='minimax',
+                 search=None, simulations=None, depth=2, elo=2716.0, ci95=5.0, rank=2, tier=None, playable=True, model=None),
+            dict(id='locked', name='locked', kind='heuristic', season='new', sha256=None, algo='x', elo=None, playable=False)])
+
+
 class GameTests(unittest.TestCase):
     serialize = staticmethod(_dependencies()[0]._serialize_state)
 
@@ -118,12 +129,12 @@ class GameTests(unittest.TestCase):
         self.create()
         self.assertEqual(self.games.store.get(active['id'])['status'], 'abandoned')
 
-    def test_catalog_lists_each_playable_agent_once_newest_first(self):
-        rows = self.games.catalog()['agents']
-        self.assertEqual([(r['id'], r['season']) for r in rows],
-                         [('m-puct400', 'new'), ('minimax_d2', 'new'), ('greedy', 'old')])
-        self.assertEqual((rows[0]['algo'], rows[0]['search'], rows[0]['simulations'], rows[0]['elo']), ('mcts', 'puct', 400, 2900))
-        self.assertEqual(rows[1]['depth'], 2)
+    def test_catalog_lists_playable_agents_of_the_unified_ladder(self):
+        catalog = self.games.catalog()
+        rows = catalog['agents']
+        self.assertEqual([(r['id'], r['season']) for r in rows], [('m-puct400', 'new'), ('minimax_d2', 'new')])
+        self.assertEqual((rows[0]['elo'], rows[0]['tier']['label'], rows[0]['model']['label']), (2900.0, '大师', 'Model-aaaa'))
+        self.assertEqual((rows[1]['depth'], catalog['mode']), (2, 'calibrated'))
 
     def test_seats_may_come_from_different_seasons(self):
         g = self.games.create(CreateGame(season='s', p1='human', p2='greedy', p2_season='old'))

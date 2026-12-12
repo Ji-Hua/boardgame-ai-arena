@@ -70,7 +70,7 @@
 .pg-card-head h2 { margin: 0; }
 .pg-card-head input { min-width: 220px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); }
 .pg-group h3 { margin: 16px 0 10px; font-size: 13px; text-transform: none; letter-spacing: 0; }
-.pg-opponents { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.pg-opponents { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .pg-opponent { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; row-gap: 2px; text-align: left;
   padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface2); color: var(--text); transition: transform .12s, border-color .12s, box-shadow .12s; }
 .pg-opponent:hover { transform: translateY(-1px); border-color: var(--accent); color: var(--text); }
@@ -81,10 +81,6 @@
 .pg-opponent small { color: var(--text-muted); font-size: 12px; }
 .pg-opponent-meta { display: flex; gap: 8px; font-size: 11px; color: var(--text-muted); }
 .pg-opponent-meta em { font-style: normal; font-weight: 700; color: var(--good); }
-.pg-compact { padding: 8px 10px; }
-.pg-compact .pg-opponent-icon { width: 28px; height: 28px; grid-row: span 2; }
-.pg-all { margin-top: 16px; }
-.pg-all-toggle { border: 0; background: none; padding: 0; font-weight: 600; color: var(--accent); }
 .pg-ai-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .pg-ai-pick label { display: grid; gap: 6px; font-weight: 600; }
 .pg-ai-pick select, .pg-help select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); }
@@ -159,3 +155,19 @@ kbd { padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); bac
   .pg-layout { grid-template-columns: 1fr; }
   .pg-hero { padding: 18px; }
 }
+
+.pg-run { font-weight: 600; }
+.pg-run.pg-run-on { background: var(--pg-p1, #2f9e44); border-color: transparent; color: #fff; }
+.pg-run:not(.pg-run-on) { background: var(--accent); border-color: transparent; color: var(--accent-contrast, #fff); }
+
+/* Strength tiers of the unified ladder */
+.pg-tier { --tier: #64748b; }
+.pg-tier-master { --tier: #c2410c; }
+.pg-tier-advanced { --tier: #7c3aed; }
+.pg-tier-intermediate { --tier: #2563eb; }
+.pg-tier-novice { --tier: #059669; }
+.pg-tier h3 { display: flex; align-items: baseline; gap: 10px; font-size: 15px; }
+.pg-tier h3::before { content: ''; align-self: center; width: 10px; height: 10px; border-radius: 50%; background: var(--tier); }
+.pg-tier h3 small { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.pg-tier .pg-opponent-meta em { color: var(--tier); font-style: normal; font-weight: 600; }
+.pg-tier .pg-opponent.pg-on { box-shadow: 0 0 0 2px var(--tier); }

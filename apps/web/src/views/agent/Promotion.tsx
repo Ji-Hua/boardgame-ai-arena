@@ -19,9 +19,9 @@ export function PromotionPanel({sha,onChange}:{sha:string;onChange:()=>void}){
  const d=data.deployed
  return <div className="pf-promotion">
   <p className="pf-note">上线是一次需要人确认的决定：只追加到审计日志 <code>promotions.jsonl</code>，不改动现有阵容、champion 别名或天梯批次。条件是该 checkpoint 作为候选完成过门槛评测。</p>
-  {d&&<section className="aw-panel"><h2>已上线</h2><p>{when(d.time)} · 门槛评测批次 <Link to={'/ladder?season='+enc(d.season)}>{d.season}</Link>（{d.gate}）· 排名 {d.evidence.rank} / {d.evidence.roster_size} · Elo {fmt(d.evidence.elo,0)} · 胜 / 平 / 负 {wdl(d.evidence)}</p><blockquote>{d.note}</blockquote></section>}
+  {d&&<section className="aw-panel"><h2>已上线</h2><p>{when(d.time)} · 门槛评测批次 <Link to={'/ladder?view=season&season='+enc(d.season)}>{d.season}</Link>（{d.gate}）· 排名 {d.evidence.rank} / {d.evidence.roster_size} · Elo {fmt(d.evidence.elo,0)} · 胜 / 平 / 负 {wdl(d.evidence)}</p><blockquote>{d.note}</blockquote></section>}
   {gates.length?<div className="aw-table"><table><thead><tr><th/><th>门槛评测批次</th><th>排名</th><th>Elo</th><th>得分</th><th>胜 / 平 / 负</th><th>对各对手（胜 / 平 / 负）</th></tr></thead><tbody>
-   {gates.map(g=><tr key={g.season}><td>{!d&&<input type="radio" name="gate" aria-label={'选择 '+g.season} checked={chosen===g.season} onChange={()=>setSeason(g.season)}/>}</td><td><Link to={'/ladder?season='+enc(g.season)}>{g.season}</Link><small>{g.gate} · {when(g.published)}</small></td><td>{g.rank} / {g.roster_size}</td><td>{fmt(g.elo,0)}</td><td>{fmt(g.score,3)}<small>95% {g.ci95?`${fmt(g.ci95[0],2)}–${fmt(g.ci95[1],2)}`:'—'}</small></td><td>{wdl(g)}</td>
+   {gates.map(g=><tr key={g.season}><td>{!d&&<input type="radio" name="gate" aria-label={'选择 '+g.season} checked={chosen===g.season} onChange={()=>setSeason(g.season)}/>}</td><td><Link to={'/ladder?view=season&season='+enc(g.season)}>{g.season}</Link><small>{g.gate} · {when(g.published)}</small></td><td>{g.rank} / {g.roster_size}</td><td>{fmt(g.elo,0)}</td><td>{fmt(g.score,3)}<small>95% {g.ci95?`${fmt(g.ci95[0],2)}–${fmt(g.ci95[1],2)}`:'—'}</small></td><td>{wdl(g)}</td>
     <td><ul className="pf-samples">{Object.entries(g.opponents as Record<string,Obj>).map(([o,r])=><li key={o}>{o} · {wdl(r)}</li>)}</ul></td></tr>)}
   </tbody></table></div>:<p>这个 checkpoint 还没有完成的门槛评测。<Link to={'/jobs/new?entrypoint=run_arena_matrix&sha='+enc(sha)}>新建门槛评测任务</Link></p>}
   {(d||gates.length>0)&&<div className="pf-form">
