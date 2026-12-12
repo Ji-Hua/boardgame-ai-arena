@@ -196,6 +196,7 @@ def test_start_position_and_calibration_search_validation(tmp_path):
                 {"start_positions": {"path": str(path), "sha256": start_digest}},
                 {"start_positions": {"path": str(path), "sha256": "0" * 64, "fraction": .5}},
                 {"start_positions": {"path": str(path), "sha256": start_digest, "fraction": .5}, "calibration_data": ["x"]},
-                {"calibration_search": True, "phase": "selfplay"}):
+                {"calibration_search": True, "phase": "selfplay"},
+                {"calibration_search": True, "value_reset": True, "value_arch": {"source": "hidden", "width": 4, "path": True}}):
         with pytest.raises((ValueError, FileNotFoundError)):
             train_alphazero(cfg, dict(config, **bad), tmp_path / "unused", lambda p, r: None)

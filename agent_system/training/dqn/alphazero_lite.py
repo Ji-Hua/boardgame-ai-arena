@@ -590,6 +590,9 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     calibration_search = bool(config.get("calibration_search"))
     if calibration_search and not calibration_mode:
         raise ValueError("calibration_search applies to the calibration phase only")
+    if calibration_search and config.get("value_reset"):
+        # The search games would be played with the fresh, untrained head.
+        raise ValueError("calibration_search plays with the parent's value head; it cannot be combined with value_reset")
     if starts is not None and config.get("calibration_data") and not calibration_search:
         raise ValueError("start_positions needs games to play; stored calibration_data alone plays none")
     write_json(output / "initialization.json", {"parent_sha256": config["parent_sha256"],
