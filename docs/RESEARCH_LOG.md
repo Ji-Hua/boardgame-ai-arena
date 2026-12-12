@@ -194,3 +194,34 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 - Release `e0ef68c` (Jobs image `quoridor-train-gpu:e0ef68c`): season MCTS Agents playable by humans on the play
   page (redesigned). Twelve standard-opening games (each pair both seats) are listed on the play page for replay.
 
+## 2026-12-11 — unified ladder and calibration calib-v1
+
+- Season Elo was fitted per season with different anchors, so one Agent showed up once per season with unrelated
+  numbers. The ladder is now one rating per distinct Agent (checkpoint SHA, search parameters, policy; not name,
+  path, device or search backend), pooled over the calibration seasons, Minimax D2 = 2716
+  (`training-dashboard/backend/ladder.py`, `GET /api/v1/ladder`). Per-season ratings remain as history only.
+- Protocol `calib-v1` (`agent_system/evaluation/arena/gates/calib-v1.json`): every candidate plays the panel
+  Random, Greedy, Minimax D1/D2/D3 on 50 paired fresh openings plus the standard opening (100 games per cell).
+  Season `job-20261211-215405-dc7fbd` (source `692857c`, Rust search, 2.9 h): 13 representative checkpoints,
+  27 Agents; old MLP/CNN/PPO/architecture models kept only as representatives (user decision).
+- Result (95% CI about ±45 for candidates; only the panel links candidates, so candidates are compared through
+  their scores against the same five opponents):
+
+  | Agent | Elo | Tier |
+  |---|---|---|
+  | Ip1e4 + PUCT400 | 2876 | 大师 |
+  | Ig1e4 + PUCT400 | 2863 | 大师 |
+  | Ig1e4 + PUCT100 | 2839 | 高级 |
+  | Sg1e4 + PUCT400 | 2827 | 高级 |
+  | Minimax D3 | 2798 | 高级 |
+  | Dist3e4 + PUCT400 | 2794 | 高级 |
+  | D1e4 + PUCT400 | 2733 | 中级 |
+  | Ip1e4 argmax (no search) | 2691 | 中级 |
+  | Frozen D2 policy argmax | 2493 | 初级 |
+  | Greedy = Minimax D1 | 2377 | 初级 |
+  | CNN DQN (obs 2k) | 1829 | 入门 |
+  | MLP DQN | 1420 | 入门 |
+
+  On these fresh openings the two second-iteration students are level (difference within CI), both ahead of
+  Minimax D3 (Ig1e4 + PUCT400 wins 69 of 100 against D3); without search the best network (Ip1e4) is just below
+  Minimax D2. Tiers: 大师 ≥ 2850, 高级 ≥ 2750, 中级 ≥ 2600, 初级 ≥ 2300, 入门 below.
