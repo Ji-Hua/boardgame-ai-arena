@@ -21,7 +21,7 @@ export function DiagnosisTable({rows,source=false}:{rows:Obj[];source?:boolean})
 }
 /** on_success steps: arena:<gate>, diagnose, evaluate, each queued as its own Job on the final registered checkpoint. */
 const STEPS:[string,string][]=[['arena:gate-v3','门槛评测 gate-v3（gate-v2 开局，含同类随机 D2，看胜局与分出胜负胜率）'],['arena:gate-v2','门槛评测 gate-v2（200 对新开局，结果发布为天梯评测批次）'],['arena:gate-v1','门槛评测 gate-v1（旧协议，便于和历史批次对比）'],['diagnose','诊断（开发对局 + 探针集）'],['evaluate','固定对手评测']]
-const stepLabel=(step:string)=>step.startsWith('arena:')?'门槛评测 '+step.slice(6):step.startsWith('holdout:')?'留出集评测 '+step.slice(8):step==='diagnose'?'诊断':step==='evaluate'?'评测':step
+const stepLabel=(step:string)=>step==='calibrate'?'统一校准 calib-v1':step.startsWith('arena:')?'门槛评测 '+step.slice(6):step.startsWith('holdout:')?'留出集评测 '+step.slice(8):step==='diagnose'?'诊断':step==='evaluate'?'评测':step
 const pct=(v:unknown)=>typeof v==='number'?(v*100).toFixed(1)+'%':'—'
 /** D2 holdout agreement rows (evaluate_holdout). Rates are of the argmax action under the legal mask. */
 export function HoldoutTable({rows,source=false}:{rows:Obj[];source?:boolean}){
@@ -37,12 +37,12 @@ function HoldoutUses({job}:{job:Obj}){
  return <p className="pf-prereq">这个留出集已被 {uses.length} 个评测任务使用{uses.length?'：':''}{uses.slice(0,10).map((u,i)=><span key={u}>{i?'、':''}<Link to={'/jobs/'+enc(u)}>{u}</Link></span>)}{uses.length>10?' …':''}。用得越多，越不能当独立结论；不要据此挑选 checkpoint。</p>
 }
 /** Older records stored the gate as follow_up.gate. */
-const jobSteps=(spec:Obj):string[]=>spec.on_success??(spec.follow_up?.gate?['arena:'+spec.follow_up.gate]:[])
+const jobSteps=(spec:Obj):string[]=>[...(spec.on_success??(spec.follow_up?.gate?['arena:'+spec.follow_up.gate]:[])),...(spec.calibrate?['calibrate']:[])]
 function OnSuccess({job}:{job:Obj}){
  const steps=jobSteps(job.spec),done:Obj[]=job.follow_ups??[]
  if(!steps.length&&!job.spec.parent)return null
  return <p className="pf-prereq">{job.spec.parent&&<>由 <Link to={'/jobs/'+enc(job.spec.parent.id)}>{job.spec.parent.id}</Link> 成功后自动提交（{stepLabel(job.spec.parent.step)}）</>}
-  {steps.length>0&&<>成功后：{done.length?done.map((f,i)=><span key={f.step}>{i?'、':''}{f.id?<Link to={'/jobs/'+enc(f.id)}>{stepLabel(f.step)}</Link>:<>{stepLabel(f.step)}（未提交：{f.error}）</>}</span>):<>{steps.map(stepLabel).join('、')}{job.spec.on_success&&['failed','cancelled'].includes(job.status)?'（任务未成功，未提交）':''}</>}</>}</p>
+  {steps.length>0&&<>成功后：{done.length?done.map((f,i)=><span key={f.step}>{i?'、':''}{f.id?<Link to={'/jobs/'+enc(f.id)}>{stepLabel(f.step)}</Link>:<>{stepLabel(f.step)}（未提交：{f.error}）</>}</span>):<>{steps.map(stepLabel).join('、')}{['failed','cancelled'].includes(job.status)?'（任务未成功，未提交）':''}</>}</>}</p>
 }
 /** A collect_holdout result: the dataset file, its SHA-256 and what was excluded. */
 function DatasetSummary({d}:{d:Obj}){
@@ -105,7 +105,7 @@ export function JobNew(){
  const projectId=params.get('project')??'quoridor-legacy'
  const [entrypoint,setEntrypoint]=useState(params.get('entrypoint')??'train_dqn'),[template,setTemplate]=useState(''),[config,setConfig]=useState('')
  const [name,setName]=useState(''),[experiment,setExperiment]=useState(params.get('experiment')??''),[resources,setResources]=useState<Record<string,string>>({}),[source,setSource]=useState('')
- const [token,setToken]=useState(readToken),[error,setError]=useState(''),[busy,setBusy]=useState(false),[steps,setSteps]=useState<string[]>([]),[holdoutStep,setHoldoutStep]=useState('')
+ const [token,setToken]=useState(readToken),[error,setError]=useState(''),[busy,setBusy]=useState(false),[steps,setSteps]=useState<string[]>([]),[holdoutStep,setHoldoutStep]=useState(''),[calibrate,setCalibrate]=useState(true)
  const [priority,setPriority]=useState(''),[after,setAfter]=useState<string[]>(()=>(params.get('after')??'').split(',').filter(Boolean))
  const jobs=useV1('/jobs'+(params.get('project')?'?project_id='+enc(projectId):''))
  // A failed or cancelled Job can never satisfy a prerequisite, so only offer the others.
@@ -115,7 +115,7 @@ export function JobNew(){
  useEffect(()=>{if(!entry)return;setTemplate('');if(entry.format==='json'&&entry.template){const value={...entry.template};if(params.get('sha')&&Array.isArray(value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']))value[entrypoint==='run_arena_matrix'?'candidates':'checkpoints']=[params.get('sha')];if('dataset' in value&&params.get('dataset')){value.dataset=params.get('dataset');value.dataset_sha256=params.get('dataset_sha256')||null};setConfig(JSON.stringify(value,null,2))}else setConfig('')},[entrypoint,meta.data])
  useEffect(()=>{if(!template)return;const c=new AbortController();fetch('/api/v1/jobs/templates/'+enc(entrypoint)+'/'+enc(template),{signal:c.signal}).then(r=>r.ok?r.text():Promise.reject(new Error('模板读取失败'))).then(setConfig).catch(e=>{if(!c.signal.aborted)setError(String(e))});return()=>c.abort()},[template])
  async function submit(){setBusy(true);setError('');try{try{localStorage.setItem(TOKEN_KEY,token)}catch{/* optional */}
-  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,on_success:(steps.length||holdoutStep)&&entry?.kind==='train'?[...STEPS.map(([k])=>k).filter(k=>steps.includes(k)),...(holdoutStep?['holdout:'+holdoutStep]:[])]:undefined,priority:priority===''?undefined:Number(priority),after:after.length?after:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
+  const body={project_id:projectId,entrypoint,config,name:name||undefined,experiment:experiment||undefined,source:source||undefined,on_success:(steps.length||holdoutStep)&&entry?.kind==='train'?[...STEPS.map(([k])=>k).filter(k=>steps.includes(k)),...(holdoutStep?['holdout:'+holdoutStep]:[])]:undefined,calibrate:entry?.kind==='train'&&!calibrate?false:undefined,priority:priority===''?undefined:Number(priority),after:after.length?after:undefined,resources:Object.fromEntries(Object.entries(resources).filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]))}
   const job=await request('/api/v1/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Token':token},body:JSON.stringify(body)});navigate('/jobs/'+enc(job.id))}catch(e){setError(String(e))}finally{setBusy(false)}}
  return <><div className="aw-breadcrumb"><Link to="/jobs">任务</Link> / 新建</div><div className="aw-toolbar"><h1>新建任务</h1></div><ErrorBox text={meta.error} retry={meta.retry}/>{!meta.data&&!meta.error&&<p role="status">读取入口与源码版本…</p>}
  {meta.data&&<div className="pf-form"><p>所属项目：<Link to="/projects">{projectId}</Link></p>
@@ -129,6 +129,7 @@ export function JobNew(){
    <label>前置任务（全部成功后才开始；任一失败或取消则本任务取消）<select aria-label="前置任务" multiple size={Math.min(6,Math.max(2,candidates.length))} value={after} onChange={e=>setAfter([...e.target.selectedOptions].map(o=>o.value))}>{candidates.slice(0,100).map(j=><option key={j.id} value={j.id}>{j.name} · {STATUS[j.status]??j.status} · {j.id}</option>)}</select></label></div>
   <small>优先级 -10 到 10，数字大的先开始，同级按提交顺序；只决定排队顺序，不会打断运行中的任务。</small>
   {entry?.kind==='train'&&<fieldset className="pf-steps"><legend>成功后对最后注册的 checkpoint 自动提交（各自是一个 CPU 任务，沿用本任务的实验、源码和优先级）</legend>{STEPS.map(([k,label])=><label key={k} className="pf-check"><input type="checkbox" checked={steps.includes(k)} onChange={e=>setSteps(v=>e.target.checked?[...v,k]:v.filter(x=>x!==k))}/>{label}</label>)}
+   <label className="pf-check"><input type="checkbox" checked={calibrate} onChange={e=>setCalibrate(e.target.checked)}/>统一校准 calib-v1（默认开启：不搜索、PUCT100、PUCT400 对固定对手组，结果进入统一天梯；已评过的配置跳过）</label>
    <label className="pf-inline-form">留出集评测<select aria-label="成功后留出集评测" value={holdoutStep} onChange={e=>setHoldoutStep(e.target.value)}><option value="">不评测</option>{collected.map(j=><option key={j.id} value={j.id}>{j.name} · {j.id}</option>)}</select></label></fieldset>}
   <label>写入令牌<input aria-label="写入令牌" type="password" value={token} onChange={e=>setToken(e.target.value)} autoComplete="off"/></label>
   <small>训练镜像 {meta.data.image}；提交后源码固定为当时的完整 commit</small>

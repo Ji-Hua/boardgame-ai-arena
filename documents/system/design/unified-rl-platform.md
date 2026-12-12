@@ -197,6 +197,7 @@ jobs/<id>/
 - `arena:<protocol>`：生成新的不可变赛季目录；完成后出现在天梯的赛季下拉框中。
 - 晋升（`deployed`）永远是单独的、需要人确认的操作，不放在自动链里。
 - 实现情况（2026-12-06）：训练 Job 的 `on_success` 接受 `arena:<gate>`、`diagnose`、`evaluate`，成功后各自作为独立 CPU Job 跑在最后注册的 checkpoint 上，记录 `spec.parent`，父任务记录 `follow_ups`。`register_checkpoints` 总会执行，不作为步骤；不依赖 checkpoint 的串联用 `after`。
+- 自动统一校准（2026-12-11）：训练 Job 默认带 `spec.calibrate`（提交时 `"calibrate": false` 可关闭）。成功后最后注册的 checkpoint 以 calib-v1 协议评测：不搜索（argmax），以及价值头已标定或训练过时的 PUCT100、PUCT400（Rust 搜索）。已在完整校准批次中的配置由评测任务自己跳过；全部跳过时任务成功但不发布批次。父任务的源码没有 calib-v1 时用当前源码分支，保证所有校准批次协议一致。结果发布为评测批次，进入统一天梯（`GET /api/v1/ladder`）。
 
 ## 7. 诊断体系
 
