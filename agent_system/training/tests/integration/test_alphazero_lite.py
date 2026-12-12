@@ -645,6 +645,16 @@ def test_value_round_recalibrates_a_distance_plane_student_under_a_fresh_head(tm
         assert len([json.loads(line) for line in stream]) == 10
     x = torch.randn(3, 11, 9, 9)
     torch.testing.assert_close(loaded.network(x), student(x))
+    # The same value round on stored games (here the ones just saved) plays no new games.
+    files = sorted(str(f) for f in (output/'training-data').glob('games*.pt'))
+    stored = tmp_path/'stored'
+    stored.mkdir()
+    again = []
+    result = train_alphazero(cfg, dict(config, calibration_data=files), stored, lambda p, r: again.append(p))
+    report2 = json.loads((stored/'calibration.json').read_text())
+    assert report2['source'] == {'files': 2, 'games': 10, 'positions': report['train_examples'] + report['validation_examples']}
+    assert result['actor_sha256'] == actor_hash(student) and not (stored/'training-games.jsonl.gz').exists()
+    assert load_checkpoint(again[0]).network.value_arch == new
     with pytest.raises(ValueError):
         train_alphazero(cfg, dict(config, phase='selfplay'), tmp_path/'nope', lambda p, r: None)
 
@@ -665,3 +675,34 @@ def test_calibration_greedy_flag_controls_the_greedy_games():
             alphazero_lite.GreedyOpponent.select_action_id = real
         seats[flag] = len(calls)
     assert seats[True] > 0 and seats[False] == 0
+
+
+def _evaluate(evaluator, states):
+    from agent_system.runtime.search.puct import path_features
+    from agent_system.training.dqn.alphazero_lite import mask
+    inputs = lambda: (np.stack([observation(x) for x in states]), np.stack([mask(ENGINE, x) for x in states]),
+                      np.stack([path_features(x, ENGINE.topology) for x in states]))
+    return evaluator.evaluate(inputs, len(states))
+
+
+def test_mirror_averaging_is_the_mean_over_the_mirror_pair_and_mirror_equivariant():
+    from agent_system.training.dqn.distillation import reflection_permutation
+    torch.manual_seed(11)
+    network = CNNQNetwork(cnn_channels=[4], dense_width=8, value_head=True,
+                          value_arch={"source": "hidden", "width": 4, "path": True}).eval()
+    plain, mirrored = TorchEvaluator(network), TorchEvaluator(network, mirror=True)
+    perm = reflection_permutation(True, False).numpy()
+    pairs = _random_states(12, seed=9)
+    states = [state for state, _ in pairs]
+    images = [build_state(_mirror(position)) for _, position in pairs]
+    p, v = _evaluate(plain, states)
+    pm, vm = _evaluate(plain, images)
+    q, w = _evaluate(mirrored, states)
+    qm, wm = _evaluate(mirrored, images)
+    np.testing.assert_allclose(q, (p + pm[:, perm]) / 2, atol=1e-5)
+    np.testing.assert_allclose(w, (v + vm) / 2, atol=1e-5)
+    # Averaged outputs are exactly mirror-equivariant, and legal moves keep all the probability.
+    np.testing.assert_allclose(qm, q[:, perm], atol=1e-5)
+    np.testing.assert_allclose(wm, w, atol=1e-5)
+    np.testing.assert_allclose(q.sum(1), 1, atol=1e-5)
+    assert mirrored.stats['model_evaluations'] == 24 and q.shape == (12, 209) and w.shape == (12,)

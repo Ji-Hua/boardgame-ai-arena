@@ -49,12 +49,13 @@ class MCTSScorer(Scorer):
     last_result = property(lambda self: getattr(self._local, "result", None), lambda self, v: setattr(self._local, "result", v))
 
     def __init__(self, checkpoint, sha256, device="cpu", simulations=50, c_puct=1.5, max_depth=128, value="network",
-                 algorithm="puct", max_considered=16, gumbel_scale=1.0, seed=0, backend="python"):
+                 algorithm="puct", max_considered=16, gumbel_scale=1.0, seed=0, backend="python", mirror=False):
         """``value="network"`` uses the checkpoint's value head. A ``PATH_VALUES`` key keeps the network's
         policy priors and replaces leaf values with that fixed shortest-path formula (no value head needed).
         ``algorithm="gumbel"`` searches with Gumbel AlphaZero (``max_considered``, ``gumbel_scale``; c_puct is
         unused); its Gumbel noise is a function of the position and ``seed``. ``backend="rust"`` runs the same
-        search with its tree in the Rust engine (``runtime/search/rust.py``)."""
+        search with its tree in the Rust engine (``runtime/search/rust.py``). ``mirror=True`` averages every leaf
+        evaluation with its left-right mirror image (network values only)."""
         if algorithm not in ALGORITHMS:
             raise ValueError(f"algorithm must be one of {ALGORITHMS}")
         if backend not in BACKENDS:
@@ -75,8 +76,10 @@ class MCTSScorer(Scorer):
         if value == "network":
             if self.inference.metadata["eval_summary"].get("value_head_status") not in {"calibrated", "trained"}:
                 raise ValueError("MCTS requires outcome calibration; random value heads are not supported")
-            self.evaluator = TorchEvaluator(self.inference.network, device)
+            self.evaluator = TorchEvaluator(self.inference.network, device, mirror=mirror)
         else:
+            if mirror:
+                raise ValueError("mirror averaging applies to network values only")
             if self.inference.metadata["output_semantics"] != "policy_logits":
                 raise ValueError("Path-value MCTS needs policy logits for its priors, not action values")
             self.evaluator = PathValueEvaluator(self.inference.network, value, device)

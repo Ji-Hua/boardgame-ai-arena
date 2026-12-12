@@ -487,6 +487,34 @@ def heldout_value(network, data, device):
     return value_metrics(pred, data["outcome"][ids].to(device), train_mean)
 
 
+def calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device, initial_actor, start):
+    """Value calibration on stored game rows (``calibration_data``: training-data batch files of earlier Jobs, e.g. a
+    distillation teacher's PUCT/Gumbel search games) instead of new policy-sampled games. Episode numbers stay
+    those of the source games, so the withheld validation games are whole games as in ``calibrate``."""
+    batches = [torch.load(p, map_location="cpu") for p in config["calibration_data"]]
+    keys = ("obs", "legal", "pi", "path", "distance", "outcome", "episode")
+    data = {k: torch.cat([b[k] for b in batches]) for k in keys}
+    games = len(data["episode"].unique())
+    if not len(data["episode"]):
+        raise ValueError("calibration_data holds no positions")
+    data = student_data(data, network.in_channels)
+    report = calibrate(network, data, config, device, meter)
+    if parent_head is not None:
+        report["parent_head_heldout"] = heldout_value(parent_head, data, device)
+    report["source"] = {"files": len(batches), "games": games, "positions": len(data["episode"])}
+    write_json(output / "calibration.json", report)
+    totals = Counter(games=games, training_examples=len(data["episode"]), calibration_gradient_updates=report["gradient_updates"])
+    row = {"episode": games, "updates": report["gradient_updates"], "totals": dict(totals),
+           "gpu_cuda_event_seconds": dict(meter.seconds), "seconds": time.monotonic() - start}
+    metrics_path.write_text(json.dumps(row) + "\n")
+    print(json.dumps(row), flush=True)
+    save(games, report, totals=totals, steps=report["gradient_updates"])
+    return {"status": "complete", "episodes": games, "gradient_updates": report["gradient_updates"], "totals": dict(totals),
+        "checkpoints": saved, "actor_sha256": actor_hash(network), "student_actor_sha256": {},
+        "initial_actor_sha256": initial_actor, "gpu_cuda_event_seconds": dict(meter.seconds),
+        "training_seconds": time.monotonic() - start, "diagnosis_seconds": 0., "total_wall_seconds": time.monotonic() - start}
+
+
 def train_alphazero(cfg, config, output, checkpoint_callback):
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
@@ -542,11 +570,11 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     calibration_rows = []
     students = {}
 
-    def save(episode, calibration_report=None, model=None, name=None, distillation_report=None):
+    def save(episode, calibration_report=None, model=None, name=None, distillation_report=None, totals=totals, steps=None):
         nonlocal diagnosis_seconds
         model = network if model is None else model
         path = output / "checkpoints" / (f"ep{episode:05d}-{name}.pt" if name else f"ep{episode:05d}.pt")
-        steps = distillation_report["gradient_updates"] if distillation_report else updates
+        steps = steps if steps is not None else distillation_report["gradient_updates"] if distillation_report else updates
         summary = {"output_semantics": "policy_logits", "value_semantics": "current_player_terminal_outcome",
             # A distilled student keeps the parent's calibrated value head byte for byte.
             "value_head_status": "calibrated" if calibration_mode or distillation_mode else "trained",
@@ -564,6 +592,11 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             checkpoint_callback(path, summary)
         diagnosis_seconds += time.monotonic() - before
 
+    if config.get("calibration_data"):
+        if not calibration_mode:
+            raise ValueError("calibration_data applies to the calibration phase only")
+        return calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device,
+                                initial_actor, start)
     with gzip.open(output / "training-games.jsonl.gz", "wt") as games_file, metrics_path.open("w") as metrics_file:
         for first in range(0, cfg.episodes, config["games_per_batch"]):
             count = min(config["games_per_batch"], cfg.episodes - first)

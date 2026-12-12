@@ -221,6 +221,17 @@ def registered_checkpoint(data_root, ref):
     return rows[0]['sha256']
 
 
+def stored_games(data_root, ref):
+    """The training-data batch files (game rows with outcomes) an earlier AlphaZero-lite Job saved: ``{"job": <id>}``."""
+    if not isinstance(ref, dict) or not isinstance(ref.get('job'), str) or set(ref) != {'job'} \
+            or not re.fullmatch(r'job-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}', ref['job']):
+        raise ValueError('calibration_data_from must be {"job": <Job id>}')
+    files = sorted((Path(data_root) / 'jobs' / 'runs' / ref['job'] / 'experiment' / 'training-data').glob('games*.pt'))
+    if not files:
+        raise ValueError(f'Job {ref["job"]} saved no training-data games')
+    return [str(f) for f in files]
+
+
 def train_cnn_experiment(job: dict, run: Path, events: Events):
     experiment = json.loads(job['config']) if isinstance(job['config'], str) else dict(job['config'])
     if not isinstance(experiment.get('training'), dict):
@@ -233,6 +244,9 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
         sha = registered_checkpoint(job['data_root'], az.pop('parent_from'))
         az.update(parent_checkpoint=str(Path(job['data_root']) / 'models' / f'{sha}.pt'), parent_sha256=sha)
         events.emit('parent', sha256=sha)
+    if isinstance(az, dict) and az.get('calibration_data_from') is not None:
+        az['calibration_data'] = stored_games(job['data_root'], az.pop('calibration_data_from'))
+        events.emit('calibration_data', files=len(az['calibration_data']))
     experiment['training'].setdefault('agent_id', job['id'])
     path = run / 'job-experiment.json'
     path.write_text(json.dumps(experiment, indent=2))
@@ -263,8 +277,11 @@ def _candidate(item, names):
         raise ValueError('candidates must be full SHA-256 identities or {sha256, name?, search?} objects')
     search = item.get('search')
     if search is not None:
-        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value', 'algorithm', 'backend'}:
-            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value, algorithm, backend)')
+        if not isinstance(search, dict) or 'simulations' not in search or set(search) - set(SEARCH_LIMITS) - {'value', 'algorithm', 'backend', 'mirror'}:
+            raise ValueError('search needs simulations (and optionally c_puct, max_depth, value, algorithm, backend, mirror)')
+        mirror = search.get('mirror', False)
+        if not isinstance(mirror, bool) or (mirror and search.get('value', 'network') != 'network'):
+            raise ValueError('search mirror must be a boolean, and applies to network values only')
         backend = search.get('backend', 'python')
         if backend not in SEARCH_BACKENDS:
             raise ValueError(f'search backend must be one of {SEARCH_BACKENDS}')
@@ -278,7 +295,7 @@ def _candidate(item, names):
         if search.get('value', 'network') not in SEARCH_VALUES:
             raise ValueError(f'search value must be one of {SEARCH_VALUES}')
         leaf = search.get('value')
-        search = {k: v for k, v in search.items() if k not in ('value', 'algorithm', 'backend')}
+        search = {k: v for k, v in search.items() if k not in ('value', 'algorithm', 'backend', 'mirror')}
         for key, value in search.items():
             low, high = SEARCH_LIMITS[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high \
@@ -291,11 +308,14 @@ def _candidate(item, names):
             search['algorithm'] = algorithm
         if backend != 'python':
             search['backend'] = backend
+        if mirror:  # left-right mirror averaging of every leaf evaluation; absent when off, so old keys are unchanged
+            search['mirror'] = True
     sha = item['sha256']
     name = item.get('name') or (names.get(sha) if search is None else None) or \
         f"cand-{sha[:12]}" + (f"-{'gumbel' if search.get('algorithm') == 'gumbel' else 'mcts'}{search['simulations']}"
                               + (f"-{search['value']}" if 'value' in search else '')
-                              + ('-rust' if search.get('backend') == 'rust' else '') if search else '')
+                              + ('-rust' if search.get('backend') == 'rust' else '')
+                              + ('-mirror' if search.get('mirror') else '') if search else '')
     return sha, search, name
 
 

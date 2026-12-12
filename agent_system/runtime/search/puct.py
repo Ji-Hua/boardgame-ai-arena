@@ -100,10 +100,12 @@ class TorchEvaluator:
 
     path_input = "features"  # path-aware heads read path_features
 
-    def __init__(self, network, device="cpu", meter=None):
+    def __init__(self, network, device="cpu", meter=None, mirror=False):
+        """``mirror`` averages each position's priors and value with those of its left-right mirror image (the
+        reflection that keeps both goal rows, so path features are unchanged); the network then sees two rows per leaf."""
         if getattr(network, "value_head", None) is None:
             raise ValueError("MCTS requires an explicit calibrated/trained value head")
-        self.network, self.device, self.meter = network, device, meter
+        self.network, self.device, self.meter, self.mirror = network, device, meter, bool(mirror)
         # Path-aware value heads also read shortest-path features computed by the Rust engine.
         self.topology = RuleEngine.standard().topology if getattr(network, "value_path", False) else None
         self.stats = Counter()
@@ -124,6 +126,14 @@ class TorchEvaluator:
         probs, values = self.evaluate(inputs, len(nodes))
         return list(zip(probs, values))
 
+    def _permutation(self, device):
+        """Left-right action permutation, built once per device."""
+        cache = self.__dict__.setdefault("_permutations", {})
+        if device not in cache:
+            from agent_system.training.dqn.distillation import reflection_permutation
+            cache[device] = reflection_permutation(True, False, device)
+        return cache[device]
+
     def evaluate(self, inputs, count):
         """``inputs()`` -> (observations, legal mask, path features or None), built inside the timed block.
         Returns float32 probabilities [count, ACTION_COUNT] and values [count]."""
@@ -135,10 +145,22 @@ class TorchEvaluator:
             legal = torch.from_numpy(legal).to(self.device)
             if path is not None:
                 path = torch.from_numpy(path).to(self.device)
+            if self.mirror:
+                from agent_system.training.dqn.distillation import reflect_batch
+                n = len(obs)
+                reflected, reflected_legal, _ = reflect_batch(obs, legal, torch.zeros(n, dtype=torch.long, device=obs.device), True, False)
+                obs, legal = torch.cat((obs, reflected)), torch.cat((legal, reflected_legal))
+                path = None if path is None else torch.cat((path, path))
             logits, value = self.network.forward_policy_value(obs) if path is None else self.network.forward_policy_value(obs, path)
             if not bool(torch.isfinite(logits).all()) or not bool(torch.isfinite(value).all()):
                 raise ValueError("Non-finite policy/value output")
-            probs = logits.masked_fill(~legal, -torch.inf).softmax(-1).cpu().numpy()
+            probs = logits.masked_fill(~legal, -torch.inf).softmax(-1)
+            value = value.reshape(-1)
+            if self.mirror:
+                # Mirrored action j is original action perm[j] (an involution), so perm maps the copy back.
+                probs = (probs[:n] + probs[n:][:, self._permutation(probs.device)]) / 2
+                value = (value[:n] + value[n:]) / 2
+            probs = probs.cpu().numpy()
             values = value.cpu().numpy()
         self.stats.update(model_evaluations=count, forward_batches=1,
                           inference_wall_seconds=time.monotonic() - start)
