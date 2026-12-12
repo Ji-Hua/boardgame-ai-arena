@@ -383,11 +383,16 @@ def run_arena_matrix(job: dict, run: Path, events: Events):
     path = run / 'arena-roster.json'
     path.write_text(json.dumps(roster, indent=2))
     workers = max(1, min(int(config.get('workers', 4)), int(job['resources'].get('cpus', 4))))
+    games = config.get('games_per_worker', 1)
+    if isinstance(games, bool) or not isinstance(games, int) or not 1 <= games <= 32:
+        raise ValueError('games_per_worker must be an integer in [1, 32]')
+    if games > 1 and any(a['algo']['type'] == 'mcts' and a['algo']['params'].get('backend') != 'rust' for a in roster['agents']):
+        raise ValueError('games_per_worker above 1 (cross-game batching) needs the Rust search backend for every MCTS candidate')
     events.emit('process', command='scripts/run_benchmark_matrix.py', gate=gate['id'],
                 candidates=[a['id'] for a in roster['agents'][:len(roster['agents']) - len(gate['agents'])]])
     subprocess.run([sys.executable, '-u', 'scripts/run_benchmark_matrix.py', '--roster', str(path), '--output', str(run / 'arena'),
                     '--pairs', str(gate['pairs']), '--seed', str(gate['seed']), '--max-plies', str(gate['max_plies']),
-                    '--workers', str(workers), '--book', gate['book']], check=True)
+                    '--workers', str(workers), '--book', gate['book'], '--games-per-worker', str(games)], check=True)
     report = json.loads((run / 'arena' / 'report.json').read_text())
     names = [a['id'] for a in roster['agents'][:len(roster['agents']) - len(gate['agents'])]]
     cells = [dict(candidate=c, opponent=o['id'], **{k: cell.get(k) for k in (

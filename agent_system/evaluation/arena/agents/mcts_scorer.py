@@ -1,10 +1,12 @@
 """Checkpoint-pinned search adapter (PUCT or Gumbel AlphaZero); evaluation is deterministic and memoryless."""
 import hashlib
+import threading
 
 import numpy as np
 
 from agent_system.evaluation.arena.agents.core import Scorer
 from agent_system.runtime.inference.dqn import DQNInference
+from agent_system.runtime.search import batching
 from agent_system.runtime.search.gumbel import GumbelConfig, gumbel_search_batch
 from agent_system.runtime.search.puct import PathValueEvaluator, SearchConfig, TorchEvaluator, search_batch
 from agent_system.runtime.service.agents.greedy_agent import _build_state, _engine_action_to_wire
@@ -41,6 +43,11 @@ def decision_rng(state, seed):
 
 
 class MCTSScorer(Scorer):
+    # Definitions are shared by the games a worker plays at once (cross-game batching): per-decision results
+    # belong to the thread that made the decision.
+    last_stats = property(lambda self: getattr(self._local, "stats", {}), lambda self, v: setattr(self._local, "stats", v))
+    last_result = property(lambda self: getattr(self._local, "result", None), lambda self, v: setattr(self._local, "result", v))
+
     def __init__(self, checkpoint, sha256, device="cpu", simulations=50, c_puct=1.5, max_depth=128, value="network",
                  algorithm="puct", max_considered=16, gumbel_scale=1.0, seed=0, backend="python"):
         """``value="network"`` uses the checkpoint's value head. A ``PATH_VALUES`` key keeps the network's
@@ -57,6 +64,7 @@ class MCTSScorer(Scorer):
             self._puct, self._gumbel = rust.search_batch, rust.gumbel_search_batch
         else:
             self._puct, self._gumbel = search_batch, gumbel_search_batch
+        self._local = threading.local()
         self.inference = DQNInference(checkpoint, sha256, device)
         self.algorithm, self.seed = algorithm, int(seed)
         if algorithm == "puct":
@@ -72,6 +80,10 @@ class MCTSScorer(Scorer):
             if self.inference.metadata["output_semantics"] != "policy_logits":
                 raise ValueError("Path-value MCTS needs policy logits for its priors, not action values")
             self.evaluator = PathValueEvaluator(self.inference.network, value, device)
+        if batching.active() is not None:
+            if backend != "rust":
+                raise ValueError("Cross-game batching needs the Rust search backend")
+            self.evaluator = batching.BatchedEvaluator(self.evaluator, batching.active())
         self.last_stats, self.last_result = {}, None
 
     def score(self, state):

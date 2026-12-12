@@ -55,10 +55,29 @@ def _materialized(encoded):
     return materialize_agent(parse_agent_spec(json.loads(encoded)))
 
 
-def worker_init():
+def worker_init(batched=False):
     import torch
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
+    if batched:
+        from agent_system.runtime.search import batching
+        batching.enable()
+
+
+def play_blocks(tasks, max_plies, seed, games):
+    """Blocks played ``games`` at a time in this (batched) worker; results in task order. Each game thread takes
+    part in cross-game batching (``runtime/search/batching.py``) for the whole block it plays."""
+    import concurrent.futures
+    from agent_system.runtime.search import batching
+    batcher = batching.active()
+    if batcher is None:
+        raise RuntimeError("play_blocks needs a batched worker (worker_init(batched=True))")
+
+    def one(task):
+        with batcher.participant():
+            return play_block(*task, max_plies, seed)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=games) as pool:
+        return list(pool.map(one, tasks))
 
 
 def _memoryless_deterministic(spec):

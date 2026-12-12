@@ -396,7 +396,7 @@ class ControllerTests(unittest.TestCase):
         child = self.controller.store.get(follow_ups[1]['id'])
         config = json.loads(child['spec']['config'])
         self.assertEqual((child['entrypoint'], child['name'], child['experiment'], child['priority']), ('run_arena_matrix', 'cand-calib', 'exp-4', 3))
-        self.assertEqual(config, dict(candidates=[sha], names={sha: 'cand'}, gate='calib-v1', workers=8, calibrate=True))
+        self.assertEqual(config, dict(candidates=[sha], names={sha: 'cand'}, gate='calib-v1', workers=8, calibrate=True, games_per_worker=16))
         self.assertEqual((child['spec']['resources']['cpus'], child['spec']['resources']['gpu']), (8, False))
         self.assertEqual(child['spec']['parent'], dict(id=job['id'], step='calibrate'))
         self.assertNotIn('calibrate', child['spec'])
