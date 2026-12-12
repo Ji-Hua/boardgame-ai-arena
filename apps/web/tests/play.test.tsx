@@ -68,3 +68,18 @@ it('explains that a game without credentials is only controllable from the brows
  render(<MemoryRouter initialEntries={['/play?game=g1']}><Play season="s" roster={roster}/></MemoryRouter>)
  expect(await screen.findByText(/只有创建对局的浏览器能控制这局/)).toBeTruthy()
 })
+
+it('answers the player after the player analysed the position and returned to the game',async()=>{
+ localStorage.setItem('agent-preview:g1','p-token')
+ const afterHuman=game({revision:1,actions:[{player:1,type:'pawn',target:[4,1]}],position:{...position,pawns:[[4,1],[4,8]],turn:2},legal_actions:[]})
+ const won=game({revision:2,status:'finished',winner:2,actions:[{player:1,type:'pawn',target:[4,1]},{player:2,type:'pawn',target:[4,7]}],position:{...position,pawns:[[4,1],[4,7]],turn:1},legal_actions:[]})
+ let n=0
+ const calls=mock({'/api/v1/play/g1':()=>game({}),'/api/v1/play/g1/step':()=>++n===1?afterHuman:won,'/api/v1/play/agents':()=>({agents:[]})})
+ render(<MemoryRouter initialEntries={['/play?game=g1']}><Play season="s" roster={roster}/></MemoryRouter>)
+ fireEvent.click(await screen.findByRole('button',{name:/分析当前局面/}))
+ fireEvent.click(await screen.findByRole('button',{name:'返回对局'}))
+ fireEvent.change(screen.getByLabelText('合法动作'),{target:{value:JSON.stringify({player:1,type:'pawn',target:[4,1]})}})
+ await waitFor(()=>expect(calls.filter(c=>c.url==='/api/v1/play/g1/step').length).toBe(2),{timeout:3000})
+ expect(JSON.parse(String(calls.filter(c=>c.url==='/api/v1/play/g1/step')[1].init?.body))).toEqual({revision:1})
+ expect((await screen.findAllByText('Greedy 获胜')).length).toBeGreaterThan(0)
+})

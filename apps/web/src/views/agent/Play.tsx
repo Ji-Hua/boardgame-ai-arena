@@ -150,7 +150,9 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
   const bothHuman = game?.identities.every((i: Obj) => i.kind === 'human')
   const flipped = humanSeat === 2 && !bothHuman
   const myTurn = !!game && player && actor?.kind === 'human' && !ended && !analysis
-  const thinking = !!game && !ended && actor?.kind !== 'human' && !analysis && (busy || !!game.thinking || (auto && player))
+  // Against a person the agent always answers (analysing only holds it while open); only AI-versus-AI games pause.
+  const running = humanSeat > 0 || auto
+  const thinking = !!game && !ended && actor?.kind !== 'human' && !analysis && (busy || !!game.thinking || (running && player))
 
   // Watchers follow a live game by polling; they never write.
   useEffect(() => {
@@ -159,10 +161,10 @@ export function Play({season, roster}: {season: string; roster: Obj}) {
     return () => clearTimeout(t)
   }, [game])
   useEffect(() => {
-    if (!auto || busy || !game || ended || actor?.kind === 'human' || analysis || !player) return
+    if (!running || busy || !game || ended || actor?.kind === 'human' || analysis || !player) return
     const t = setTimeout(() => void step(), humanSeat ? 250 : 600)
     return () => clearTimeout(t)
-  }, [auto, busy, game, analysis])
+  }, [running, busy, game, analysis])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.key === 'r' || e.key === 'R') && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) setOrientation(o => o === 'horizontal' ? 'vertical' : 'horizontal') }
     window.addEventListener('keydown', onKey)
