@@ -1,10 +1,13 @@
 #!/bin/sh
 # Platform release: Job controller from source $COMMIT, Training platform image, Dev entry gateway image.
 # The compose files come from the release source snapshot. Lab and gameplay use the same tested source as platform.
+# KEEP_JOBS=1 updates only the platform, Lab, gameplay and gateways while Jobs run: the Job controller keeps its
+# current source and image, so the release must not change apps/jobs or what a Job runs.
 set -eu
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+KEEP_JOBS=${KEEP_JOBS:-0}
 n=$(active_jobs)
-[ "$n" = 0 ] || { echo "refusing: $n Job(s) preparing or running; retry when idle" >&2; exit 1; }
+[ "$n" = 0 ] || [ "$KEEP_JOBS" = 1 ] || { echo "refusing: $n Job(s) preparing or running; retry when idle, or KEEP_JOBS=1 for a release that leaves the Job controller alone" >&2; exit 1; }
 
 P=$B/previous
 if [ ! -f "$P/saved" ]; then
@@ -26,6 +29,9 @@ if [ ! -d "$SRC" ]; then
 fi
 for hook in "$B"/hooks.d/*.sh; do [ -f "$hook" ] && { echo "== hook $(basename "$hook")"; . "$hook"; }; done
 
+if [ "$KEEP_JOBS" = 1 ]; then
+echo "== Job controller kept ($n Job(s) active): $(systemctl --user show quoridor-jobs -p Description --value)"
+else
 echo "== Job controller"
 sed -e "s#^WorkingDirectory=.*#WorkingDirectory=$SRC#" \
   -e "s#^Environment=PYTHONPATH=.*#Environment=PYTHONPATH=$SRC#" \
@@ -43,6 +49,7 @@ if [ -n "${SYNC_COMMAND:-}" ]; then
 fi
 mv "$UNIT.partial" "$UNIT"
 restart_jobs
+fi
 
 echo "== Training platform"
 cp "$SRC/deploy/compose.training-api.yaml" "$R/compose.training-api.yaml"
