@@ -398,3 +398,28 @@ class RegisteredCheckpointTests(unittest.TestCase):
             for bad in ({'job': 'job-a'}, {'job': 'job-x'}, {'job': 'job-a', 'student': 'lr1e-4x'}, {'jobs': 'job-a'}, 'job-a'):
                 with self.assertRaises(ValueError):
                     registered_checkpoint(root, bad)
+
+
+
+class MirrorCandidateTests(unittest.TestCase):
+    def test_mirror_is_a_search_option_named_and_kept_only_when_on(self):
+        sha = 'a' * 64
+        _, search, name = jobs._candidate(dict(sha256=sha, search=dict(simulations=100, backend='rust', mirror=True)), {})
+        self.assertEqual((search, name), (dict(simulations=100, backend='rust', mirror=True), f'cand-{sha[:12]}-mcts100-rust-mirror'))
+        _, search, _ = jobs._candidate(dict(sha256=sha, search=dict(simulations=100, mirror=False)), {})
+        self.assertEqual(search, dict(simulations=100))
+        for bad in (dict(simulations=100, mirror=1), dict(simulations=100, mirror=True, value='path-v1')):
+            with self.assertRaises(ValueError):
+                jobs._candidate(dict(sha256=sha, search=bad), {})
+
+    def test_stored_games_lists_a_jobs_training_data(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root) / 'jobs' / 'runs' / 'job-20261212-040013-2f652e' / 'experiment' / 'training-data'
+            data.mkdir(parents=True)
+            for name in ('games00065-00128.pt', 'games00001-00064.pt', 'notes.txt'):
+                (data / name).write_text('x')
+            files = jobs.stored_games(root, {'job': 'job-20261212-040013-2f652e'})
+            self.assertEqual([Path(f).name for f in files], ['games00001-00064.pt', 'games00065-00128.pt'])
+            for bad in ({'job': '../x'}, {'job': 'job-20261212-040013-000000'}, 'job-20261212-040013-2f652e'):
+                with self.assertRaises(ValueError):
+                    jobs.stored_games(root, bad)
