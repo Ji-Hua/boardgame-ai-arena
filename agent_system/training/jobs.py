@@ -207,6 +207,20 @@ def train_dqn(job: dict, run: Path, events: Events):
     return dqn_manifest(job, run)
 
 
+def registered_checkpoint(data_root, ref):
+    """Full SHA of the checkpoint an earlier Job registered: ``{"job": <id>, "student": <name>?}``. A distillation
+    Job registers one checkpoint per student (catalog id ``..._ep<N>-<student>``); other Jobs register one."""
+    if not isinstance(ref, dict) or not isinstance(ref.get('job'), str) or set(ref) - {'job', 'student'}:
+        raise ValueError('parent_from must be {"job": <Job id>, "student"?: <student name>}')
+    catalog = json.loads((Path(data_root) / 'catalog-jobs.json').read_text())
+    rows = [m for m in (catalog['models'] if isinstance(catalog, dict) else catalog) if m.get('training_job') == ref['job']]
+    if ref.get('student') is not None:
+        rows = [m for m in rows if m['id'].endswith('-' + ref['student'])]
+    if len(rows) != 1:
+        raise ValueError(f'parent_from {ref} matches {len(rows)} registered checkpoints, not one')
+    return rows[0]['sha256']
+
+
 def train_cnn_experiment(job: dict, run: Path, events: Events):
     experiment = json.loads(job['config']) if isinstance(job['config'], str) else dict(job['config'])
     if not isinstance(experiment.get('training'), dict):
@@ -214,6 +228,11 @@ def train_cnn_experiment(job: dict, run: Path, events: Events):
     output = run / 'experiment'
     experiment['output'] = str(output)
     experiment['training'].update(checkpoint_dir=str(output / 'checkpoints'), device='cuda')
+    az = experiment.get('alphazero')
+    if isinstance(az, dict) and az.get('parent_from') is not None:
+        sha = registered_checkpoint(job['data_root'], az.pop('parent_from'))
+        az.update(parent_checkpoint=str(Path(job['data_root']) / 'models' / f'{sha}.pt'), parent_sha256=sha)
+        events.emit('parent', sha256=sha)
     experiment['training'].setdefault('agent_id', job['id'])
     path = run / 'job-experiment.json'
     path.write_text(json.dumps(experiment, indent=2))
