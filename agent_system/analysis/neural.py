@@ -266,7 +266,8 @@ def analyze_search(position, model_id, simulations=400, c_puct=1.5):
         ranked.append({**candidate, "network_output": candidate["value"], "value": row["visits"], "order": order,
                        "visits": row["visits"], "visit_probability": row["visit_probability"], "q": row["q"],
                        "prior": row["prior"]})
-    search.update(root_value=data["root_value"], seconds=time.monotonic() - start,
+    # The root's own network evaluation: also for value heads whose layers ``analyze`` does not name (hidden + path)
+    search.update(root_value=data["root_value"], network_value=data["root_value"], seconds=time.monotonic() - start,
                   nodes=getattr(searched.root, "node_count", None))
     result.update(candidates=ranked, selected_id=ranked[0]["id"],
                   stats={**result["stats"], "seconds": result["stats"]["seconds"] + search["seconds"]})
