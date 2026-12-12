@@ -19,8 +19,8 @@ Each candidate position is tagged:
 * ``upset``: a neural agent lost this game to a Minimax agent, the positions where its judgement failed;
 * ``plain``: neither.
 
-Up to ``per_game`` positions are drawn from each game, then ``limit`` overall after deduplication by board
-symmetry, both times with weights favouring barrier and upset positions. The output is a JSON file whose
+Up to ``per_game`` positions are drawn from each game with weights favouring barrier and upset positions,
+then ``limit`` uniformly overall after deduplication by board symmetry. The output is a JSON file whose
 SHA-256 a training config pins.
 
     python -m agent_system.training.dqn.start_positions --data-root ~/quoridor-data --limit 20000 \\
@@ -82,7 +82,7 @@ def _straight(state):
     return (8 - state.pawn_pos(Player.P1)[1], state.pawn_pos(Player.P2)[1])
 
 
-def game_candidates(game, opening, *, min_ply=8, tail=2, barrier_gain=2, detour=4):
+def game_candidates(game, opening, *, min_ply=8, tail=2, barrier_gain=2, detour=6):
     """(ply, state, tags) for the non-terminal positions of one recorded game, replayed by the Rust engine
     from the opening book state (an illegal recorded action raises)."""
     from agent_system.analysis.state import ENGINE, Move
@@ -163,7 +163,7 @@ def _mine_blocks(task):
     return Path(run).name, items, skipped
 
 
-def mine(runs, *, protected=None, limit=20000, per_game=4, seed=2026121301, min_ply=8, barrier_gain=2, detour=4,
+def mine(runs, *, protected=None, limit=20000, per_game=4, seed=2026121301, min_ply=8, barrier_gain=2, detour=6,
          workers=1, chunk=500, progress=print):
     """Mined start positions (JSON-ready report). Runs with the same name (a Job run and its copy under
     ``arena/``) are read once."""
@@ -181,7 +181,7 @@ def mine(runs, *, protected=None, limit=20000, per_game=4, seed=2026121301, min_
         for i in range(0, len(paths), chunk):
             tasks.append((str(run), paths[i:i + chunk], blocked, options, f"{seed}-{Path(run).name}-{i}"))
     rng = random.Random(seed)
-    heap, seen, skipped, per_run = [], set(), Counter(), Counter()
+    heap, seen, skipped, per_run, pool_tags = [], set(), Counter(), Counter(), Counter()
     pool_size = 0
 
     def absorb(result):
@@ -195,7 +195,9 @@ def mine(runs, *, protected=None, limit=20000, per_game=4, seed=2026121301, min_
             seen.add(item["key"])
             pool_size += 1
             per_run[name] += 1
-            entry = (_keyed(rng, item["weight"]), pool_size, item)
+            pool_tags.update(item["tags"])
+            # The per-game draw already favours barrier and upset positions; the overall draw is uniform.
+            entry = (rng.random(), pool_size, item)
             if len(heap) < limit:
                 heapq.heappush(heap, entry)
             elif entry[0] > heap[0][0]:
@@ -219,7 +221,7 @@ def mine(runs, *, protected=None, limit=20000, per_game=4, seed=2026121301, min_
                        "weak": sorted(WEAK), "strong_baselines": sorted(STRONG_BASELINES)},
             "protected": {g: len(h) for g, h in (protected or {}).items()},
             "skipped": dict(skipped), "sources": [{"run": n, "pool_positions": per_run[n]} for n in sorted(names)],
-            "pool": pool_size, "tags": dict(tags),
+            "pool": pool_size, "pool_tags": dict(pool_tags), "tags": dict(tags),
             "positions": [{k: it[k] for k in ("position", "tags", "source")} for it in chosen]}
 
 
@@ -266,7 +268,8 @@ def main(argv=None):
     target.write_bytes(data)
     target.chmod(0o444)
     print(json.dumps({"output": str(target), "sha256": hashlib.sha256(data).hexdigest(), "positions": len(report["positions"]),
-                      "pool": report["pool"], "tags": report["tags"], "skipped": report["skipped"]}))
+                      "pool": report["pool"], "pool_tags": report["pool_tags"], "tags": report["tags"],
+                      "skipped": report["skipped"]}))
 
 
 if __name__ == "__main__":
