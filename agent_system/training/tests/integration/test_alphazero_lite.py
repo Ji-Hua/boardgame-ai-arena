@@ -609,3 +609,59 @@ def test_widened_networks_match_their_parent_and_round_trip_as_v2():
     assert result.distribution.sum() == pytest.approx(1)
     with pytest.raises(ValueError):
         widen_input(wide, 7)
+
+
+def test_value_round_recalibrates_a_distance_plane_student_under_a_fresh_head(tmp_path):
+    """Value round of the value/policy alternation: a v2 (11-plane) student with a path-only head gets a new
+    hidden + path head fitted on its own self-play games; its actor is unchanged and the old head is scored on
+    the same withheld games."""
+    from agent_system.training.dqn.alphazero_lite import widen_input
+    torch.set_num_threads(1)
+    torch.manual_seed(4)
+    old = {"source": "none", "width": 4, "path": True}
+    student = widen_input(CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True, value_arch=old), 11)
+    path = tmp_path/'student.pt'
+    save_checkpoint(path, student, model_arch='cnn', algorithm='alphazero_lite', eval_summary={'value_head_status': 'calibrated'})
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    new = {"source": "hidden", "width": 4, "path": True}
+    config = {'phase': 'calibration', 'parent_checkpoint': str(path), 'parent_sha256': digest, 'value_arch': new,
+        'value_reset': True, 'calibration_greedy': False, 'batch_seed': 42, 'rollout_seed': 711, 'random_prefix_max': 4,
+        'max_plies': 8, 'search': {'simulations': 2}, 'temperature_plies': 2, 'games_per_batch': 5,
+        'calibration_epochs': 2, 'calibration_lr': .001, 'checkpoint_episodes': [10]}
+    with pytest.raises(ValueError):  # without value_reset the parent's head must match value_arch
+        initialize(path, digest, new)
+    output = tmp_path/'value'
+    output.mkdir()
+    cfg = TrainConfig(seed=42, episodes=10, model_arch='cnn', device='cpu', batch_size=4, lr=1e-4, grad_clip_norm=1.)
+    saved = []
+    result = train_alphazero(cfg, config, output, lambda p, r: saved.append(p))
+    assert result['actor_sha256'] == actor_hash(student)
+    loaded = load_checkpoint(saved[0])
+    assert loaded.observation_version == 'dqn_obs_cnn_v2' and loaded.network.value_arch == new
+    assert loaded.eval_summary['value_head_status'] == 'calibrated'
+    report = json.loads((output/'calibration.json').read_text())
+    assert set(report['parent_head_heldout']) >= {'mse', 'zero_mse'} and report['heldout']['mse'] >= 0
+    with gzip.open(output/'training-games.jsonl.gz', 'rt') as stream:
+        assert len([json.loads(line) for line in stream]) == 10
+    x = torch.randn(3, 11, 9, 9)
+    torch.testing.assert_close(loaded.network(x), student(x))
+    with pytest.raises(ValueError):
+        train_alphazero(cfg, dict(config, phase='selfplay'), tmp_path/'nope', lambda p, r: None)
+
+
+def test_calibration_greedy_flag_controls_the_greedy_games():
+    network = CNNQNetwork(cnn_channels=[2], dense_width=8, value_head=True)
+    base = {'rollout_seed': 7, 'random_prefix_max': 0, 'max_plies': 2, 'search': {'simulations': 1},
+            'temperature_plies': 0, 'calibration_temperature': 1.}
+    from agent_system.training.dqn import alphazero_lite
+    seats = {}
+    real = alphazero_lite.GreedyOpponent.select_action_id
+    for flag in (True, False):
+        calls = []
+        alphazero_lite.GreedyOpponent.select_action_id = lambda self, *a, calls=calls: calls.append(1) or real(self, *a)
+        try:
+            collect(network, dict(base, calibration_greedy=flag), 0, 4, 'cpu', ComputeMeter('cpu'), calibration=True)
+        finally:
+            alphazero_lite.GreedyOpponent.select_action_id = real
+        seats[flag] = len(calls)
+    assert seats[True] > 0 and seats[False] == 0

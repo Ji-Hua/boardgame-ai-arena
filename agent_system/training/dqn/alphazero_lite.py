@@ -55,12 +55,20 @@ def prefix_action(engine, state, rng):
     return rng.choice(pawns if pawns and (not walls or rng.random() < .7) else walls)
 
 
-def initialize(parent_path, parent_sha256, value_arch=None):
+def initialize(parent_path, parent_sha256, value_arch=None, reset_value=False):
+    """The parent network; with ``reset_value`` its actor under a fresh ``value_arch`` value head."""
     if hashlib.sha256(Path(parent_path).read_bytes()).hexdigest() != parent_sha256:
         raise ValueError("Parent checkpoint checksum mismatch")
     parent = load_checkpoint(parent_path).network
     if not isinstance(parent, CNNQNetwork) or parent.hierarchical:
         raise ValueError("AlphaZero-lite requires the existing flat CNN policy")
+    if reset_value:
+        if value_arch is None:
+            raise ValueError("value_reset needs value_arch, the architecture of the new value head")
+        state = {k: v for k, v in parent.state_dict().items() if not k.startswith("value_head.")}
+        parent = CNNQNetwork(in_channels=parent.in_channels, cnn_channels=parent.cnn_channels,
+            action_count=parent.action_count, dense_width=parent.dense_width, activation=parent.activation)
+        parent.load_state_dict(state)
     if parent.value_head is not None:
         if value_arch is not None and normalize_value_arch(value_arch) != parent.value_arch:
             raise ValueError("value_arch differs from the parent's value head; calibrate from an actor-only checkpoint")
@@ -276,13 +284,17 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             "actor": "puct" if dual is None or dual[0] == "puct" or (dual[0] == "alternate" and index % 2 == 0) else "gumbel",
             "prefix": prefix, "opening": to_position(state), "rows": [], "actions": [],
             "seen": Counter({observation(state).tobytes(): 1}), "done": False,
-            "greedy_seat": (Player.P1 if index // 2 % 2 == 0 else Player.P2) if calibration and index % 2 == 0 else None})
+            # By default half the calibration games face Greedy; calibration_greedy false keeps them all self-play.
+            "greedy_seat": (Player.P1 if index // 2 % 2 == 0 else Player.P2)
+                if calibration and config.get("calibration_greedy", True) and index % 2 == 0 else None})
     while active := [g for g in games if not g["done"]]:
         obs = np.stack([observation(g["state"]) for g in active])
         legal = np.stack([mask(engine, g["state"]) for g in active])
         if calibration:
+            planes = obs if network.in_channels == CNN_CHANNELS else np.concatenate(
+                (obs, np.stack([distance_planes(g["state"], engine.topology) for g in active])), 1)
             with torch.inference_mode(), meter.measure("calibration_rollout_seconds"):
-                logits = network(torch.from_numpy(obs).to(device))
+                logits = network(torch.from_numpy(planes).to(device))
                 lm = torch.from_numpy(legal).to(device)
                 probabilities = (logits / config.get("calibration_temperature", .8)).masked_fill(~lm, -torch.inf).softmax(-1).cpu().numpy()
             totals.update(model_evaluations=len(active), forward_batches=1)
@@ -462,12 +474,31 @@ def calibrate(network, data, config, device, meter):
         "value_arch": network.value_arch, "value_parameters": sum(p.numel() for p in network.value_head.parameters())}
 
 
+def heldout_value(network, data, device):
+    """Value metrics of ``network``'s own head on the withheld calibration games (see calibrate)."""
+    validation = data["episode"] % 5 == 0
+    ids = torch.where(validation)[0]
+    train_mean = float(data["outcome"][~validation].mean())
+    with torch.no_grad():
+        pred = torch.cat([network.value_head(network.value_features(
+            data["obs"][ids[s:s + 4096]].to(device),
+            data["path"][ids[s:s + 4096]].to(device) if network.value_path else None)).squeeze(-1).tanh()
+            for s in range(0, len(ids), 4096)])
+    return value_metrics(pred, data["outcome"][ids].to(device), train_mean)
+
+
 def train_alphazero(cfg, config, output, checkpoint_callback):
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     rng = random.Random(config["batch_seed"])
     device, meter = cfg.device, ComputeMeter(cfg.device)
-    network = initialize(config["parent_checkpoint"], config["parent_sha256"], config.get("value_arch")).to(device).eval()
+    if config.get("value_reset") and config["phase"] != "calibration":
+        raise ValueError("value_reset applies to the calibration phase only")
+    network = initialize(config["parent_checkpoint"], config["parent_sha256"], config.get("value_arch"),
+                         reset_value=bool(config.get("value_reset"))).to(device).eval()
+    # The parent's own value head, scored on the same validation games (value_reset replaces it).
+    parent_head = initialize(config["parent_checkpoint"], config["parent_sha256"]).to(device).eval() \
+        if config.get("value_reset") else None
     initial_actor = actor_hash(network)
     if config["phase"] not in {"calibration", "selfplay", "distillation"}:
         raise ValueError(f"Unknown AlphaZero-lite phase {config['phase']!r}")
@@ -491,15 +522,16 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             if student.get("target", "puct") == "gumbel" and config.get("targets") is None:
                 raise ValueError("A Gumbel-target student needs alphazero.targets (the teacher must run both searches)")
         target_settings(config)
-    elif network.in_channels != CNN_CHANNELS:
-        # Calibration and self-play train on the stored v1 planes only.
-        raise ValueError("Distance-plane (dqn_obs_cnn_v2) networks are supported in distillation only")
+    elif network.in_channels != CNN_CHANNELS and not calibration_mode:
+        # Self-play trains on the stored v1 planes only; calibration adds the stored distance planes.
+        raise ValueError("Distance-plane (dqn_obs_cnn_v2) networks are supported in distillation and calibration only")
     if not calibration_mode:
         parent = load_checkpoint(config["parent_checkpoint"])
         if parent.eval_summary.get("value_head_status") not in {"calibrated", "trained"}:
             raise ValueError("Self-play must start from an outcome-calibrated value head")
     write_json(output / "initialization.json", {"parent_sha256": config["parent_sha256"],
         "actor_sha256": initial_actor, "value_head_zero_at_start": calibration_mode,
+        "value_reset": bool(config.get("value_reset")), "value_arch": network.value_arch,
         "parameters": sum(p.numel() for p in network.parameters())})
     optimizer = torch.optim.AdamW(network.parameters(), lr=cfg.lr, weight_decay=config.get("weight_decay", 1e-4))
     totals, visited, replay, updates, saved = Counter(), set(), None, 0, []
@@ -576,8 +608,10 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             episode = first + count
             report = None
             if calibration_mode and episode == cfg.episodes:
-                data = {k: torch.cat([b[k] for b in calibration_rows]) for k in batch}
+                data = student_data({k: torch.cat([b[k] for b in calibration_rows]) for k in batch}, network.in_channels)
                 report = calibrate(network, data, config, device, meter)
+                if parent_head is not None:
+                    report["parent_head_heldout"] = heldout_value(parent_head, data, device)
                 updates = report["gradient_updates"]
                 totals["calibration_gradient_updates"] = updates
                 write_json(output / "calibration.json", report)

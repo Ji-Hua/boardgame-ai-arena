@@ -382,3 +382,19 @@ sys.exit(jobs.main(sys.argv[1]))
 
 if __name__ == '__main__':
     unittest.main()
+
+
+
+class RegisteredCheckpointTests(unittest.TestCase):
+    def test_parent_from_resolves_one_registered_student(self):
+        import tempfile
+        from agent_system.training.jobs import registered_checkpoint
+        with tempfile.TemporaryDirectory() as root:
+            rows = [dict(id=f'run_ep04096-{name}', sha256=c * 64, training_job='job-a') for name, c in
+                    (('gumbel-lr1e-4', 'a'), ('gumbel-lr3e-4', 'b'))] + [dict(id='v_ep04096', sha256='c' * 64, training_job='job-b')]
+            (Path(root) / 'catalog-jobs.json').write_text(json.dumps(dict(models=rows)))
+            self.assertEqual(registered_checkpoint(root, {'job': 'job-a', 'student': 'gumbel-lr1e-4'}), 'a' * 64)
+            self.assertEqual(registered_checkpoint(root, {'job': 'job-b'}), 'c' * 64)
+            for bad in ({'job': 'job-a'}, {'job': 'job-x'}, {'job': 'job-a', 'student': 'lr1e-4x'}, {'jobs': 'job-a'}, 'job-a'):
+                with self.assertRaises(ValueError):
+                    registered_checkpoint(root, bad)
