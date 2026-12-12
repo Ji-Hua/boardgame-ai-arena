@@ -225,3 +225,9 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
   On these fresh openings the two second-iteration students are level (difference within CI), both ahead of
   Minimax D3 (Ig1e4 + PUCT400 wins 69 of 100 against D3); without search the best network (Ip1e4) is just below
   Minimax D2. Tiers: 大师 ≥ 2850, 高级 ≥ 2750, 中级 ≥ 2600, 初级 ≥ 2300, 入门 below.
+
+## 2026-12-11 — cross-game batched inference in the arena
+
+- What changed: a worker process now plays several games at once on threads. Their leaf evaluations go through one shared forward pass, padded to at least 16 rows. From 16 rows up, a row's CPU output no longer depends on its batch, and a check enforces this on first use. Unified calibration uses 16 games per worker; every other Job still evaluates one game at a time (#65).
+- Measured on Training, one CPU, Ig1e4 PUCT100 vs greedy, 32 openings: one game per worker took 57.9 ms per move, 16 per worker 43.5 ms (11.0 rows per pass), 32 per worker 44.8 ms (14.1 rows per pass). Trajectory hashes were identical in all three runs.
+- Ceiling: about 25%. Every evaluation still spends about 0.3 ms on encoding, Rust search and Python glue, which no batch removes on one CPU. Moving inference itself out of PyTorch is the next lever (deferred, ask first).
