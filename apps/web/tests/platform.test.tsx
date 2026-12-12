@@ -180,7 +180,7 @@ describe('research shell and URL contracts', () => {
     cleanup()
     mount('/experiments')
     expect(await screen.findByRole('link', { name: 'job-only' })).toBeTruthy()
-    expect(screen.getByText('仅平台任务')).toBeTruthy()
+    expect(screen.getByText('只有平台任务，没有实验目录')).toBeTruthy()
     cleanup()
     mount('/experiments/job-only')
     expect(await screen.findByText('此实验只有平台任务，没有外部实验目录')).toBeTruthy()

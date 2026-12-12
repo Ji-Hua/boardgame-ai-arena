@@ -15,8 +15,10 @@ class Models:
         self.verify = []
 
     def listing(self):
-        return dict(models=[dict(sha256=A, available=True, analyzable=True, playable=True, deployed=False),
-                            dict(sha256=B, available=False, analyzable=False, playable=False, deployed=False)],
+        return dict(models=[dict(sha256=A, available=True, analyzable=True, playable=False, deployed=False,
+                                 reasons=dict(playable=['no_pinned_top1_agent_spec'])),
+                            dict(sha256=B, available=False, analyzable=False, playable=False, deployed=False,
+                                 architecture='mlp', aliases=['mlp_stable'], metadata={'model_config.algorithm': 'dqn'})],
                     count=2, sources=[], warnings=['catalog warning'])
 
     def detail(self, sha, verify_sha=False):
@@ -32,7 +34,7 @@ class Evidence:
 
     def ladder(self):
         return dict(agents=[dict(id='policy-puct100', season='s1', name='policy-puct100', sha256=A, algo='mcts',
-                                 search='puct', simulations=100, elo=2800.0, ci95=20.0, rank=1, tier=dict(label='高级'),
+                                 search='puct', simulations=100, elo=2800.0, ci95=20.0, rank=1, tier=dict(label='高级'), playable=True,
                                  model=dict(label='Model-' + A[:4], scheme='策略蒸馏'))])
 
 
@@ -46,6 +48,9 @@ class PlatformV1Tests(unittest.TestCase):
         self.assertEqual(rows[B]['seasons'], [])
         self.assertEqual((rows[A]['best']['elo'], rows[A]['description']['scheme']), (2800.0, '策略蒸馏'))
         self.assertEqual((rows[B]['ladder'], rows[B]['best']), ([], None))
+        # every model is described, ladder or not; a ladder Agent makes its checkpoint playable
+        self.assertEqual((rows[B]['description']['label'], rows[B]['description']['scheme']), ('Model-' + B[:4], 'MLP DQN 强化学习'))
+        self.assertEqual((rows[A]['playable'], rows[A]['reasons']['playable'], rows[B]['playable']), (True, ['unified_ladder_agent'], False))
         self.assertEqual(result['summary']['total'], 2)
         self.assertEqual(result['summary']['ranked'], 1)
         self.assertEqual(result['summary']['playable'], 1)
