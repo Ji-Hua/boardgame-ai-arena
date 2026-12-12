@@ -4,7 +4,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from agent_system.analysis.state import ENGINE, Position, build_state
+from quoridor_engine import Player
+
+from agent_system.analysis.state import ENGINE, Position, build_state, distances, wire_action
 from agent_system.evaluation import probes
 
 
@@ -54,6 +56,34 @@ class ProbeTests(unittest.TestCase):
                 probes.load(root, 'must-block', 'v1')
             with self.assertRaises(ValueError):
                 probes.publish(root, 'must-block', 'v1')
+
+    def test_human_barrier_v1_replays_the_game_with_labels_and_mirrors(self):
+        suite = probes.build('human-barrier', 'v1')
+        self.assertEqual(suite['expectation'], 'value')
+        rows = {r['id']: r for r in suite['positions']}
+        self.assertEqual(len(rows), 22)
+        self.assertEqual([rows[f'ply{p}']['value'] for p in (17, 18, 25, 26)], [1, -1, 1, -1])
+        self.assertNotIn('value', rows['ply16'])
+        self.assertEqual(rows['ply16']['avoid'], [{'type': 'vertical', 'target': [4, 5], 'player': 2}])
+        self.assertEqual(rows['ply16-mirror']['avoid'], [{'type': 'vertical', 'target': [3, 5], 'player': 2}])
+        state = ENGINE.initial_state()  # the whole recorded game is legal and the human (P1) wins
+        for ply, token in enumerate(probes.HUMAN_BARRIER_GAME, 1):
+            state = ENGINE.apply_action(state, probes.parse_move(token, 1 if ply % 2 else 2).engine_action())
+        self.assertEqual(ENGINE.winner(state), Player.P1)
+        for ident, row in rows.items():
+            position = Position.model_validate(row['position'])
+            state = build_state(position)
+            if ident.endswith('-mirror'):
+                original = build_state(Position.model_validate(rows[ident[:-len('-mirror')]]['position']))
+                self.assertEqual(distances(state), distances(original), ident)
+            legal = [wire_action(a) for a in ENGINE.legal_actions(state)]
+            for move in row.get('avoid', []):
+                self.assertIn(move, legal, ident)
+        self.assertEqual(distances(build_state(Position.model_validate(rows['ply19']['position']))), [7, 3])
+
+    def test_action_evaluation_refuses_a_value_suite(self):
+        with self.assertRaises(ValueError):
+            probes.evaluate(probes.build('human-barrier', 'v1'), lambda state: None)
 
 
 if __name__ == '__main__':
