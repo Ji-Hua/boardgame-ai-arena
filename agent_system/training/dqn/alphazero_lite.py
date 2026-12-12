@@ -1,6 +1,8 @@
 """Outcome calibration and small-scale MCTS policy/value learning.
 
-No teacher labels, reward shaping or evaluation games enter the replay. The
+No teacher labels, reward shaping or evaluation games enter the replay. Recorded Arena games may supply
+starting positions only (``start_positions``, mined by ``start_positions.py`` with the protected gate openings
+left out); every move and target from there on comes from this run's own play. The
 value head is frozen-policy calibrated before ANY MCTS is used. Draw targets
 are explicit experimental adjudications (threefold repetition / ply limit).
 """
@@ -32,6 +34,7 @@ from .model import CNNQNetwork, normalize_value_arch, value_output_layer
 from .observation_cnn import CNN_CHANNELS, CNN_V2_CHANNELS, distance_planes
 from .opponent import GreedyOpponent
 from .policy_research import ComputeMeter, observation, mask, write_json
+from .start_positions import load_start_positions, start_state
 
 
 def actor_hash(network):
@@ -257,18 +260,30 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
         "gradient_updates": updates, "value_head_sha256": value_before, "history": history}
 
 
-def collect(network, config, first, count, device, meter, *, calibration=False):
-    """Batched independent games; each recorded row has its own current player."""
+def collect(network, config, first, count, device, meter, *, calibration=False, starts=None, search=None):
+    """Batched independent games; each recorded row has its own current player.
+
+    With ``starts`` (mined start positions, see ``start_positions``), a game begins from one of them with
+    probability ``config["start_positions"]["fraction"]`` instead of a random prefix; the choice has its own
+    random stream, so games that keep a random prefix are unchanged. ``search`` overrides ``calibration`` for
+    the moves: a calibration game played by PUCT search (``calibration_search``) still records no Gumbel target."""
+    search = not calibration if search is None else search
     engine, greedy = RuleEngine.standard(), GreedyOpponent()
     games, keys, totals = [], set(), Counter()
     evaluator = TorchEvaluator(network, device, meter)
     search_config = SearchConfig(**config["search"])
     dual = None if calibration else target_settings(config)
+    fraction = config["start_positions"]["fraction"] if starts else 0.
     for index in range(first, first + count):
         seed = config["rollout_seed"] + index * 104729
         rng, nrng = random.Random(seed), np.random.default_rng(seed)
-        state, prefix = engine.initial_state(), []
-        for _ in range(rng.randrange(config["random_prefix_max"] + 1)):
+        state, prefix, start = engine.initial_state(), [], None
+        srng = random.Random(f"start-{seed}")
+        if fraction and srng.random() < fraction:
+            start = srng.randrange(len(starts))
+            state = start_state(starts[start])
+            totals["mined_starts"] += 1
+        for _ in range(0 if start is not None else rng.randrange(config["random_prefix_max"] + 1)):
             keys.add(symmetry_key(observation(state)))
             action = prefix_action(engine, state, rng)
             if action is None:
@@ -282,15 +297,15 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             # Gumbel noise has its own stream, so adding Gumbel targets leaves the PUCT games' sampling unchanged.
             "grng": np.random.default_rng([seed, 1]),
             "actor": "puct" if dual is None or dual[0] == "puct" or (dual[0] == "alternate" and index % 2 == 0) else "gumbel",
-            "prefix": prefix, "opening": to_position(state), "rows": [], "actions": [],
+            "prefix": prefix, "start": start, "opening": to_position(state), "rows": [], "actions": [],
             "seen": Counter({observation(state).tobytes(): 1}), "done": False,
             # By default half the calibration games face Greedy; calibration_greedy false keeps them all self-play.
             "greedy_seat": (Player.P1 if index // 2 % 2 == 0 else Player.P2)
-                if calibration and config.get("calibration_greedy", True) and index % 2 == 0 else None})
+                if calibration and not search and config.get("calibration_greedy", True) and index % 2 == 0 else None})
     while active := [g for g in games if not g["done"]]:
         obs = np.stack([observation(g["state"]) for g in active])
         legal = np.stack([mask(engine, g["state"]) for g in active])
-        if calibration:
+        if not search:
             planes = obs if network.in_channels == CNN_CHANNELS else np.concatenate(
                 (obs, np.stack([distance_planes(g["state"], engine.topology) for g in active])), 1)
             with torch.inference_mode(), meter.measure("calibration_rollout_seconds"):
@@ -309,7 +324,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
             keys.add(symmetry_key(obs[i]))
             # ``seen`` already counts the current position once; a second count means it occurred earlier.
             totals["repeated_positions"] += game["seen"][obs[i].tobytes()] >= 2
-            if calibration:
+            if not search:
                 pi = probabilities[i].astype(np.float64)
                 pi /= pi.sum()
                 chosen = int(game["nrng"].choice(len(pi), p=pi))
@@ -364,7 +379,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False):
     rows, traces = [], []
     for game in games:
         rows.extend(game["rows"])
-        traces.append({k: game[k] for k in ("episode", "prefix", "opening", "actions", "termination", "winner")})
+        traces.append({k: game[k] for k in ("episode", "prefix", "start", "opening", "actions", "termination", "winner")})
     totals.update(evaluator.stats)
     totals["games"] += len(games)
     totals["training_examples"] += len(rows)
@@ -487,13 +502,21 @@ def heldout_value(network, data, device):
     return value_metrics(pred, data["outcome"][ids].to(device), train_mean)
 
 
+STORED_KEYS = ("obs", "legal", "pi", "path", "distance", "outcome", "episode")
+# Stored games joined with new ones are renumbered past any new episode, so the withheld split stays whole games.
+STORED_EPISODE_OFFSET = 10 ** 7
+
+
+def stored_rows(files):
+    batches = [torch.load(p, map_location="cpu") for p in files]
+    return {k: torch.cat([b[k] for b in batches]) for k in STORED_KEYS}, batches
+
+
 def calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device, initial_actor, start):
     """Value calibration on stored game rows (``calibration_data``: training-data batch files of earlier Jobs, e.g. a
     distillation teacher's PUCT/Gumbel search games) instead of new policy-sampled games. Episode numbers stay
     those of the source games, so the withheld validation games are whole games as in ``calibrate``."""
-    batches = [torch.load(p, map_location="cpu") for p in config["calibration_data"]]
-    keys = ("obs", "legal", "pi", "path", "distance", "outcome", "episode")
-    data = {k: torch.cat([b[k] for b in batches]) for k in keys}
+    data, batches = stored_rows(config["calibration_data"])
     games = len(data["episode"].unique())
     if not len(data["episode"]):
         raise ValueError("calibration_data holds no positions")
@@ -557,6 +580,21 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
         parent = load_checkpoint(config["parent_checkpoint"])
         if parent.eval_summary.get("value_head_status") not in {"calibrated", "trained"}:
             raise ValueError("Self-play must start from an outcome-calibrated value head")
+    starts = None
+    if config.get("start_positions") is not None:
+        spec = config["start_positions"]
+        if not isinstance(spec, dict) or set(spec) != {"path", "sha256", "fraction"} \
+                or isinstance(spec["fraction"], bool) or not 0 < float(spec["fraction"]) <= 1:
+            raise ValueError("start_positions must be {path, sha256, fraction} with fraction in (0, 1]")
+        starts = load_start_positions(spec["path"], spec["sha256"])
+    calibration_search = bool(config.get("calibration_search"))
+    if calibration_search and not calibration_mode:
+        raise ValueError("calibration_search applies to the calibration phase only")
+    if calibration_search and config.get("value_reset"):
+        # The search games would be played with the fresh, untrained head.
+        raise ValueError("calibration_search plays with the parent's value head; it cannot be combined with value_reset")
+    if starts is not None and config.get("calibration_data") and not calibration_search:
+        raise ValueError("start_positions needs games to play; stored calibration_data alone plays none")
     write_json(output / "initialization.json", {"parent_sha256": config["parent_sha256"],
         "actor_sha256": initial_actor, "value_head_zero_at_start": calibration_mode,
         "value_reset": bool(config.get("value_reset")), "value_arch": network.value_arch,
@@ -592,10 +630,16 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             checkpoint_callback(path, summary)
         diagnosis_seconds += time.monotonic() - before
 
+    stored = None
     if config.get("calibration_data"):
         if not calibration_mode:
             raise ValueError("calibration_data applies to the calibration phase only")
-        return calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device,
+        if calibration_search:
+            # New search games are played and the stored rows join them at the final fit.
+            stored, _ = stored_rows(config["calibration_data"])
+            stored["episode"] = stored["episode"] + STORED_EPISODE_OFFSET
+        else:
+            return calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device,
                                 initial_actor, start)
     with gzip.open(output / "training-games.jsonl.gz", "wt") as games_file, metrics_path.open("w") as metrics_file:
         for first in range(0, cfg.episodes, config["games_per_batch"]):
@@ -603,7 +647,8 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             # Stop exactly at prespecified checkpoint boundaries.
             if any(first < cp < first + count for cp in config["checkpoint_episodes"]):
                 raise ValueError("Checkpoint episodes must align with collection batches")
-            rows, counters, traces, keys = collect(network, config, first, count, device, meter, calibration=calibration_mode)
+            rows, counters, traces, keys = collect(network, config, first, count, device, meter, calibration=calibration_mode,
+                                                   starts=starts, search=not calibration_mode or calibration_search)
             for key, value in counters.items():
                 if key == "max_search_depth":
                     totals[key] = max(totals[key], value)
@@ -641,10 +686,21 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             episode = first + count
             report = None
             if calibration_mode and episode == cfg.episodes:
-                data = student_data({k: torch.cat([b[k] for b in calibration_rows]) for k in batch}, network.in_channels)
+                parts = calibration_rows + ([stored] if stored is not None else [])
+                keys = STORED_KEYS if stored is not None else tuple(batch)
+                data = student_data({k: torch.cat([b[k] for b in parts]) for k in keys}, network.in_channels)
+                if parent_head is None:
+                    # Without value_reset the head being refitted is the parent's: score it before the fit.
+                    initial_heldout = heldout_value(network, data, device)
                 report = calibrate(network, data, config, device, meter)
+                if parent_head is None:
+                    report["parent_head_heldout"] = initial_heldout
                 if parent_head is not None:
                     report["parent_head_heldout"] = heldout_value(parent_head, data, device)
+                report["source"] = {"new_games": len(torch.cat([b["episode"] for b in calibration_rows]).unique()),
+                    "stored_games": 0 if stored is None else len(stored["episode"].unique()),
+                    "stored_positions": 0 if stored is None else len(stored["episode"]),
+                    "mined_starts": totals["mined_starts"]}
                 updates = report["gradient_updates"]
                 totals["calibration_gradient_updates"] = updates
                 write_json(output / "calibration.json", report)
