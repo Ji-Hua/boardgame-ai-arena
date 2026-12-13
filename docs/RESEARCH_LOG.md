@@ -260,3 +260,23 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md) and the detailed historical
 - Direction (user): training should not start only from random prefixes; it should also start from mid-game positions of Elo (Arena) games. `start_positions.py` mines them from every recorded Arena run under the data root. It skips games whose opening is in a protected gate book (calib-v1 and gate-v4-d2d3), control blocks (the standard opening), and games with a weak agent (random, Greedy, Minimax D1) or with no strong one. It tags positions as `barrier` (a wall that lengthened the opponent's path by 2 or more relative to the mover's, or a path 6 or more longer than the straight distance), `upset` (a neural agent lost the game to Minimax) or `plain`. Up to 4 positions per game are drawn with weights 3, 2 and 1, then the file is drawn uniformly from the pool after deduplication by board symmetry, and pinned by SHA-256. A first draw (detour 4, weights applied twice) came out 92% barrier and was discarded. Only the start position comes from the recorded game; every move and target is the run's own.
 - `alphazero.start_positions {path, sha256, fraction}` starts that fraction of games from a mined position instead of a random prefix, on its own random stream. `calibration_search` lets a value round play PUCT search games (the distribution search plays) and join them with stored `calibration_data`. Without `value_reset`, `parent_head_heldout` scores the head before the refit.
 - Caveat: positions from gate-v2/v3 seasons may enter training, so gate-v3 results after this point are no longer clean. calib-v1 and gate-v4 stay protected.
+
+## 2026-12-12 — training self-play on the Rust search tree
+
+Policy round 5 (`job-20261213-012941-2e63fd`) was cancelled at 900/4096 games on request: self-play ran the
+Python PUCT/Gumbel tree on one CPU core with the GPU 1–2% busy. `alphazero.search_backend: "rust"` (default
+`"python"`) now plays self-play and calibration-search games with `quoridor_engine.SearchBatch`; the network stays
+in PyTorch. `initialization.json` records the backend.
+
+Benchmark: one 64-game batch of the round-5 teacher (baf85dac, PUCT200 + Gumbel targets, Elo starts 0.5),
+Training 3080 Ti, image `quoridor-train-gpu:cfe9cc5`, one torch thread:
+
+| backend : inference | seconds | plies/s | games identical to rust:cuda |
+|---|---|---|---|
+| python : cuda | 264.7 | 7.65 | 64/64 |
+| rust : cuda | 82.2 | 24.61 | — |
+| rust : cpu | 135.5 | 14.89 | 62/64 (float rounding) |
+
+Rust is 3.2× faster and plays the same games bit for bit on the GPU. A cProfile of the Rust run puts 64 of 94 s
+in `SearchBatch.request` (selection and leaf inputs, single-threaded Rust, about 20 leaves per request) and about
+13 s in the network. The next gain is parallel self-play (several processes or a threaded `request`), not the GPU.
