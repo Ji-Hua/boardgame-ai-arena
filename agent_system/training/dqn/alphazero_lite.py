@@ -23,8 +23,9 @@ from torch import nn
 from quoridor_engine import Player, RuleEngine
 
 from agent_system.analysis.state import to_position, wire_action
-from agent_system.runtime.search.gumbel import GumbelConfig, gumbel_search_batch
-from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, path_features, search_batch
+from agent_system.runtime.search import gumbel as python_gumbel, puct as python_puct, rust as rust_search
+from agent_system.runtime.search.gumbel import GumbelConfig
+from agent_system.runtime.search.puct import SearchConfig, TorchEvaluator, path_features
 from .action_space import decode_action_id, encode_engine_action
 from .behaviour import window_rates
 from .checkpoint import load_checkpoint, save_checkpoint
@@ -111,6 +112,21 @@ def widen_input(network, channels):
         state[key] = value
     wide.load_state_dict(state)
     return wide.to(next(network.parameters()).device)
+
+
+# alphazero.search_backend: where the PUCT and Gumbel trees live. "rust" (quoridor_engine.SearchBatch) gives the
+# same PUCT results bit for bit and Gumbel up to exp/log rounding; the network stays in PyTorch either way.
+SEARCH_BACKENDS = {
+    "python": (python_puct.search_batch, python_gumbel.gumbel_search_batch),
+    "rust": (rust_search.search_batch, rust_search.gumbel_search_batch),
+}
+
+
+def search_backend(config):
+    backend = config.get("search_backend", "python")
+    if backend not in SEARCH_BACKENDS:
+        raise ValueError(f"search_backend must be one of {sorted(SEARCH_BACKENDS)}")
+    return backend
 
 
 STUDENT_TARGETS = ("puct", "gumbel")  # PUCT root visit distribution, or Gumbel's improved policy
@@ -272,6 +288,7 @@ def collect(network, config, first, count, device, meter, *, calibration=False, 
     games, keys, totals = [], set(), Counter()
     evaluator = TorchEvaluator(network, device, meter)
     search_config = SearchConfig(**config["search"])
+    search_batch, gumbel_search_batch = SEARCH_BACKENDS[search_backend(config)]
     dual = None if calibration else target_settings(config)
     fraction = config["start_positions"]["fraction"] if starts else 0.
     for index in range(first, first + count):
@@ -587,6 +604,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 or isinstance(spec["fraction"], bool) or not 0 < float(spec["fraction"]) <= 1:
             raise ValueError("start_positions must be {path, sha256, fraction} with fraction in (0, 1]")
         starts = load_start_positions(spec["path"], spec["sha256"])
+    backend = search_backend(config)
     calibration_search = bool(config.get("calibration_search"))
     if calibration_search and not calibration_mode:
         raise ValueError("calibration_search applies to the calibration phase only")
@@ -598,7 +616,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     write_json(output / "initialization.json", {"parent_sha256": config["parent_sha256"],
         "actor_sha256": initial_actor, "value_head_zero_at_start": calibration_mode,
         "value_reset": bool(config.get("value_reset")), "value_arch": network.value_arch,
-        "parameters": sum(p.numel() for p in network.parameters())})
+        "search_backend": backend, "parameters": sum(p.numel() for p in network.parameters())})
     optimizer = torch.optim.AdamW(network.parameters(), lr=cfg.lr, weight_decay=config.get("weight_decay", 1e-4))
     totals, visited, replay, updates, saved = Counter(), set(), None, 0, []
     start = time.monotonic()
