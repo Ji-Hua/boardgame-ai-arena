@@ -280,3 +280,41 @@ Training 3080 Ti, image `quoridor-train-gpu:cfe9cc5`, one torch thread:
 Rust is 3.2× faster and plays the same games bit for bit on the GPU. A cProfile of the Rust run puts 64 of 94 s
 in `SearchBatch.request` (selection and leaf inputs, single-threaded Rust, about 20 leaves per request) and about
 13 s in the network. The next gain is parallel self-play (several processes or a threaded `request`), not the GPU.
+
+## 2026-12-13 — new goals; equal-time D3 met; distillation proxies saturate
+
+Goals (user): (1) argmax, no search, wins at least 70% against Minimax D2 on gate-v4; (2) then beat D3 at equal
+time. Training CPU use is capped at 80%.
+
+**Per-move time, measured alone** (one process, one torch thread, 200 elo-v2 mid-game positions): D3 mean 113 ms
+(p50 49, p90 251), D2 7.8 ms, argmax 0.65 ms, PUCT100 60 ms, PUCT200 106 ms, PUCT400 184 ms. The arena's
+`mean_decision_ms` (D3 ~600 ms, PUCT400 ~3 s, argmax ~0.5 s) is wall time inside 16-thread batched workers and must
+not be used to compare thinking time.
+
+**Equal-time gate** (`job-20261213-045205-2d48ac`, gate-v4-d2d3, 600 games per cell, Wilson 95%):
+
+| candidate | vs D2 | vs D3 |
+|---|---|---|
+| 518e (policy r4) PUCT100, 60 ms | 428–172, 0.713 [0.676, 0.748] | 374–226, 0.623 [0.584, 0.661] |
+| 518e PUCT200, 106 ms | 464–136, 0.773 [0.738, 0.805] | 400–200, 0.667 [0.628, 0.703] |
+| baf8 (value r5) PUCT100 | 414–186, 0.690 | 378–222, 0.630 [0.591, 0.668] |
+
+PUCT200 matches D3's mean time and wins 66.7%; PUCT100 uses about half and wins 62.3%. Goal 2 holds now, before
+goal 1. Value round 5 did not change strength (PUCT100 vs D3 0.630 against 0.623).
+
+**Distillation studies** on round 4's stored teacher games (teacher 8bae, PUCT200; #77, #78):
+
+- Study 1 (`job-20261213-045144-f87b82`): sharper targets, a top-1 term, changed-position weights and top-1
+  selection all lowered held-out top-1 after one epoch (0.902 → 0.83–0.87).
+- The 0.902 is biased: the teacher network agrees with its own search 0.902 in the searched orientation and
+  0.81 in the three reflected ones (its search leans on its prior). Round 4's students sit at 0.81–0.84 in every
+  orientation. `sym_top1_agreement` averages the four reflections.
+- Study 2 (`job-20261213-051356-46e716`, select sym_top1): parent 0.831; best students 0.837 (tau 0.5), 0.834
+  (tau 0.25), 0.833 (top-1 term); the plain loss kept epoch 0.
+- Learning curve (same teacher, plain loss, sym selection): 45k, 90k, 179k positions of round 4 and 357k with
+  round 3's games added all end at held-out sym 0.826–0.830 with train sym 0.86–0.87. More data does not help.
+
+The distillation targets carry little learnable signal beyond the teacher's own policy: PUCT200 changes the
+network's choice in about 10% of positions, often among near-equal visit counts. Offline top-1 proxies have
+saturated, and arena results across rounds rose only 45% → 48% against D2. Goal 1 needs a change in what the
+network can see or compute, not in the loss.
