@@ -168,12 +168,16 @@ def reflect_examples(obs, legal, pi, flip_x, flip_y):
     return obs, legal, pi[:, reflection_permutation(flip_x, flip_y, obs.device)]
 
 
-def policy_loss(logits, legal, pi):
-    """Masked soft cross-entropy against visit distributions."""
+def check_targets(legal, pi):
     if not bool(legal.any(-1).all()) or not bool(torch.isfinite(pi).all()) or bool((pi < 0).any()):
         raise ValueError("Invalid legal mask or visit targets")
     if bool((pi.masked_select(~legal) != 0).any()) or not torch.allclose(pi.sum(-1), torch.ones(len(pi), device=pi.device), atol=1e-5):
         raise ValueError("Visit targets must normalize over legal actions only")
+
+
+def policy_loss(logits, legal, pi):
+    """Masked soft cross-entropy against visit distributions."""
+    check_targets(legal, pi)
     # Avoid 0 * -inf when illegal targets are zero.
     logp = logits.masked_fill(~legal, -torch.inf).log_softmax(-1).masked_fill(~legal, 0.)
     return -(pi * logp).sum(-1).mean()
@@ -183,6 +187,52 @@ def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
     policy = policy_loss(logits, legal, pi)
     value = (values - outcomes).square().mean()
     return policy + value_weight * value, policy, value
+
+
+STUDENT_KEYS = {"name", "lr", "epochs", "input", "target", "grad_clip_norm",
+                "target_temperature", "top1_weight", "changed_weight", "select"}
+STUDENT_SELECT = ("cross_entropy", "top1")
+
+
+def check_student(student):
+    """Distillation options. ``target_temperature`` (tau, default 1) trains on the target raised to 1/tau and
+    renormalised (tau < 1 sharpens it); ``top1_weight`` adds that multiple of the cross-entropy with the target's
+    first choice; ``changed_weight`` gives positions where the search's first choice differs from the parent
+    network's own 1 + that weight; ``select`` keeps the epoch with the lowest held-out cross-entropy (default) or
+    the highest held-out top-1 agreement."""
+    unknown = set(student) - STUDENT_KEYS
+    if unknown:
+        raise ValueError(f"Unknown student settings {sorted(unknown)}")
+    tau = student.get("target_temperature", 1.)
+    if isinstance(tau, bool) or not 0 < float(tau) <= 1:
+        raise ValueError("target_temperature must be in (0, 1]")
+    for key in ("top1_weight", "changed_weight"):
+        value = student.get(key, 0.)
+        if isinstance(value, bool) or not 0 <= float(value) <= 100:
+            raise ValueError(f"{key} must be in [0, 100]")
+    if student.get("select", "cross_entropy") not in STUDENT_SELECT:
+        raise ValueError(f"select must be one of {STUDENT_SELECT}")
+
+
+def sharpen(pi, temperature):
+    if temperature == 1:
+        return pi
+    sharp = pi.pow(1. / temperature)
+    return sharp / sharp.sum(-1, keepdim=True)
+
+
+def student_loss(logits, legal, pi, changed, student):
+    """Per-row weighted distillation loss; with the default settings it equals ``policy_loss``."""
+    check_targets(legal, pi)
+    logp = logits.masked_fill(~legal, -torch.inf).log_softmax(-1).masked_fill(~legal, 0.)
+    target = sharpen(pi, float(student.get("target_temperature", 1.)))
+    loss = -(target * logp).sum(-1)
+    if student.get("top1_weight", 0.):
+        loss = loss - float(student["top1_weight"]) * logp.gather(-1, pi.argmax(-1, keepdim=True)).squeeze(-1)
+    if student.get("changed_weight", 0.):
+        weight = 1. + float(student["changed_weight"]) * changed.float()
+        return (loss * weight).sum() / weight.sum()
+    return loss.mean()
 
 
 def value_head_hash(network):
@@ -226,8 +276,10 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
     """Train the actor on search visit distributions with the value head frozen.
 
     Validation games (``episode % 5 == 0``) are wholly withheld; the epoch with the lowest
-    held-out cross-entropy is kept, and epoch 0 (the parent policy) is a valid choice.
+    held-out cross-entropy (or, with ``select: top1``, the highest held-out top-1 agreement) is kept,
+    and epoch 0 (the parent policy) is a valid choice. See ``check_student`` for the loss settings.
     """
+    check_student(student)
     validation = data["episode"] % 5 == 0
     if not bool(validation.any()) or not bool((~validation).any()):
         raise ValueError("Policy distillation needs both training and validation games")
@@ -238,9 +290,26 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
     for p in actor:
         p.requires_grad_(True)
     train_ids, val_ids = torch.where(~validation)[0], torch.where(validation)[0]
+    # A fixed sample of training rows, as large as the validation set: fit (train) against generalisation (held out).
+    probe = train_ids[torch.randperm(len(train_ids), generator=torch.Generator().manual_seed(0))[:len(val_ids)]]
+    # Positions where the search changed the parent network's first choice (reflection keeps this flag).
+    with torch.no_grad():
+        changed = torch.cat([network(data["obs"][offset:offset + 4096].to(device)).masked_fill(
+            ~data["legal"][offset:offset + 4096].to(device), -torch.inf).argmax(-1).cpu()
+            != data["pi"][offset:offset + 4096].argmax(-1) for offset in range(0, len(data["obs"]), 4096)])
     optimizer = torch.optim.AdamW(actor, lr=student["lr"], weight_decay=weight_decay)
-    history = [{"epoch": 0, **policy_metrics(network, data, val_ids, device)}]
-    best, selected_epoch = history[0]["cross_entropy"], 0
+    select = student.get("select", "cross_entropy")
+
+    def score(metrics):
+        return metrics["cross_entropy"] if select == "cross_entropy" else -metrics["top1_agreement"]
+
+    def measured(epoch, **extra):
+        fit = policy_metrics(network, data, probe, device)
+        return {"epoch": epoch, **extra, **policy_metrics(network, data, val_ids, device),
+                "train_top1_agreement": fit["top1_agreement"], "train_wall_top1_agreement": fit["wall_top1_agreement"]}
+
+    history = [measured(0)]
+    best, selected_epoch = score(history[0]), 0
     best_state = copy.deepcopy(network.state_dict())
     updates = 0
     for epoch in range(1, student["epochs"] + 1):
@@ -252,18 +321,17 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
                 x, legal, pi = [data[k][ids].to(device) for k in ("obs", "legal", "pi")]
                 # Only the policy trains, so every board reflection is available.
                 x, legal, pi = reflect_examples(x, legal, pi, rng.random() < .5, rng.random() < .5)
-                loss = policy_loss(network(x), legal, pi)
+                loss = student_loss(network(x), legal, pi, changed[ids].to(device), student)
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 nn.utils.clip_grad_norm_(actor, student.get("grad_clip_norm", 1.))
                 optimizer.step()
                 loss_sum += float(loss.detach()) * len(ids)
                 updates += 1
-        metrics = policy_metrics(network, data, val_ids, device)
-        history.append({"epoch": epoch, "train_cross_entropy": loss_sum / len(order), **metrics})
+        history.append(measured(epoch, train_loss=loss_sum / len(order)))
         print(json.dumps({"student": student["name"], **history[-1]}), flush=True)
-        if metrics["cross_entropy"] < best:
-            best, selected_epoch = metrics["cross_entropy"], epoch
+        if score(history[-1]) < best:
+            best, selected_epoch = score(history[-1]), epoch
             best_state = copy.deepcopy(network.state_dict())
     network.load_state_dict(best_state)
     for p in network.parameters():
@@ -273,6 +341,7 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
         "parent_heldout": history[0], "train_examples": len(train_ids), "validation_examples": len(val_ids),
         "train_games": len(data["episode"][~validation].unique()),
         "validation_games": len(data["episode"][validation].unique()),
+        "changed_positions": int(changed.sum()), "positions": len(changed),
         "gradient_updates": updates, "value_head_sha256": value_before, "history": history}
 
 
@@ -524,9 +593,54 @@ STORED_KEYS = ("obs", "legal", "pi", "path", "distance", "outcome", "episode")
 STORED_EPISODE_OFFSET = 10 ** 7
 
 
-def stored_rows(files):
+def stored_rows(files, optional=()):
+    """Rows of stored training-data batch files; ``optional`` keys are kept when every file has them."""
     batches = [torch.load(p, map_location="cpu") for p in files]
-    return {k: torch.cat([b[k] for b in batches]) for k in STORED_KEYS}, batches
+    keys = STORED_KEYS + tuple(k for k in optional if all(k in b for b in batches))
+    return {k: torch.cat([b[k] for b in batches]) for k in keys}, batches
+
+
+def train_students(network, data, config, cfg, device, meter, totals, students):
+    reports = []
+    for index, student in enumerate(config["students"]):
+        torch.manual_seed(cfg.seed + index)
+        channels = STUDENT_INPUTS[student.get("input", "board")]
+        model = widen_input(network, channels)
+        reports.append(distill(model, student_data(data, channels, student.get("target", "puct")), student, cfg.batch_size,
+                               config.get("weight_decay", 1e-4), device, meter,
+                               random.Random(config["batch_seed"] + index)))
+        reports[-1]["input"] = student.get("input", "board")
+        reports[-1]["target"] = student.get("target", "puct")
+        students[student["name"]] = (model.eval(), reports[-1])
+        totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
+    return reports
+
+
+def distill_stored(network, config, cfg, output, metrics_path, save, saved, meter, device, initial_actor, start, students):
+    """Distillation on stored teacher games (``distillation_data``: training-data batch files of an earlier
+    distillation Job whose teacher is this run's parent) instead of new games. The source Job's episode numbers
+    keep the withheld validation games whole."""
+    data, batches = stored_rows(config["distillation_data"], optional=("pi_gumbel",))
+    if not len(data["episode"]):
+        raise ValueError("distillation_data holds no positions")
+    games = len(data["episode"].unique())
+    totals = Counter(games=games, training_examples=len(data["episode"]))
+    reports = train_students(network, data, config, cfg, device, meter, totals, students)
+    for report in reports:
+        report["source"] = {"files": len(batches), "games": games, "positions": len(data["episode"])}
+    write_json(output / "distillation.json", reports)
+    row = {"episode": cfg.episodes, "updates": totals["distillation_gradient_updates"], "totals": dict(totals),
+           "gpu_cuda_event_seconds": dict(meter.seconds), "seconds": time.monotonic() - start}
+    metrics_path.write_text(json.dumps(row) + "\n")
+    print(json.dumps(row), flush=True)
+    for name, (model, report) in students.items():
+        save(cfg.episodes, model=model, name=name, distillation_report=report, totals=totals)
+    assert actor_hash(network) == initial_actor, "Distillation modified the teacher"
+    return {"status": "complete", "episodes": cfg.episodes, "gradient_updates": totals["distillation_gradient_updates"],
+        "totals": dict(totals), "checkpoints": saved, "actor_sha256": actor_hash(network),
+        "student_actor_sha256": {name: actor_hash(model) for name, (model, _) in students.items()},
+        "initial_actor_sha256": initial_actor, "gpu_cuda_event_seconds": dict(meter.seconds),
+        "training_seconds": time.monotonic() - start, "diagnosis_seconds": 0., "total_wall_seconds": time.monotonic() - start}
 
 
 def calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device, initial_actor, start):
@@ -587,7 +701,9 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 raise ValueError("A student cannot read fewer planes than its teacher")
             if student.get("target", "puct") not in STUDENT_TARGETS:
                 raise ValueError(f"Unknown student target {student.get('target')!r}; known: {STUDENT_TARGETS}")
-            if student.get("target", "puct") == "gumbel" and config.get("targets") is None:
+            check_student(student)
+            if student.get("target", "puct") == "gumbel" and config.get("targets") is None \
+                    and not config.get("distillation_data"):
                 raise ValueError("A Gumbel-target student needs alphazero.targets (the teacher must run both searches)")
         target_settings(config)
     elif network.in_channels != CNN_CHANNELS and not calibration_mode:
@@ -648,6 +764,11 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             checkpoint_callback(path, summary)
         diagnosis_seconds += time.monotonic() - before
 
+    if config.get("distillation_data"):
+        if not distillation_mode:
+            raise ValueError("distillation_data applies to the distillation phase only")
+        return distill_stored(network, config, cfg, output, metrics_path, save, saved, meter, device, initial_actor,
+                              start, students)
     stored = None
     if config.get("calibration_data"):
         if not calibration_mode:
@@ -724,18 +845,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
                 write_json(output / "calibration.json", report)
             if distillation_mode and episode == cfg.episodes:
                 data = {k: torch.cat([b[k] for b in calibration_rows]) for k in batch}
-                reports = []
-                for index, student in enumerate(config["students"]):
-                    torch.manual_seed(cfg.seed + index)
-                    channels = STUDENT_INPUTS[student.get("input", "board")]
-                    model = widen_input(network, channels)
-                    reports.append(distill(model, student_data(data, channels, student.get("target", "puct")), student, cfg.batch_size,
-                                           config.get("weight_decay", 1e-4), device, meter,
-                                           random.Random(config["batch_seed"] + index)))
-                    reports[-1]["input"] = student.get("input", "board")
-                    reports[-1]["target"] = student.get("target", "puct")
-                    students[student["name"]] = (model.eval(), reports[-1])
-                    totals["distillation_gradient_updates"] += reports[-1]["gradient_updates"]
+                reports = train_students(network, data, config, cfg, device, meter, totals, students)
                 write_json(output / "distillation.json", reports)
             row = {"episode": episode, "updates": updates, "totals": dict(totals),
                 "policy_loss": policy_loss_mean, "value_loss": value_loss_mean,
