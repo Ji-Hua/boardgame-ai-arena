@@ -81,7 +81,8 @@ def test_distillation_from_stored_teacher_games(tmp_path):
     students = [{"name": "plain", "lr": 1e-3, "epochs": 2},
                 {"name": "sharp", "lr": 1e-3, "epochs": 2, "target_temperature": .25, "top1_weight": 1.,
                  "changed_weight": 2., "select": "top1", "input": "distance"},
-                {"name": "gumbel", "lr": 1e-3, "epochs": 1, "target": "gumbel"}]
+                {"name": "gumbel", "lr": 1e-3, "epochs": 1, "target": "gumbel"},
+                {"name": "sym", "lr": 1e-2, "epochs": 3, "select": "sym_top1"}]
     second = tmp_path / "second"
     second.mkdir()
     saved = []
@@ -89,7 +90,7 @@ def test_distillation_from_stored_teacher_games(tmp_path):
     result = train_alphazero(cfg, dict(stored, distillation_data=files, students=students), second,
                              lambda p, r: saved.append(p))
     assert result["actor_sha256"] == result["initial_actor_sha256"] == actor_hash(network)
-    assert [p.name for p in saved] == ["ep00010-plain.pt", "ep00010-sharp.pt", "ep00010-gumbel.pt"]
+    assert [p.name for p in saved] == ["ep00010-plain.pt", "ep00010-sharp.pt", "ep00010-gumbel.pt", "ep00010-sym.pt"]
     assert not list((second / "training-data").glob("*.pt"))  # no new games
     reports = json.loads((second / "distillation.json").read_text())
     for report in reports:
@@ -103,6 +104,10 @@ def test_distillation_from_stored_teacher_games(tmp_path):
     sharp = reports[1]
     best = max(range(len(sharp["history"])), key=lambda e: (sharp["history"][e]["top1_agreement"], -e))
     assert sharp["selected_epoch"] == best
+    sym = reports[3]
+    best = max(range(len(sym["history"])), key=lambda e: (sym["history"][e]["sym_top1_agreement"], -e))
+    assert sym["selected_epoch"] == best
+    assert all(0 <= h["sym_top1_agreement"] <= 1 and "train_sym_top1_agreement" in h for h in sym["history"])
     for path in saved:
         assert value_head_hash(load_checkpoint(path).network) == value_head_hash(network)
     for i, (bad, error) in enumerate(((({"phase": "calibration"}), "distillation phase only"),
@@ -112,3 +117,22 @@ def test_distillation_from_stored_teacher_games(tmp_path):
         with pytest.raises((ValueError, FileNotFoundError), match=error):
             train_alphazero(cfg, {**stored, "distillation_data": files, "students": students, **bad}, tmp_path / f"bad{i}",
                             lambda p, r: None)
+
+
+def test_symmetric_agreement_averages_the_four_reflections():
+    from agent_system.training.dqn.alphazero_lite import REFLECTIONS, reflect_examples, symmetric_agreement
+    torch.manual_seed(0)
+    net = CNNQNetwork(cnn_channels=[2], dense_width=8).eval()
+    rows = 12
+    obs = torch.rand(rows, 7, 9, 9)
+    legal = torch.rand(rows, 209) < .5
+    legal[:, 0] = True
+    pi = torch.rand(rows, 209).masked_fill(~legal, 0.)
+    data = {"obs": obs, "legal": legal, "pi": pi / pi.sum(-1, keepdim=True)}
+    ids = torch.arange(rows)
+    expected = 0
+    with torch.no_grad():
+        for fx, fy in REFLECTIONS:
+            x, l, p = reflect_examples(obs, legal, data["pi"], fx, fy)
+            expected += int((net(x).masked_fill(~l, -torch.inf).argmax(-1) == p.argmax(-1)).sum())
+    assert symmetric_agreement(net, data, ids, "cpu")["sym_top1_agreement"] == pytest.approx(expected / (4 * rows))
