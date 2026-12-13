@@ -9,6 +9,7 @@ are explicit experimental adjudications (threefold repetition / ply limit).
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import closing
 import copy
 import gzip
 import hashlib
@@ -191,15 +192,16 @@ def policy_value_loss(logits, values, legal, pi, outcomes, value_weight=1.):
 
 STUDENT_KEYS = {"name", "lr", "epochs", "input", "target", "grad_clip_norm",
                 "target_temperature", "top1_weight", "changed_weight", "select"}
-STUDENT_SELECT = ("cross_entropy", "top1")
+STUDENT_SELECT = ("cross_entropy", "top1", "sym_top1")
 
 
 def check_student(student):
     """Distillation options. ``target_temperature`` (tau, default 1) trains on the target raised to 1/tau and
     renormalised (tau < 1 sharpens it); ``top1_weight`` adds that multiple of the cross-entropy with the target's
     first choice; ``changed_weight`` gives positions where the search's first choice differs from the parent
-    network's own 1 + that weight; ``select`` keeps the epoch with the lowest held-out cross-entropy (default) or
-    the highest held-out top-1 agreement."""
+    network's own 1 + that weight; ``select`` keeps the epoch with the lowest held-out cross-entropy (default), the
+    highest held-out top-1 agreement (top1) or the highest reflection-averaged top-1 agreement (sym_top1, see
+    ``symmetric_agreement``)."""
     unknown = set(student) - STUDENT_KEYS
     if unknown:
         raise ValueError(f"Unknown student settings {sorted(unknown)}")
@@ -240,6 +242,31 @@ def value_head_hash(network):
         for name, t in network.state_dict().items() if name.startswith("value_head."))).hexdigest()
 
 
+REFLECTIONS = ((False, False), (True, False), (False, True), (True, True))
+
+
+def symmetric_agreement(network, data, ids, device):
+    """Top-1 agreement averaged over the four board reflections. The search's targets lean on the network that
+    produced them (its prior), so a teacher network agrees with its own search more in the orientation it was
+    searched in than in the reflected ones (round 4: 0.90 against 0.81). The reflected average removes that
+    advantage and compares parent and students fairly."""
+    hits, walls, wall_hits = 0, 0, 0
+    with torch.no_grad():
+        for flip_x, flip_y in REFLECTIONS:
+            for offset in range(0, len(ids), 2048):
+                rows = ids[offset:offset + 2048]
+                x, legal, pi = [data[k][rows].to(device) for k in ("obs", "legal", "pi")]
+                x, legal, pi = reflect_examples(x, legal, pi, flip_x, flip_y)
+                student = network(x).masked_fill(~legal, -torch.inf).argmax(-1)
+                teacher = pi.argmax(-1)
+                wall = teacher >= 81
+                hits += int((student == teacher).sum())
+                walls += int(wall.sum())
+                wall_hits += int((student == teacher)[wall].sum())
+    return {"sym_top1_agreement": hits / (len(REFLECTIONS) * len(ids)),
+            "sym_wall_top1_agreement": wall_hits / walls if walls else None}
+
+
 def policy_metrics(network, data, ids, device):
     """Held-out agreement of the network's policy logits with the search visit distributions."""
     sums, walls = Counter(), Counter()
@@ -264,6 +291,7 @@ def policy_metrics(network, data, ids, device):
             walls["top5"] += int(hit.any(-1)[wall].sum())
     metrics = {k: v / len(ids) for k, v in sums.items()}
     metrics["kl"] = metrics["cross_entropy"] - metrics["teacher_entropy"]
+    metrics.update(symmetric_agreement(network, data, ids, device))
     teacher_walls = sums["teacher_wall_rate"]
     # On positions where the teacher's search chose a wall: does the student rank that wall first / in its top 5?
     metrics["teacher_wall_positions"] = teacher_walls
@@ -301,12 +329,13 @@ def distill(network, data, student, batch_size, weight_decay, device, meter, rng
     select = student.get("select", "cross_entropy")
 
     def score(metrics):
-        return metrics["cross_entropy"] if select == "cross_entropy" else -metrics["top1_agreement"]
+        return metrics["cross_entropy"] if select == "cross_entropy" else -metrics[f"{select}_agreement"]
 
     def measured(epoch, **extra):
         fit = policy_metrics(network, data, probe, device)
         return {"epoch": epoch, **extra, **policy_metrics(network, data, val_ids, device),
-                "train_top1_agreement": fit["top1_agreement"], "train_wall_top1_agreement": fit["wall_top1_agreement"]}
+                "train_top1_agreement": fit["top1_agreement"], "train_wall_top1_agreement": fit["wall_top1_agreement"],
+                "train_sym_top1_agreement": fit["sym_top1_agreement"]}
 
     history = [measured(0)]
     best, selected_epoch = score(history[0]), 0
@@ -470,6 +499,57 @@ def collect(network, config, first, count, device, meter, *, calibration=False, 
     totals["games"] += len(games)
     totals["training_examples"] += len(rows)
     return rows, totals, traces, keys
+
+
+# alphazero.selfplay_workers > 1: collection batches are played in that many spawned processes, each with one torch
+# thread, while the network is fixed (calibration and distillation). Every game's random streams depend on its
+# episode number only and a batch is always played whole, so the games equal those of one process on the same device.
+MAX_SELFPLAY_WORKERS = 12
+_WORKER = None
+
+
+def selfplay_workers(config, fixed_network):
+    workers = config.get("selfplay_workers", 1)
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= MAX_SELFPLAY_WORKERS:
+        raise ValueError(f"selfplay_workers must be an integer in [1, {MAX_SELFPLAY_WORKERS}]")
+    if workers > 1 and not fixed_network:
+        raise ValueError("Parallel self-play needs a fixed network (calibration or distillation phase)")
+    device = config.get("selfplay_device")
+    if device is not None and (workers == 1 or device not in ("cpu", "cuda")):
+        raise ValueError("selfplay_device (cpu or cuda) applies to parallel self-play (selfplay_workers > 1) only")
+    return workers
+
+
+def _worker_init(network, config, device, starts, calibration, search):
+    global _WORKER
+    torch.set_num_threads(1)
+    _WORKER = (network.to(device).eval(), config, device, starts, calibration, search)
+
+
+def _worker_collect(task):
+    network, config, device, starts, calibration, search = _WORKER
+    meter = ComputeMeter(device)
+    rows, totals, traces, keys = collect(network, config, *task, device, meter, calibration=calibration,
+                                         starts=starts, search=search)
+    return row_tensors(rows), totals, traces, keys, dict(meter.seconds)
+
+
+def collected(network, config, tasks, device, meter, *, calibration, starts, search):
+    """``collect`` results for each (first, count) batch, in order, with the rows as ``row_tensors``."""
+    workers = selfplay_workers(config, True)
+    if workers == 1:
+        for first, count in tasks:
+            rows, totals, traces, keys = collect(network, config, first, count, device, meter, calibration=calibration,
+                                                 starts=starts, search=search)
+            yield row_tensors(rows), totals, traces, keys
+        return
+    context = torch.multiprocessing.get_context("spawn")
+    snapshot = copy.deepcopy(network).cpu()
+    with context.Pool(workers, initializer=_worker_init, initargs=(snapshot, config, config.get("selfplay_device", device),
+                                                                   starts, calibration, search)) as pool:
+        for batch, totals, traces, keys, seconds in pool.imap(_worker_collect, tasks):
+            meter.seconds.update(seconds)
+            yield batch, totals, traces, keys
 
 
 def row_tensors(rows):
@@ -721,6 +801,7 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             raise ValueError("start_positions must be {path, sha256, fraction} with fraction in (0, 1]")
         starts = load_start_positions(spec["path"], spec["sha256"])
     backend = search_backend(config)
+    workers = selfplay_workers(config, calibration_mode or distillation_mode)
     calibration_search = bool(config.get("calibration_search"))
     if calibration_search and not calibration_mode:
         raise ValueError("calibration_search applies to the calibration phase only")
@@ -732,7 +813,8 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
     write_json(output / "initialization.json", {"parent_sha256": config["parent_sha256"],
         "actor_sha256": initial_actor, "value_head_zero_at_start": calibration_mode,
         "value_reset": bool(config.get("value_reset")), "value_arch": network.value_arch,
-        "search_backend": backend, "parameters": sum(p.numel() for p in network.parameters())})
+        "search_backend": backend, "selfplay_workers": workers,
+        "selfplay_device": config.get("selfplay_device", str(device)), "parameters": sum(p.numel() for p in network.parameters())})
     optimizer = torch.optim.AdamW(network.parameters(), lr=cfg.lr, weight_decay=config.get("weight_decay", 1e-4))
     totals, visited, replay, updates, saved = Counter(), set(), None, 0, []
     start = time.monotonic()
@@ -780,14 +862,18 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
         else:
             return calibrate_stored(network, parent_head, config, output, metrics_path, save, saved, meter, device,
                                 initial_actor, start)
-    with gzip.open(output / "training-games.jsonl.gz", "wt") as games_file, metrics_path.open("w") as metrics_file:
-        for first in range(0, cfg.episodes, config["games_per_batch"]):
-            count = min(config["games_per_batch"], cfg.episodes - first)
-            # Stop exactly at prespecified checkpoint boundaries.
-            if any(first < cp < first + count for cp in config["checkpoint_episodes"]):
-                raise ValueError("Checkpoint episodes must align with collection batches")
-            rows, counters, traces, keys = collect(network, config, first, count, device, meter, calibration=calibration_mode,
-                                                   starts=starts, search=not calibration_mode or calibration_search)
+    tasks = [(first, min(config["games_per_batch"], cfg.episodes - first))
+             for first in range(0, cfg.episodes, config["games_per_batch"])]
+    # Stop exactly at prespecified checkpoint boundaries.
+    if any(first < cp < first + count for first, count in tasks for cp in config["checkpoint_episodes"]):
+        raise ValueError("Checkpoint episodes must align with collection batches")
+    stream = collected(network, config, tasks, device, meter, calibration=calibration_mode, starts=starts,
+                       search=not calibration_mode or calibration_search)
+    # closing: an error mid-run stops the worker pool at once.
+    with closing(stream), gzip.open(output / "training-games.jsonl.gz", "wt") as games_file, \
+            metrics_path.open("w") as metrics_file:
+        for first, count in tasks:
+            batch, counters, traces, keys = next(stream)
             for key, value in counters.items():
                 if key == "max_search_depth":
                     totals[key] = max(totals[key], value)
@@ -797,7 +883,6 @@ def train_alphazero(cfg, config, output, checkpoint_callback):
             for trace in traces:
                 games_file.write(json.dumps(trace) + "\n")
             games_file.flush()
-            batch = row_tensors(rows)
             torch.save(batch, output / "training-data" / f"games{first+1:05d}-{first+count:05d}.pt")
             policy_loss_mean, value_loss_mean = 0., 0.
             if calibration_mode or distillation_mode:
