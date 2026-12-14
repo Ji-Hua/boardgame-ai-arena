@@ -488,6 +488,8 @@ export interface components {
              * @enum {string}
              */
             verdict: "improved" | "degraded" | "equivalent" | "unclear" | "untested";
+            /** When */
+            when: number;
         };
         /** BranchEdit */
         BranchEdit: {
@@ -939,6 +941,57 @@ export interface components {
             model: string | null;
             /** Name */
             name: string;
+        };
+        /**
+         * Goal
+         * @description A line of strength the project aims at, and where in the tree it was first crossed.
+         */
+        Goal: {
+            /** About */
+            about: string;
+            best: components["schemas"]["GoalHit"] | null;
+            /** Book */
+            book: string;
+            first: components["schemas"]["GoalHit"] | null;
+            /** Id */
+            id: string;
+            /** Limit */
+            limit: number | null;
+            /** Line */
+            line: number;
+            /** Opponent */
+            opponent: string;
+            /** Reached */
+            reached: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * GoalHit
+         * @description How one way of playing one model did on the goal's openings.
+         */
+        GoalHit: {
+            /** Card */
+            card: string;
+            /** Games */
+            games: number;
+            /** Low */
+            low: number;
+            model: components["schemas"]["Link"];
+            /** Ms */
+            ms: number | null;
+            /** Player */
+            player: string;
+            /** Rate */
+            rate: number;
+            /** Search */
+            search: string | null;
+            /** Simulations */
+            simulations: number | null;
+            /** When */
+            when: number;
+            /** Wins */
+            wins: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1754,6 +1807,8 @@ export interface components {
             branches: components["schemas"]["Branch"][];
             /** Cards */
             cards: components["schemas"]["TreeCard"][];
+            /** Goals */
+            goals: components["schemas"]["Goal"][];
             /** Main */
             main: string[];
             /** Opponents */
@@ -1785,7 +1840,7 @@ export interface components {
             /** Mark */
             mark: string | null;
             /** Marks */
-            marks: ("best-direct" | "best-search" | "first-d3" | "biggest-step")[];
+            marks: string[];
             model: components["schemas"]["ModelLine"] | null;
             /** Note */
             note: string | null;

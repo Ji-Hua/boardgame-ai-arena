@@ -132,3 +132,7 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 
 .board .ghost { fill: color-mix(in srgb, var(--c) 55%, transparent); pointer-events: none } .board .ghost.bad { fill: none; stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 3 2 }
 .setup { display: grid; gap: 12px; max-width: 760px } .setup select { width: 100%; margin-top: 4px } .setup fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 22px } .setup legend { float: left; margin-right: 16px } .setup fieldset label { display: flex; gap: 6px; align-items: center }
 .play-panel h2 { font-size: 20px } .play-panel .bar a { margin-left: 4px } h2.good { color: var(--good) } .moves.plain li { display: flex; gap: 6px; padding: 2px 8px; font: 13px/1.6 var(--mono); box-shadow: inset 3px 0 var(--c); background: var(--page); border-radius: 4px }
+/* the front of the tree */
+.goals .goal h3 { margin: 0 0 4px; font-size: 15px } .goal.reached { border-color: var(--good) } .goal.reached h3 { color: var(--good) } .goal p { font-size: 13px }
+.card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 400; color: var(--soft) } .lineage { font-size: 12px }
+.branch-lines { list-style: none; padding: 0; margin: 8px 0 16px } .branch-line { border-left: 3px solid var(--line); padding: 4px 12px; margin: 8px 0 } .branch-line p { margin: 2px 0; font-size: 13px } .branch-line .line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 14px }
