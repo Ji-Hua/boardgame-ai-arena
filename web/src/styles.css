@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#fafafa, #151515); --card: light-dark(#fff, #1e1e1e); --ink: light-dark(#1a1a1a, #efefef); --soft: light-dark(#5f5f5f, #a5a5a5);
+  --line: light-dark(#e4e4e4, #333); --hover: light-dark(#f1f1f1, #262626); --link: light-dark(#1c64b4, #7db5f2); --mark: light-dark(#257de0, #4a9bf0); --quiet: light-dark(#8d8d8d, #7d7d7d);
+  --good: light-dark(#14713a, #6fcf8d); --bad: light-dark(#b3302c, #f09a94);
+  /* Series colours in a fixed order; a chart never shows more than these eight. */
+  --s1: light-dark(#257de0, #338ced); --s2: light-dark(#f47230, #e76624); --s3: light-dark(#00b894, #00a888); --s4: light-dark(#f2a600, #d28e05);
+  --s5: light-dark(#ee7fac, #e24d8b); --s6: light-dark(#008a17, #0aac23); --s7: light-dark(#6a4ce2, #9887ef); --s8: light-dark(#ec4647, #eb6263);
+  font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink); background: var(--page);
+}
+* { box-sizing: border-box }
+body { margin: 0 } #root { max-width: 1120px; margin: 0 auto; padding: 0 20px 64px }
+a { color: var(--link); text-decoration: none } a:hover { text-decoration: underline }
+h1 { font-size: 24px; font-weight: 600; margin: 0; overflow-wrap: anywhere } h2 { font-size: 17px; font-weight: 600; margin: 32px 0 8px } p { margin: 6px 0 }
+small, .muted { color: var(--soft) } small { font-size: 12.5px }
+.error { color: var(--bad) } .code { font: 12.5px/1.6 ui-monospace, monospace; overflow-wrap: anywhere } .figure { font-variant-numeric: tabular-nums; white-space: nowrap }
+nav.site { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 24px }
+nav.site a { color: var(--soft) } nav.site a.active { color: var(--ink); font-weight: 600 } .busy { margin-left: auto; color: var(--soft); font-size: 13px }
+.page { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px } .first { padding: 48px }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 16px 0 }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px } .card h2 { font-size: 13px; font-weight: 400; color: var(--soft); margin: 0 } .card p { margin: 2px 0; overflow-wrap: anywhere } .big { font-size: 19px; font-weight: 600 }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px } button { cursor: pointer } button:hover { background: var(--hover) } button[aria-pressed=true] { border-color: var(--ink); font-weight: 600 }
+input[type=checkbox] { padding: 0 } textarea { display: block; width: 100%; margin-top: 6px } select { max-width: 100% } :focus-visible { outline: 2px solid var(--mark); outline-offset: 1px }
+.row { display: grid; grid-template-columns: minmax(220px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: center; padding: 7px 8px; border-bottom: 1px solid var(--line) } .row:hover { background: var(--hover) } .row.head { color: var(--soft); font-size: 13px; background: none } .group { font-size: 13px; font-weight: 400; color: var(--soft); margin: 14px 8px 2px }
+.name { display: grid; min-width: 0; overflow-wrap: anywhere }
+.rate { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; align-items: center; --c: var(--quiet) } .rate.leading { --c: var(--mark) } .rate.none { color: var(--soft); display: block; font-size: 13px }
+.track { position: relative; height: 18px } .track::before { content: ""; position: absolute; inset: 8.5px 0 auto; height: 1px; background: var(--line) } .track i { position: absolute }
+.track .half { top: 0; bottom: 0; border-left: 1.5px dashed var(--quiet) } .track .span { top: 8px; height: 2px; background: var(--c) } .track .dot { top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--page) }
+.verdict { white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help } .verdict.better { color: var(--good) } .verdict.worse { color: var(--bad) } .verdict.unclear { color: var(--soft) }
+.status { font-size: 12.5px; border: 1px solid currentColor; border-radius: 6px; padding: 0 7px; color: var(--soft); white-space: nowrap } .status.failed { color: var(--bad) } .status.running, .status.preparing { color: var(--link) }
+ul.runs { list-style: none; margin: 8px 0; padding: 0 } .run { border-bottom: 1px solid var(--line); padding: 10px 8px } .run p { margin: 2px 0 } .line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; overflow-wrap: anywhere }
+.result { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; padding: 4px 0; overflow-wrap: anywhere } .pick { font-size: 13px; color: var(--soft) } .note button { padding: 0 8px; font-size: 13px }
+table { border-collapse: collapse; width: 100%; font-size: 14px; display: block; overflow-x: auto } th { text-align: left; font-weight: 400; color: var(--soft) } th, td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 20px; margin: 16px 0 } dt { color: var(--soft) } dd { margin: 0; overflow-wrap: anywhere } summary { cursor: pointer; color: var(--soft) }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px }
+.curves { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px } .curves figcaption { font-size: 14px; font-weight: 600 } .curves svg { width: 100%; display: block } .curves text { font-size: 11px; fill: var(--soft) } .curves line.grid { stroke: var(--line) } .cursor { stroke: var(--quiet) } .curves polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round } .curves circle { fill: var(--c) }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--soft) } .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 5px } .legend b { color: var(--ink); font-weight: 600 }
+.s1 { --c: var(--s1) } .s2 { --c: var(--s2) } .s3 { --c: var(--s3) } .s4 { --c: var(--s4) } .s5 { --c: var(--s5) } .s6 { --c: var(--s6) } .s7 { --c: var(--s7) } .s8 { --c: var(--s8) }
+@media (max-width: 720px) { .row { grid-template-columns: 1fr; gap: 4px } .row.head { display: none } dl { grid-template-columns: 1fr } }

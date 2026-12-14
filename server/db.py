@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+import time
 
 from .paths import DATABASE
 
@@ -49,3 +50,19 @@ def transaction(db):
         db.execute('ROLLBACK')
         raise
     db.execute('COMMIT')
+
+
+def snapshot(db, folder, keep=7):
+    """One consistent copy a day, the last ``keep`` days: questions and conclusions exist nowhere else. -> the new file or None"""
+    folder = Path(folder)
+    folder.mkdir(exist_ok=True)
+    target = folder / f'lab-{time.strftime("%Y%m%d")}.sqlite'
+    if target.exists():
+        return None
+    part = target.with_suffix('.part')
+    part.unlink(missing_ok=True)
+    db.execute('VACUUM INTO ?', (str(part),))
+    part.replace(target)
+    for old in sorted(folder.glob('lab-????????.sqlite'))[:-keep]:
+        old.unlink()
+    return target

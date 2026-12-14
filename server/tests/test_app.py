@@ -71,3 +71,20 @@ def test_migrations_run_once(lab):
         db.execute("UPDATE models SET name = 'x'")
         raise RuntimeError
     assert db.execute("SELECT count(*) FROM models WHERE name = 'x'").fetchone()[0] == 0
+
+
+def test_the_published_api_description_is_current():
+    """If this fails, run ``python -m server.openapi`` and ``npm run api-types --workspace web``."""
+    from server import openapi
+    assert openapi.TARGET.read_text() == openapi.text()
+
+
+def test_one_snapshot_a_day_and_only_the_last_ones_are_kept(lab, tmp_path):
+    db, folder = database.writer(lab), tmp_path / 'snapshots'
+    folder.mkdir()
+    for day in range(1, 9):
+        (folder / f'lab-2020010{day}.sqlite').write_text('old')
+    made = database.snapshot(db, folder, keep=3)
+    assert database.snapshot(db, folder, keep=3) is None
+    assert sorted(p.name for p in folder.iterdir()) == ['lab-20200107.sqlite', 'lab-20200108.sqlite', made.name]
+    assert database.reader(made).execute('SELECT count(*) FROM models').fetchone()[0] == 3

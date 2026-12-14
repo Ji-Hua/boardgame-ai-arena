@@ -27,7 +27,7 @@ class OldSystem:
     """Copies what is new in the old system every few minutes. Goes away together with server/legacy."""
 
     def __init__(self, path, every):
-        self.path, self.every, self.stop, self.synced, self.error = path, every, threading.Event(), None, None
+        self.path, self.every, self.stop, self.synced, self.error = Path(path), every, threading.Event(), None, None
 
     def loop(self):
         from .legacy import sync
@@ -37,6 +37,7 @@ class OldSystem:
                 sync.refresh_jobs()
                 new = sync.run(db)
                 self.synced, self.error = time.time(), None
+                database.snapshot(db, self.path.parent / 'snapshots')
                 if any(new):
                     log.info('copied %d batches and %d side games from the old system', *new)
             except Exception as error:  # the old system may be down; the new one keeps serving what it has

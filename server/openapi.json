@@ -1,0 +1,1823 @@
+{
+ "components": {
+  "schemas": {
+   "Change": {
+    "description": "What a model changed compared with the one it is measured against.",
+    "properties": {
+     "baseline": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "differences": {
+      "items": {
+       "$ref": "#/components/schemas/Difference"
+      },
+      "title": "Differences",
+      "type": "array"
+     }
+    },
+    "required": [
+     "baseline",
+     "differences"
+    ],
+    "title": "Change",
+    "type": "object"
+   },
+   "Difference": {
+    "description": "a minus b against one opponent. paired: measured on the openings both have played.",
+    "properties": {
+     "difference": {
+      "title": "Difference",
+      "type": "number"
+     },
+     "error": {
+      "title": "Error",
+      "type": "number"
+     },
+     "openings": {
+      "title": "Openings",
+      "type": "integer"
+     },
+     "opponent": {
+      "enum": [
+       "D2",
+       "D3"
+      ],
+      "title": "Opponent",
+      "type": "string"
+     },
+     "paired": {
+      "title": "Paired",
+      "type": "boolean"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     },
+     "verdict": {
+      "enum": [
+       "better",
+       "worse",
+       "unclear"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "opponent",
+     "search",
+     "simulations",
+     "difference",
+     "error",
+     "openings",
+     "paired",
+     "verdict"
+    ],
+    "title": "Difference",
+    "type": "object"
+   },
+   "Evaluation": {
+    "properties": {
+     "book": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Book"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Purpose"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ResultLine"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "book",
+     "purpose",
+     "results"
+    ],
+    "title": "Evaluation",
+    "type": "object"
+   },
+   "ExperimentDetail": {
+    "properties": {
+     "active": {
+      "title": "Active",
+      "type": "integer"
+     },
+     "baseline": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "best": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RankedPlayer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "conclusion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion"
+     },
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "latest": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Latest"
+     },
+     "models": {
+      "title": "Models",
+      "type": "integer"
+     },
+     "other": {
+      "items": {
+       "$ref": "#/components/schemas/RunLine"
+      },
+      "title": "Other",
+      "type": "array"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "runs": {
+      "title": "Runs",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "training": {
+      "items": {
+       "$ref": "#/components/schemas/ExperimentRun"
+      },
+      "title": "Training",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "question",
+     "conclusion",
+     "runs",
+     "active",
+     "failed",
+     "models",
+     "latest",
+     "best",
+     "baseline",
+     "training",
+     "other"
+    ],
+    "title": "ExperimentDetail",
+    "type": "object"
+   },
+   "ExperimentEdit": {
+    "properties": {
+     "baseline": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Baseline"
+     },
+     "conclusion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "ExperimentEdit",
+    "type": "object"
+   },
+   "ExperimentLine": {
+    "properties": {
+     "active": {
+      "title": "Active",
+      "type": "integer"
+     },
+     "best": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RankedPlayer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "conclusion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion"
+     },
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "latest": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Latest"
+     },
+     "models": {
+      "title": "Models",
+      "type": "integer"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "runs": {
+      "title": "Runs",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "question",
+     "conclusion",
+     "runs",
+     "active",
+     "failed",
+     "models",
+     "latest",
+     "best"
+    ],
+    "title": "ExperimentLine",
+    "type": "object"
+   },
+   "ExperimentRun": {
+    "properties": {
+     "created": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "finished": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/TrainedModel"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "status",
+     "error",
+     "question",
+     "created",
+     "finished",
+     "experiment",
+     "models"
+    ],
+    "title": "ExperimentRun",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "Link": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "Link",
+    "type": "object"
+   },
+   "ModelDetail": {
+    "properties": {
+     "architecture": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Architecture"
+     },
+     "change": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Change"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "children": {
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      },
+      "title": "Children",
+      "type": "array"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Input"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "output": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output"
+     },
+     "parameters": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parameters"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ResultLine"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunLine"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seats": {
+      "items": {
+       "$ref": "#/components/schemas/SeatRate"
+      },
+      "title": "Seats",
+      "type": "array"
+     },
+     "sha256": {
+      "title": "Sha256",
+      "type": "string"
+     },
+     "strengths": {
+      "items": {
+       "$ref": "#/components/schemas/Strength"
+      },
+      "title": "Strengths",
+      "type": "array"
+     },
+     "trained": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trained"
+     }
+    },
+    "required": [
+     "sha256",
+     "name",
+     "architecture",
+     "parameters",
+     "trained",
+     "experiment",
+     "names",
+     "path",
+     "input",
+     "output",
+     "run",
+     "parent",
+     "children",
+     "strengths",
+     "seats",
+     "change",
+     "results"
+    ],
+    "title": "ModelDetail",
+    "type": "object"
+   },
+   "ModelLine": {
+    "properties": {
+     "architecture": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Architecture"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parameters": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parameters"
+     },
+     "sha256": {
+      "title": "Sha256",
+      "type": "string"
+     },
+     "trained": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trained"
+     }
+    },
+    "required": [
+     "sha256",
+     "name",
+     "architecture",
+     "parameters",
+     "trained",
+     "experiment"
+    ],
+    "title": "ModelLine",
+    "type": "object"
+   },
+   "RankedPlayer": {
+    "properties": {
+     "d2": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "d3": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "enough": {
+      "title": "Enough",
+      "type": "boolean"
+     },
+     "leading": {
+      "title": "Leading",
+      "type": "boolean"
+     },
+     "model": {
+      "$ref": "#/components/schemas/ModelLine"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "player": {
+      "title": "Player",
+      "type": "integer"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "settings": {
+      "additionalProperties": true,
+      "title": "Settings",
+      "type": "object"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     }
+    },
+    "required": [
+     "player",
+     "name",
+     "search",
+     "simulations",
+     "settings",
+     "d2",
+     "d3",
+     "elo",
+     "model",
+     "leading",
+     "enough"
+    ],
+    "title": "RankedPlayer",
+    "type": "object"
+   },
+   "Ranking": {
+    "properties": {
+     "direct": {
+      "items": {
+       "$ref": "#/components/schemas/RankedPlayer"
+      },
+      "title": "Direct",
+      "type": "array"
+     },
+     "search": {
+      "items": {
+       "$ref": "#/components/schemas/RankedPlayer"
+      },
+      "title": "Search",
+      "type": "array"
+     },
+     "untested": {
+      "items": {
+       "$ref": "#/components/schemas/ModelLine"
+      },
+      "title": "Untested",
+      "type": "array"
+     }
+    },
+    "required": [
+     "direct",
+     "search",
+     "untested"
+    ],
+    "title": "Ranking",
+    "type": "object"
+   },
+   "Rate": {
+    "description": "A share of won points (a draw counts half) with the half-width of its 95 % interval.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "games": {
+      "title": "Games",
+      "type": "integer"
+     },
+     "rate": {
+      "title": "Rate",
+      "type": "number"
+     }
+    },
+    "required": [
+     "rate",
+     "error",
+     "games"
+    ],
+    "title": "Rate",
+    "type": "object"
+   },
+   "ResultLine": {
+    "properties": {
+     "evaluation": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "opponent": {
+      "title": "Opponent",
+      "type": "string"
+     },
+     "player": {
+      "title": "Player",
+      "type": "string"
+     },
+     "purpose": {
+      "title": "Purpose",
+      "type": "string"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Rate"
+     }
+    },
+    "required": [
+     "player",
+     "opponent",
+     "evaluation",
+     "purpose",
+     "result"
+    ],
+    "title": "ResultLine",
+    "type": "object"
+   },
+   "RunDetail": {
+    "properties": {
+     "config": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Config"
+     },
+     "created": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created"
+     },
+     "curves": {
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      },
+      "title": "Curves",
+      "type": "array"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "evaluation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Evaluation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "finished": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/TrainedModel"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Path"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "source_commit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Commit"
+     },
+     "started": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "status",
+     "error",
+     "question",
+     "created",
+     "finished",
+     "experiment",
+     "started",
+     "source_commit",
+     "config",
+     "path",
+     "models",
+     "evaluation",
+     "curves"
+    ],
+    "title": "RunDetail",
+    "type": "object"
+   },
+   "RunLine": {
+    "properties": {
+     "created": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "finished": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "status",
+     "error",
+     "question",
+     "created",
+     "finished",
+     "experiment"
+    ],
+    "title": "RunLine",
+    "type": "object"
+   },
+   "SeatRate": {
+    "properties": {
+     "first": {
+      "title": "First",
+      "type": "number"
+     },
+     "opponent": {
+      "enum": [
+       "D2",
+       "D3"
+      ],
+      "title": "Opponent",
+      "type": "string"
+     },
+     "second": {
+      "title": "Second",
+      "type": "number"
+     }
+    },
+    "required": [
+     "opponent",
+     "first",
+     "second"
+    ],
+    "title": "SeatRate",
+    "type": "object"
+   },
+   "Series": {
+    "properties": {
+     "axis": {
+      "title": "Axis",
+      "type": "string"
+     },
+     "metric": {
+      "title": "Metric",
+      "type": "string"
+     },
+     "part": {
+      "title": "Part",
+      "type": "string"
+     },
+     "points": {
+      "items": {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      "title": "Points",
+      "type": "array"
+     }
+    },
+    "required": [
+     "part",
+     "metric",
+     "axis",
+     "points"
+    ],
+    "title": "Series",
+    "type": "object"
+   },
+   "Status": {
+    "properties": {
+     "active": {
+      "items": {
+       "$ref": "#/components/schemas/RunLine"
+      },
+      "title": "Active",
+      "type": "array"
+     },
+     "games": {
+      "title": "Games",
+      "type": "integer"
+     },
+     "models": {
+      "title": "Models",
+      "type": "integer"
+     },
+     "runs": {
+      "title": "Runs",
+      "type": "integer"
+     },
+     "sync_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sync Error"
+     },
+     "synced": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Synced"
+     },
+     "version": {
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "version",
+     "models",
+     "games",
+     "runs",
+     "active",
+     "synced",
+     "sync_error"
+    ],
+    "title": "Status",
+    "type": "object"
+   },
+   "Strength": {
+    "description": "One way of playing a model: directly, or with a search.",
+    "properties": {
+     "d2": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "d3": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "player": {
+      "title": "Player",
+      "type": "integer"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "settings": {
+      "additionalProperties": true,
+      "title": "Settings",
+      "type": "object"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     }
+    },
+    "required": [
+     "player",
+     "name",
+     "search",
+     "simulations",
+     "settings",
+     "d2",
+     "d3",
+     "elo"
+    ],
+    "title": "Strength",
+    "type": "object"
+   },
+   "TrainedModel": {
+    "properties": {
+     "architecture": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Architecture"
+     },
+     "change": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Change"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parameters": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parameters"
+     },
+     "sha256": {
+      "title": "Sha256",
+      "type": "string"
+     },
+     "strengths": {
+      "items": {
+       "$ref": "#/components/schemas/Strength"
+      },
+      "title": "Strengths",
+      "type": "array"
+     },
+     "trained": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trained"
+     }
+    },
+    "required": [
+     "sha256",
+     "name",
+     "architecture",
+     "parameters",
+     "trained",
+     "experiment",
+     "strengths",
+     "change"
+    ],
+    "title": "TrainedModel",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "Quoridor lab",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/curves": {
+   "get": {
+    "operationId": "curves_api_curves_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "run",
+      "required": true,
+      "schema": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 12,
+       "title": "Run",
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "metric",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Metric"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "items": {
+           "$ref": "#/components/schemas/Series"
+          },
+          "type": "array"
+         },
+         "title": "Response Curves Api Curves Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Curves"
+   }
+  },
+  "/api/experiments": {
+   "get": {
+    "operationId": "experiment_list_api_experiments_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ExperimentLine"
+         },
+         "title": "Response Experiment List Api Experiments Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Experiment List"
+   }
+  },
+  "/api/experiments/{experiment}": {
+   "get": {
+    "operationId": "experiment_detail_api_experiments__experiment__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "experiment",
+      "required": true,
+      "schema": {
+       "title": "Experiment",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExperimentDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Experiment Detail"
+   },
+   "patch": {
+    "operationId": "edit_experiment_api_experiments__experiment__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "experiment",
+      "required": true,
+      "schema": {
+       "title": "Experiment",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExperimentEdit"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExperimentDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Edit Experiment"
+   }
+  },
+  "/api/models": {
+   "get": {
+    "operationId": "model_ranking_api_models_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ranking"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Model Ranking"
+   }
+  },
+  "/api/models/{model}": {
+   "get": {
+    "operationId": "model_detail_api_models__model__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model",
+      "required": true,
+      "schema": {
+       "title": "Model",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Model Detail"
+   }
+  },
+  "/api/runs/{run}": {
+   "get": {
+    "operationId": "run_detail_api_runs__run__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run",
+      "required": true,
+      "schema": {
+       "title": "Run",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Run Detail"
+   }
+  },
+  "/api/status": {
+   "get": {
+    "operationId": "status_api_status_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Status"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Status"
+   }
+  }
+ }
+}
