@@ -778,26 +778,60 @@ class Chart(BaseModel):
 class Fact(BaseModel):
     label: str
     value: str
+    link: str | None = None          # a page of the site that holds it
 
 
-class RoadModel(BaseModel):
-    """A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced."""
-    model: Link
-    against: Link | None
-    charts: list[Chart]
-    facts: list[Fact]
+class MapModel(BaseModel):
+    """A node of the roadmap. replaced: a direction from it led to a better model."""
+    sha256: str
+    name: str
+    family: str | None
+    elo: float | None
+    stage: int
+    replaced: bool
 
 
-class RoadNode(BaseModel):
-    """One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it."""
+class MapDirection(BaseModel):
+    """A branch of the roadmap: a direction of experiment from one model, to the model it led to."""
     id: str
-    parent: str | None
+    source: str | None
+    target: str | None
     title: str
-    verdict: Literal['dead', 'works', 'stub']
-    conclusion: str
-    charts: list[Chart]
-    models: list[RoadModel]
+    verdict: Literal['works', 'dead', 'open']
+    summary: str
 
 
 class Roadmap(BaseModel):
-    nodes: list[RoadNode]
+    stages: list[str]
+    models: list[MapModel]
+    directions: list[MapDirection]
+
+
+class RunFact(BaseModel):
+    run: Link
+    network: str | None
+    parameters: int | None
+    games: int | None                # training games
+    wins: int | None                 # at the last check against Random
+    checked: int | None
+
+
+class DirectionDetail(BaseModel):
+    """Everything about one direction, the same for every direction."""
+    direction: MapDirection
+    source: Link | None
+    target: Link | None
+    facts: list[Fact]
+    charts: list[Chart]
+    runs: list[RunFact]
+
+
+class ModelSheet(BaseModel):
+    """Everything about one model, the same for every model."""
+    model: Link
+    summary: str
+    came: MapDirection | None        # the direction that led to it
+    facts: list[Fact]
+    charts: list[Chart]
+    games: list[GameLine]
+    total: int

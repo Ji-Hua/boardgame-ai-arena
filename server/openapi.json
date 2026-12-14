@@ -994,6 +994,65 @@
     "title": "Difference",
     "type": "object"
    },
+   "DirectionDetail": {
+    "description": "Everything about one direction, the same for every direction.",
+    "properties": {
+     "charts": {
+      "items": {
+       "$ref": "#/components/schemas/Chart"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "direction": {
+      "$ref": "#/components/schemas/MapDirection"
+     },
+     "facts": {
+      "items": {
+       "$ref": "#/components/schemas/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+     },
+     "runs": {
+      "items": {
+       "$ref": "#/components/schemas/RunFact"
+      },
+      "title": "Runs",
+      "type": "array"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "target": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "direction",
+     "source",
+     "target",
+     "facts",
+     "charts",
+     "runs"
+    ],
+    "title": "DirectionDetail",
+    "type": "object"
+   },
    "Evaluation": {
     "properties": {
      "book": {
@@ -1611,6 +1670,17 @@
      "label": {
       "title": "Label",
       "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link"
      },
      "value": {
       "title": "Value",
@@ -2338,6 +2408,117 @@
     "title": "Machine",
     "type": "object"
    },
+   "MapDirection": {
+    "description": "A branch of the roadmap: a direction of experiment from one model, to the model it led to.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "target": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "verdict": {
+      "enum": [
+       "works",
+       "dead",
+       "open"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "source",
+     "target",
+     "title",
+     "verdict",
+     "summary"
+    ],
+    "title": "MapDirection",
+    "type": "object"
+   },
+   "MapModel": {
+    "description": "A node of the roadmap. replaced: a direction from it led to a better model.",
+    "properties": {
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "family": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Family"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "replaced": {
+      "title": "Replaced",
+      "type": "boolean"
+     },
+     "sha256": {
+      "title": "Sha256",
+      "type": "string"
+     },
+     "stage": {
+      "title": "Stage",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "sha256",
+     "name",
+     "family",
+     "elo",
+     "stage",
+     "replaced"
+    ],
+    "title": "MapModel",
+    "type": "object"
+   },
    "Match": {
     "description": "A game of a person on this website. legal: the person's moves now, empty while the opponent is to move or the game is over.\nbefore: the position before the last move. value: the opponent's own chance to win after its last move. ending None: still going.",
     "properties": {
@@ -2743,6 +2924,64 @@
      "experiment"
     ],
     "title": "ModelLine",
+    "type": "object"
+   },
+   "ModelSheet": {
+    "description": "Everything about one model, the same for every model.",
+    "properties": {
+     "came": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapDirection"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "charts": {
+      "items": {
+       "$ref": "#/components/schemas/Chart"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "facts": {
+      "items": {
+       "$ref": "#/components/schemas/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+     },
+     "games": {
+      "items": {
+       "$ref": "#/components/schemas/GameLine"
+      },
+      "title": "Games",
+      "type": "array"
+     },
+     "model": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "model",
+     "summary",
+     "came",
+     "facts",
+     "charts",
+     "games",
+     "total"
+    ],
+    "title": "ModelSheet",
     "type": "object"
    },
    "Network": {
@@ -3687,120 +3926,34 @@
     "title": "Review",
     "type": "object"
    },
-   "RoadModel": {
-    "description": "A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced.",
+   "Roadmap": {
     "properties": {
-     "against": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Link"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "charts": {
+     "directions": {
       "items": {
-       "$ref": "#/components/schemas/Chart"
+       "$ref": "#/components/schemas/MapDirection"
       },
-      "title": "Charts",
+      "title": "Directions",
       "type": "array"
-     },
-     "facts": {
-      "items": {
-       "$ref": "#/components/schemas/Fact"
-      },
-      "title": "Facts",
-      "type": "array"
-     },
-     "model": {
-      "$ref": "#/components/schemas/Link"
-     }
-    },
-    "required": [
-     "model",
-     "against",
-     "charts",
-     "facts"
-    ],
-    "title": "RoadModel",
-    "type": "object"
-   },
-   "RoadNode": {
-    "description": "One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it.",
-    "properties": {
-     "charts": {
-      "items": {
-       "$ref": "#/components/schemas/Chart"
-      },
-      "title": "Charts",
-      "type": "array"
-     },
-     "conclusion": {
-      "title": "Conclusion",
-      "type": "string"
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
      },
      "models": {
       "items": {
-       "$ref": "#/components/schemas/RoadModel"
+       "$ref": "#/components/schemas/MapModel"
       },
       "title": "Models",
       "type": "array"
      },
-     "parent": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Parent"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "verdict": {
-      "enum": [
-       "dead",
-       "works",
-       "stub"
-      ],
-      "title": "Verdict",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "parent",
-     "title",
-     "verdict",
-     "conclusion",
-     "charts",
-     "models"
-    ],
-    "title": "RoadNode",
-    "type": "object"
-   },
-   "Roadmap": {
-    "properties": {
-     "nodes": {
+     "stages": {
       "items": {
-       "$ref": "#/components/schemas/RoadNode"
+       "type": "string"
       },
-      "title": "Nodes",
+      "title": "Stages",
       "type": "array"
      }
     },
     "required": [
-     "nodes"
+     "stages",
+     "models",
+     "directions"
     ],
     "title": "Roadmap",
     "type": "object"
@@ -4026,6 +4179,78 @@
      "tests"
     ],
     "title": "RunDetail",
+    "type": "object"
+   },
+   "RunFact": {
+    "properties": {
+     "checked": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Checked"
+     },
+     "games": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Games"
+     },
+     "network": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Network"
+     },
+     "parameters": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parameters"
+     },
+     "run": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "wins": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wins"
+     }
+    },
+    "required": [
+     "run",
+     "network",
+     "parameters",
+     "games",
+     "wins",
+     "checked"
+    ],
+    "title": "RunFact",
     "type": "object"
    },
    "RunLine": {
@@ -6576,6 +6801,84 @@
      }
     },
     "summary": "Model Roadmap"
+   }
+  },
+  "/api/roadmap/directions/{direction}": {
+   "get": {
+    "operationId": "roadmap_direction_api_roadmap_directions__direction__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "direction",
+      "required": true,
+      "schema": {
+       "title": "Direction",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DirectionDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Roadmap Direction"
+   }
+  },
+  "/api/roadmap/models/{model}": {
+   "get": {
+    "operationId": "roadmap_model_api_roadmap_models__model__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model",
+      "required": true,
+      "schema": {
+       "title": "Model",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelSheet"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Roadmap Model"
    }
   },
   "/api/runs": {

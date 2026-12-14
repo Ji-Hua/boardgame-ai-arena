@@ -10,7 +10,6 @@ import * as match from './pages/Match'
 import * as model from './pages/Model'
 import * as models from './pages/Models'
 import * as play from './pages/Play'
-import * as roadmap from './pages/Roadmap'
 import * as run from './pages/Run'
 
 function Frame() {
@@ -18,7 +17,7 @@ function Frame() {
   return (
     <>
       <nav className="site" aria-label={t('主导航', 'Main navigation')}>
-        <Link className="brand" to="/">QUORIDOR<i>LAB</i></Link><NavLink to="/" end>{t('首页', 'Home')}</NavLink><NavLink to="/roadmap">{t('路线图', 'Roadmap')}</NavLink><NavLink to="/experiments">{t('实验', 'Experiments')}</NavLink><NavLink to="/models">{t('模型', 'Models')}</NavLink>
+        <Link className="brand" to="/">QUORIDOR<i>LAB</i></Link><NavLink to="/" end>{t('路线图', 'Roadmap')}</NavLink><NavLink to="/experiments">{t('实验', 'Experiments')}</NavLink><NavLink to="/models">{t('模型', 'Models')}</NavLink>
         <NavLink to="/games">{t('复盘', 'Review')}</NavLink><NavLink to="/play">{t('对战', 'Play')}</NavLink>
         <span className={busy ? 'busy on' : 'busy'} role="status">{busy ? t('加载中…', 'Loading…') : ''}</span>
         <button className="language" onClick={switchLanguage} lang={t('en', 'zh-CN')} aria-label={t('Switch to English', '切换到中文')}>{t('English', '中文')}</button>
@@ -44,7 +43,7 @@ export const routes: RouteObject[] = [{
   children: [{
     errorElement: <Problem />,
     children: [
-      { index: true, ...home }, { path: 'roadmap', ...roadmap }, { path: 'models', ...models }, { path: 'models/:sha', ...model },
+      { index: true, ...home }, { path: 'models', ...models }, { path: 'models/:sha', ...model },
       { path: 'experiments', ...experiments }, { path: 'experiments/:id', ...experiment }, { path: 'runs/*', ...run },
       { path: 'games', ...games }, { path: 'games/:id', ...game }, { path: 'play', ...play }, { path: 'play/:id', ...match },
       { path: '*', loader: () => { throw new Response('', { status: 404 }) } },
