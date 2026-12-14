@@ -143,33 +143,56 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 
 .where { display: block; font-size: 12px; margin-top: 1px } .where i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin-right: 5px }
 .upkeep { margin: 24px 0 } .upkeep summary { color: var(--soft); cursor: pointer }
 /* the roadmap */
-.small-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin: 8px 0 16px; align-items: start }
-.small-chart { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px } .small-chart figcaption { font-size: 13.5px; font-weight: 600; margin-bottom: 6px } .small-chart svg { width: 100%; display: block } .small-chart > small { display: block; margin-top: 4px; font-size: 11.5px }
-.small-chart text { font-size: 10.5px; fill: var(--soft) } .small-chart text.label { fill: var(--ink) } .small-chart text.strong { fill: var(--ink); font-weight: 600 } .small-chart .axis, .small-chart .grid { stroke: var(--line) } .small-chart .reference { stroke: var(--quiet); stroke-dasharray: 3 3 }
-.small-chart .bar { fill: var(--c, var(--s1)); opacity: .8 } .small-chart .whisker { stroke: var(--ink); stroke-width: 1.2 } .small-chart .dot { fill: var(--c, var(--s1)) } .small-chart .trace { fill: none; stroke: var(--c); stroke-width: 2 } .small-chart a:hover .bar, .small-chart a:hover .dot { opacity: 1; stroke: var(--ink) }
-.small-chart .s1 { --c: var(--s1) } .small-chart .s2 { --c: var(--s2) } .legend-line { display: flex; gap: 14px; font-size: 12px; margin: 2px 0 } .legend-line i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 4px }
-.home-map { display: flex; gap: 20px; align-items: flex-start; max-width: none } .map-area { flex: 1; min-width: 0; overflow: auto; padding: 8px 0 }
-.road-map { display: block } .road-map .stage rect { fill: color-mix(in srgb, var(--quiet) 8%, transparent); stroke: var(--line) } .road-map .stage text { font-size: 12px; fill: var(--soft); letter-spacing: .04em }
-.road-map .origin { fill: var(--card); stroke: var(--quiet); stroke-width: 2 }
-.direction { cursor: pointer } .direction .hit { fill: none; stroke: transparent; stroke-width: 16 } .direction .line { fill: none; stroke: var(--good); stroke-width: 3 }
-.direction.dead .line { stroke: var(--quiet); stroke-dasharray: 6 5 } .direction.open .line { stroke: var(--quiet); stroke-dasharray: 2 5 }
-.direction .end circle { fill: var(--card); stroke: var(--quiet); stroke-width: 2 } .direction.dead .end path { stroke: var(--bad); stroke-width: 2.5; stroke-linecap: round } .direction .end text { font-size: 14px; fill: var(--soft) }
-.direction:hover .line, .direction.chosen .line { stroke-width: 5 } .direction.chosen .end circle { stroke: var(--mark) } .direction:focus { outline: none }
-.tile { cursor: pointer } .tile > rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5 } .tile .name { font-size: 14px; font-weight: 600; fill: var(--ink) } .tile .elo { font-size: 12px; fill: var(--soft) }
-.tile .glyph rect, .tile .glyph circle { fill: var(--s1) } .tile .glyph path { stroke: var(--s1); stroke-width: 2 } .tile.replaced { opacity: .62 } .tile.best > rect { stroke: var(--good); stroke-width: 2.5 }
-.tile:hover > rect { stroke: var(--ink) } .tile.chosen > rect { stroke: var(--mark); stroke-width: 3 } .tile:focus { outline: none }
-.sheet { flex: 0 0 600px; max-height: calc(100vh - 90px); overflow: auto; position: sticky; top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 16px }
-.sheet header { display: flex; justify-content: space-between; align-items: center } .sheet header small { color: var(--soft); text-transform: uppercase; letter-spacing: .06em; font-size: 11.5px } .sheet .close { border: 0; background: none; font-size: 22px; line-height: 1; padding: 0 4px; cursor: pointer; color: var(--soft) }
-.sheet h2 { margin: 2px 0 6px; display: flex; gap: 10px; align-items: baseline } .sheet h3 { font-size: 14px; margin: 14px 0 6px } .sheet .summary { font-size: 15px; margin: 0 0 10px }
-.verdict-mark { font-size: 13px; font-weight: 500 } .verdict-mark.works { color: var(--good) } .verdict-mark.dead { color: var(--bad) } .verdict-mark.open { color: var(--soft) }
-.sheet-facts { display: block; margin: 0 0 10px } .sheet-facts div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; font-size: 13px } .sheet-facts dt { color: var(--soft) } .sheet-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere }
-.sheet .small-chart { margin-bottom: 10px } .sheet .from { font-size: 13.5px; color: var(--soft) } button.link { border: 0; background: none; padding: 0; color: var(--mark); cursor: pointer; font: inherit } button.link:hover { text-decoration: underline }
-.sheet-games { list-style: none; padding: 0; margin: 0 0 6px } .sheet-games li a { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13.5px } .sheet-games small { margin-left: auto }
-.sheet-runs { width: 100%; font-size: 12.5px } .sheet-runs td:first-child { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-@media (max-width: 900px) { .home-map { flex-direction: column } .sheet { flex-basis: auto; width: 100%; position: static; max-height: none } }
-.map-area { max-height: calc(100vh - 90px); cursor: grab } .fate { font-size: 12px } .fate.kept { color: var(--good) } .fate.dropped { color: var(--soft) } .fate.open { color: var(--mark) }
 #root:has(.home-map) { max-width: none }
-.sheet-section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 2px } .sheet-section .note { white-space: pre-line; font-size: 13.5px; margin: 4px 0 8px }
-.sheet-table { overflow-x: auto; margin-bottom: 6px } .sheet-table table { width: 100%; font-size: 12.5px } .sheet-table td.good { color: var(--good) } .sheet-table td.bad { color: var(--bad) } .sheet-table td.soft { color: var(--soft) }
-.sheet-table td { vertical-align: top } .sheet-table td:last-child:not(.num) { max-width: 260px } .sheet-table .more { font-size: 12.5px; margin-top: 4px }
-.sheet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; margin: 6px 0 0 }
+.home-map { display: flex; gap: 20px; align-items: flex-start; padding-top: 16px; --gold: light-dark(#b8780f, #e0aa3e) }
+.map-column { flex: 1; min-width: 0 }
+.map-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 12.5px; color: var(--soft); margin: 0 0 10px }
+.map-key svg { vertical-align: -3px; margin-right: 6px } .map-key .hint { margin-left: auto }
+.map-area { overflow: auto; max-height: calc(100vh - 130px); cursor: grab; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px }
+.map-area:active { cursor: grabbing }
+.road-map { display: block; user-select: none }
+.road-map .stage rect { fill: color-mix(in srgb, var(--quiet) 6%, transparent) } .road-map .stage:nth-child(even) rect { fill: color-mix(in srgb, var(--quiet) 11%, transparent) }
+.road-map .stage .name { font-size: 13px; font-weight: 600; fill: var(--ink) } .road-map .stage .date { font-size: 12px; fill: var(--soft) }
+.road-map .origin { fill: var(--card); stroke: var(--quiet); stroke-width: 2 }
+.direction { cursor: pointer } .direction .hit { fill: none; stroke: transparent; stroke-width: 18 }
+.direction .line { fill: none; stroke: var(--good); stroke-width: 2.5; stroke-linecap: round; transition: stroke-width .12s }
+.direction.dead .line { stroke: var(--quiet); stroke-width: 1.8; stroke-dasharray: 5 5 } .direction.open .line { stroke: var(--quiet); stroke-width: 1.8; stroke-dasharray: 1 5 }
+.direction .end circle { fill: var(--card); stroke: var(--line); stroke-width: 1.5 } .direction.dead .end path { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round } .direction .end text { font-size: 13px; fill: var(--soft) }
+.direction:hover .line { stroke-width: 4.5 } .direction.dead:hover .line, .direction.open:hover .line { stroke: var(--soft) } .direction:hover .end circle { stroke: var(--soft) }
+.direction.chosen .line { stroke: var(--mark); stroke-width: 4.5 } .direction.chosen .end circle { stroke: var(--mark); stroke-width: 2.5 } .direction:focus { outline: none }
+.tile { cursor: pointer } .tile > rect.body { fill: var(--card); stroke: var(--line); stroke-width: 1.2; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .08)); transition: stroke .12s }
+.tile .badge { fill: color-mix(in srgb, var(--fam) 14%, var(--card)) } .tile .glyph rect, .tile .glyph circle { fill: var(--fam) } .tile .glyph path { stroke: var(--fam); stroke-width: 2 }
+.tile.mlp { --fam: var(--s2) } .tile.cnn { --fam: var(--s1) } .tile.residual { --fam: var(--s7) } .tile { --fam: var(--quiet) }
+.tile .name { font-size: 13.5px; font-weight: 600; fill: var(--ink) } .tile .elo { font-size: 12px; fill: var(--soft); font-variant-numeric: tabular-nums }
+.tile.replaced > rect.body { fill: color-mix(in srgb, var(--page) 60%, var(--card)) } .tile.replaced .name { fill: var(--soft) }
+.tile.best > rect.body { stroke: var(--gold); stroke-width: 2 } .tile .star { fill: var(--gold); font-size: 13px }
+.tile:hover > rect.body { stroke: var(--soft) } .tile.chosen > rect.body { stroke: var(--mark); stroke-width: 2.5 } .tile:focus { outline: none }
+.sheet { flex: 0 0 620px; max-height: calc(100vh - 100px); overflow: auto; position: sticky; top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 22px 22px; box-shadow: 0 6px 24px rgb(0 0 0 / .06) }
+.sheet header { display: flex; justify-content: space-between; align-items: center }
+.sheet header small { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px }
+.sheet .close { border: 0; background: none; font-size: 22px; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer; color: var(--soft) } .sheet .close:hover { background: var(--hover); color: var(--ink) }
+.sheet h2 { margin: 10px 0 10px; font-size: 22px; line-height: 1.3; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center }
+.verdict-mark { font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor } .verdict-mark.works { color: var(--good) } .verdict-mark.dead { color: var(--bad) } .verdict-mark.open { color: var(--soft) }
+.sheet .summary { font-size: 14.5px; line-height: 1.65; margin: 0 0 6px; padding: 10px 14px; border-radius: 10px; background: var(--hover); border-left: 3px solid var(--mark) }
+.sheet.works .summary { border-left-color: var(--good) } .sheet.dead .summary { border-left-color: var(--bad) } .sheet.open .summary { border-left-color: var(--quiet) }
+.sheet-section { margin-top: 22px } .sheet-section h3 { font-size: 12.5px; font-weight: 650; letter-spacing: .04em; color: var(--soft); margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line) }
+.sheet-section .note { white-space: pre-line; font-size: 13.5px; line-height: 1.6; margin: 0 0 10px }
+.sheet-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 20px; margin: 0 0 6px } .sheet-facts div { min-width: 0 } .sheet-facts div.span { grid-column: 1 / -1 }
+.sheet-facts dt { font-size: 12px; color: var(--soft) } .sheet-facts dd { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.sheet .small-chart { border: 0; padding: 0; margin: 6px 0 14px; background: none } .sheet .small-chart figcaption { font-size: 13px; margin-bottom: 4px } .sheet .small-chart > small { color: var(--soft) }
+.sheet-table { overflow-x: auto; margin: 0 0 4px } .sheet-table table { width: 100%; font-size: 12.5px }
+.sheet-table th { background: none; font-size: 11.5px; font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--line) } .sheet-table td { padding: 6px 8px; font-variant-numeric: tabular-nums; vertical-align: top }
+.sheet-table td.good { color: var(--good) } .sheet-table td.bad { color: var(--bad) } .sheet-table td.soft { color: var(--soft) } .sheet-table td:last-child:not(.num) { max-width: 260px }
+.sheet-table .more { font-size: 12.5px; margin-top: 6px }
+.sheet-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 } .sheet-links a { font-size: 12.5px; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px } .sheet-links a:hover { border-color: var(--mark); text-decoration: none }
+button.link { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: inherit } button.link:hover { text-decoration: underline }
+.small-chart { margin: 0 } .small-chart figcaption { font-size: 13.5px; font-weight: 600; margin-bottom: 6px } .small-chart svg { width: 100%; display: block } .small-chart > small { display: block; margin-top: 4px; font-size: 11.5px }
+.small-chart text { font-size: 11px; fill: var(--soft); font-variant-numeric: tabular-nums } .small-chart text.label { fill: var(--ink) } .small-chart text.strong { fill: var(--ink); font-weight: 600 }
+.small-chart .axis, .small-chart .grid { stroke: var(--line) } .small-chart .reference { stroke: var(--quiet); stroke-dasharray: 3 3 }
+.small-chart .bar { fill: var(--c, var(--s1)) } .small-chart .whisker { stroke: var(--ink); stroke-width: 1.2; opacity: .7 } .small-chart .dot { fill: var(--c, var(--s1)); stroke: var(--card); stroke-width: 1.5 }
+.small-chart .trace { fill: none; stroke: var(--c); stroke-width: 2 } .small-chart a:hover .bar, .small-chart a:hover .dot { stroke: var(--ink); stroke-width: 1 }
+.small-chart .s1 { --c: var(--s1) } .small-chart .s2 { --c: var(--s2) }
+.legend-line { display: flex; gap: 14px; font-size: 12px; margin: 2px 0 } .legend-line i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 4px }
+@media (max-width: 1100px) { .home-map { flex-direction: column } .sheet { flex-basis: auto; width: 100%; position: static; max-height: none } .map-area { max-height: none } }
+.map-key .direction { cursor: default } .key-chip i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--fam); margin-right: 6px; vertical-align: -1px }
+.key-chip.mlp { --fam: var(--s2) } .key-chip.cnn { --fam: var(--s1) } .key-chip.residual { --fam: var(--s7) } .key-star { color: var(--gold); font-weight: 400 }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import copy
 import os
 
 from .. import networks, roadmap
@@ -50,8 +51,10 @@ def _records(db):
     found = _kept.get(key)
     if not found or found[0] != stamp:
         found = _kept[key] = (stamp, _Records(db))
-    found[1].db = db
-    return found[1]
+    # requests run side by side: each gets its own copy, bound to its own connection
+    mine = copy.copy(found[1])
+    mine.db = db
+    return mine
 
 
 class _Records:

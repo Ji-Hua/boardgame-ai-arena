@@ -4,7 +4,7 @@ import { t } from '../lang'
 /** Where something is chosen on the map: a model by name or a direction by id. */
 export type Chosen = { model: string } | { direction: string } | null
 
-const TILE = { w: 214, h: 54 }, STEP = { x: 258, y: 70 }, ORIGIN = 14, TOP = 34, END = 13
+const TILE = { w: 226, h: 54 }, STEP = { x: 272, y: 72 }, ORIGIN = 14, TOP = 44, END = 12
 
 /** A small picture of the kind of network: layers for an MLP, a grid for a CNN, a grid with a skip for a residual network. */
 function Glyph({ family, x, y }: { family: string | null; x: number; y: number }) {
@@ -66,10 +66,10 @@ export function RoadMap({ map, chosen, onChoose }: { map: Roadmap; chosen: Chose
   // a band from the first model of a stage to where the next stage begins
   const firsts = map.stages.map((_, i) => Math.min(...map.models.filter(m => m.stage === i).map(m => at.get(m.name)!.x)))
   const stages = map.stages.map((stage, i) => { const later = firsts.slice(i + 1).filter(Number.isFinite)
-    return Number.isFinite(firsts[i]) ? { name: `${stage.name} · ${span(stage.start, stage.end)}`, x0: firsts[i] - 18, x1: later.length ? Math.min(...later) - 26 : width - 10 } : null })
+    return Number.isFinite(firsts[i]) ? { name: stage.name, date: span(stage.start, stage.end), x0: firsts[i] - 18, x1: later.length ? Math.min(...later) - 26 : width - 10 } : null })
   return (
     <svg className="road-map" width={width} height={height} role="group" aria-label={t('进化路线图', 'Roadmap')}>
-      {stages.map((s, i) => s && <g key={i} className="stage"><rect x={s.x0} y={2} width={s.x1 - s.x0} height={height - 4} rx={10} /><text x={s.x0 + 12} y={20}>{s.name}</text></g>)}
+      {stages.map((s, i) => s && <g key={i} className="stage"><rect x={s.x0} y={2} width={s.x1 - s.x0} height={height - 4} rx={12} /><text x={s.x0 + 14} y={24}><tspan className="name">{s.name}</tspan><tspan className="date" dx={8}>{s.date}</tspan></text></g>)}
       <circle className="origin" cx={origin.x + ORIGIN} cy={origin.y + TILE.h / 2} r={ORIGIN - 4}><title>{t('从零开始', 'From scratch')}</title></circle>
       {map.directions.map(d => { const a = start(d), b = finish(d), path = `M${a.x} ${a.y}C${a.x + 40} ${a.y} ${b.x - 40} ${b.y} ${b.x} ${b.y}`
         return (
@@ -83,14 +83,31 @@ export function RoadMap({ map, chosen, onChoose }: { map: Roadmap; chosen: Chose
       })}
       {[...at.entries()].filter(([k]) => k).map(([name, p]) => { const m = models.get(name)!
         return (
-          <g key={name} className={`tile${m.replaced ? ' replaced' : ''}${m.elo === best ? ' best' : ''}${isModel(m) ? ' chosen' : ''}`} role="button" tabIndex={0} aria-label={m.title} aria-pressed={isModel(m)}
+          <g key={name} className={`tile ${m.family ?? ''}${m.replaced ? ' replaced' : ''}${m.elo === best ? ' best' : ''}${isModel(m) ? ' chosen' : ''}`} role="button" tabIndex={0} aria-label={m.title} aria-pressed={isModel(m)}
             transform={`translate(${p.x} ${p.y})`} onClick={() => onChoose(isModel(m) ? null : { model: m.name })} onKeyDown={e => e.key === 'Enter' && onChoose({ model: m.name })}>
-            <rect width={TILE.w} height={TILE.h} rx={8} /><Glyph family={m.family} x={10} y={16} />
+            <rect className="body" width={TILE.w} height={TILE.h} rx={10} /><rect className="badge" x={8} y={11} width={32} height={32} rx={8} /><Glyph family={m.family} x={11} y={14} />
+            {m.elo === best && <text className="star" x={TILE.w - 16} y={19}>★</text>}
             <title>{m.name}</title>
-            <text className="name" x={44} y={25}>{fit(m.title, TILE.w - 52)}</text>
-            <text className="elo" x={44} y={43}>{m.elo !== null ? `Elo ${Math.round(m.elo)}` : m.search_elo !== null ? `${m.search} · Elo ${Math.round(m.search_elo)}` : t('未评分', 'not rated')}</text>
+            <text className="name" x={50} y={24}>{fit(m.title, TILE.w - 74)}</text>
+            <text className="elo" x={50} y={42}>{m.elo !== null ? `Elo ${Math.round(m.elo)}` : m.search_elo !== null ? `${m.search} · Elo ${Math.round(m.search_elo)}` : t('未评分', 'not rated')}</text>
           </g>)
       })}
     </svg>
+  )
+}
+
+/** What the marks of the map mean. */
+export function MapKey() {
+  const line = (cls: string) => <svg width={30} height={10} aria-hidden="true"><path className={`line ${cls}`} d="M1 5H29" /></svg>
+  const chip = (fam: string, label: string) => <span className={`key-chip ${fam}`}><i />{label}</span>
+  return (
+    <p className="map-key">
+      <span className="direction works">{line('')}{t('走通', 'worked')}</span>
+      <span className="direction dead">{line('')}{t('不通 ✕', 'did not work ✕')}</span>
+      <span className="direction open">{line('')}{t('未定 …', 'open …')}</span>
+      {chip('mlp', 'MLP')}{chip('cnn', 'CNN')}{chip('residual', 'ResNet')}
+      <span><b className="key-star">★</b> {t('无搜索最强', 'strongest without search')}</span>
+      <span className="hint">{t('点击模型或连线查看详情 · 拖动平移', 'Click a model or a line for details · drag to pan')}</span>
+    </p>
   )
 }

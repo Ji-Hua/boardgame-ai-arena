@@ -4,7 +4,7 @@ import { t } from '../lang'
 import { millions } from '../text'
 import { modelPath, runPath } from './parts'
 
-const W = 360
+const W = 540
 /** A label cut to the room before the bars: a wide character takes 11 units, a narrow one 6. */
 function cut(text: string, room: number) {
   let used = 0
@@ -50,7 +50,7 @@ function Bars({ c }: { c: Chart }) {
   const values = [...c.bars.flatMap(b => [b.value, b.high ?? b.value]), ...c.marks.map(m => m.value)]
   const low = c.unit === 'rate' ? 0 : c.unit === 'elo' ? Math.floor((Math.min(...values) - 150) / 100) * 100 : 0
   const high = c.unit === 'rate' ? 1 : Math.max(...values) * (c.unit === 'elo' ? 1.04 : 1.15)
-  const LEFT = 132, RIGHT = 46, TOP = c.marks.length ? 14 : 0, row = groups.length > 1 ? 10 * groups.length + 8 : 22, H = TOP + labels.length * row + 6
+  const LEFT = 150, RIGHT = 56, TOP = c.marks.length ? 14 : 0, row = groups.length > 1 ? 10 * groups.length + 8 : 22, H = TOP + labels.length * row + 6
   const x = (v: number) => LEFT + ((v - low) / (high - low)) * (W - LEFT - RIGHT)
   return (
     <>

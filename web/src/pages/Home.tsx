@@ -3,7 +3,7 @@ import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'r
 import { get, type Choice, type MapDirection, type Roadmap, type Sheet, type Table as TableShape } from '../api'
 import { t } from '../lang'
 import { SmallChart } from '../ui/charts'
-import { RoadMap, type Chosen } from '../ui/Map'
+import { MapKey, RoadMap, type Chosen } from '../ui/Map'
 import { time } from '../text'
 
 export async function loader({ request: { url, signal } }: LoaderFunctionArgs) {
@@ -43,7 +43,7 @@ function Rows({ table, choose }: { table: TableShape; choose(c: Chosen): void })
 /** Every model and every direction opens in this panel: a sentence or two, then one section for each question, with its facts, charts or table. */
 function SheetPanel({ sheet, choose }: { sheet: Sheet; choose(c: Chosen): void }) {
   return (
-    <aside className="sheet" aria-label={KIND[sheet.kind]}>
+    <aside className={`sheet ${sheet.verdict ?? ''}`} aria-label={KIND[sheet.kind]}>
       <header><small>{KIND[sheet.kind]}</small><button className="close" onClick={() => choose(null)} aria-label={t('关闭', 'Close')}>×</button></header>
       <h2>{sheet.title}{sheet.verdict && <span className={`verdict-mark ${sheet.verdict}`}>{VERDICT[sheet.verdict]}</span>}</h2>
       {sheet.summary && <p className="summary">{sheet.summary}</p>}
@@ -51,7 +51,7 @@ function SheetPanel({ sheet, choose }: { sheet: Sheet; choose(c: Chosen): void }
         <section key={s.title} className="sheet-section">
           <h3>{s.title}</h3>
           {s.note && <p className="note">{s.note}</p>}
-          {s.facts.length > 0 && <dl className="sheet-facts">{s.facts.map(f => <div key={f.label}><dt>{f.label}</dt><dd><Target x={f} choose={choose}>{shown(f)}</Target></dd></div>)}</dl>}
+          {s.facts.length > 0 && <dl className="sheet-facts">{s.facts.map(f => <div key={f.label} className={shown(f).length > 22 ? 'span' : undefined}><dt>{f.label}</dt><dd><Target x={f} choose={choose}>{shown(f)}</Target></dd></div>)}</dl>}
           {s.charts.map(c => <SmallChart key={c.title} c={c} />)}
           {s.table && <Rows table={s.table} choose={choose} />}
           {s.links.length > 0 && <p className="sheet-links">{s.links.map(l => <Link key={l.label} to={l.link ?? ''}>{l.label}：{l.value} →</Link>)}</p>}
@@ -79,7 +79,8 @@ export function Component() {
   }, [key])
   return (
     <main className="home-map">
-      <div className="map-area" ref={area} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerLeave={() => { drag.current = null }}><RoadMap map={map} chosen={chosen} onChoose={choose} /></div>
+      <div className="map-column"><MapKey />
+      <div className="map-area" ref={area} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerLeave={() => { drag.current = null }}><RoadMap map={map} chosen={chosen} onChoose={choose} /></div></div>
       {sheet && <SheetPanel sheet={sheet} choose={choose} />}
     </main>
   )
