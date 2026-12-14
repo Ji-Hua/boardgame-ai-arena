@@ -81,6 +81,17 @@ test('what several trainings share is said once, what differs is a table', async
   expect([...table.querySelectorAll('td')].map(h => h.textContent)).toEqual(['slow', '1×10⁻⁴', 'fast', '0.001'])
 })
 
+test('only a training that copies somebody has a teacher', async () => {
+  const labelled = { ...games, recipe: { ...games.recipe, teachers: games.recipe.players } }
+  const made = (method: 'value' | 'distillation') => ({ ...training(0.001), data: [labelled], recipe: { ...training(0.001).recipe, method } })
+  for (const [method, text] of [['value', '单独训练价值头，从零开始'], ['distillation', '蒸馏老师的搜索结果，老师是 teacher + PUCT 400 次搜索，从零开始']] as const) {
+    open('/experiments/e', { 'experiments/e': { ...experiment, training: [{ ...line('x'), training: made(method), models: [] }] } })
+    const answer = (await screen.findByText('怎样训练', { selector: 'a' })).nextElementSibling!
+    expect(answer.textContent!.replace(/\s+/g, ' ')).toBe(text)
+    cleanup()
+  }
+})
+
 test('while something runs its state comes first, with the time that is left and how busy the machine is', async () => {
   const now = line('w9', { status: 'running', finished: null, progress: { done: 5, total: 20, unit: 'epochs', per_second: 1 / 60, updated: Date.now() / 1000 } })
   open('/experiments/e', { 'experiments/e': { ...experiment, active: 1, training: [{ ...now, training: training(0.001), models: [] }] }, machine: { gpu: 97.4, gpu_memory: 40, cpu: null, memory: 20 } })

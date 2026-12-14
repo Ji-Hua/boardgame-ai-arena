@@ -152,7 +152,7 @@ function facts({ recipe: r, data }: Training): Fact[] {
 export function MethodShort({ trainings }: { trainings: Training[] }) {
   const way = (t: Training) => JSON.stringify([t.recipe.method, t.recipe.start, t.recipe.teacher?.model?.id ?? t.recipe.teacher?.name]), ways = unique(trainings, way)
   if (!ways.length) return <span className="muted">旧记录没有说明</span>
-  const one = (t: Training) => { const r = t.recipe, teachers = r.teacher ? [r.teacher] : unique(setsOf(trainings.filter(x => way(x) === way(t))).flatMap(d => d.recipe.teachers ?? []), w => w.model?.id ?? w.name ?? ''); return <>{say(METHOD, r.method)}{teachers.length > 0 && <>，老师是 <WhoName who={teachers[0]} plain />{teachers.length > 1 && ` 等 ${teachers.length} 个`}</>}{r.start === 'random' ? '，从零开始' : r.parent && <>，从 <Link to={modelPath(r.parent.id)}>{r.parent.name}</Link> 的{r.start === 'convolutions' ? '卷积层' : '权重'}开始</>}</> }
+  const one = (t: Training) => { const r = t.recipe, teachers = r.teacher ? [r.teacher] : r.method !== 'distillation' ? [] : unique(setsOf(trainings.filter(x => way(x) === way(t))).flatMap(d => d.recipe.teachers ?? []), w => w.model?.id ?? w.name ?? ''); return <>{say(METHOD, r.method)}{teachers.length > 0 && <>，老师是 <WhoName who={teachers[0]} plain />{teachers.length > 1 && ` 等 ${teachers.length} 个`}</>}{r.start === 'random' ? '，从零开始' : r.parent && <>，从 <Link to={modelPath(r.parent.id)}>{r.parent.name}</Link> 的{r.start === 'convolutions' ? '卷积层' : '权重'}开始</>}</> }
   if (ways.length <= 2) return list(ways.map(one), '；')
   const methods = [...new Set(trainings.map(t => t.recipe.method))]
   return <>{methods.map(m => `${say(METHOD, m)} ${trainings.filter(t => t.recipe.method === m).length} 次`).join('、')}，起点或老师各不相同</>
