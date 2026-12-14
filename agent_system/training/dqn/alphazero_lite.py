@@ -72,7 +72,8 @@ def initialize(parent_path, parent_sha256, value_arch=None, reset_value=False):
             raise ValueError("value_reset needs value_arch, the architecture of the new value head")
         state = {k: v for k, v in parent.state_dict().items() if not k.startswith("value_head.")}
         parent = CNNQNetwork(in_channels=parent.in_channels, cnn_channels=parent.cnn_channels,
-            action_count=parent.action_count, dense_width=parent.dense_width, activation=parent.activation)
+            action_count=parent.action_count, dense_width=parent.dense_width, activation=parent.activation,
+            variant=parent.variant)
         parent.load_state_dict(state)
     if parent.value_head is not None:
         if value_arch is not None and normalize_value_arch(value_arch) != parent.value_arch:
@@ -80,12 +81,12 @@ def initialize(parent_path, parent_sha256, value_arch=None, reset_value=False):
         return parent
     network = CNNQNetwork(in_channels=parent.in_channels, cnn_channels=parent.cnn_channels,
         action_count=parent.action_count, dense_width=parent.dense_width,
-        activation=parent.activation, value_head=True, value_arch=value_arch)
+        activation=parent.activation, variant=parent.variant, value_head=True, value_arch=value_arch)
     missing, unexpected = network.load_state_dict(parent.state_dict(), strict=False)
     if not missing or any(not k.startswith("value_head.") for k in missing) or unexpected:
         raise ValueError("Unexpected parent parameter mismatch")
     assert actor_hash(network) == actor_hash(parent)
-    return network
+    return network.eval()  # BatchNorm (tower) must use its stored statistics
 
 
 STUDENT_INPUTS = {"board": CNN_CHANNELS, "distance": CNN_V2_CHANNELS}
@@ -112,7 +113,7 @@ def widen_input(network, channels):
             value = padded
         state[key] = value
     wide.load_state_dict(state)
-    return wide.to(next(network.parameters()).device)
+    return wide.eval().to(next(network.parameters()).device)
 
 
 # alphazero.search_backend: where the PUCT and Gumbel trees live. "rust" (quoridor_engine.SearchBatch) gives the
@@ -585,7 +586,7 @@ def calibrate(network, data, config, device, meter):
     # path-aware head trains on the identity and that reflection alone.
     reflections = ((False, False), (True, False)) if uses_path else ((False, False), (True, False), (False, True), (True, True))
     # Hidden and path-only features fit in memory; conv features are computed per batch.
-    cache = network.value_source != "conv"
+    cache = network.value_source not in ("conv", "tower")
 
     def features_for(ids, reflection):
         fx, fy = reflections[reflection]

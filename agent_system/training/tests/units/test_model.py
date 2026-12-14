@@ -614,6 +614,37 @@ class TestCNNQNetwork:
         with pytest.raises(ValueError, match="three block widths"):
             CNNQNetwork(cnn_channels=[8, 8], variant="resnet")
 
+    def test_tower_needs_equal_widths_relu_and_its_own_value_head(self):
+        with pytest.raises(ValueError, match="one equal width"):
+            CNNQNetwork(cnn_channels=[8, 16], variant="tower")
+        with pytest.raises(ValueError, match="relu"):
+            CNNQNetwork(cnn_channels=[8, 8], variant="tower", activation="leaky_relu")
+        arch = {"source": "tower", "width": 4, "path": True}
+        with pytest.raises(ValueError, match="variant 'tower'"):
+            CNNQNetwork(cnn_channels=[8, 8], value_head=True, value_arch=arch)
+        with pytest.raises(ValueError, match="path features"):
+            CNNQNetwork(cnn_channels=[8, 8], variant="tower", value_head=True, value_arch={"source": "tower", "width": 4})
+
+    def test_tower_policy_and_value_agree_between_single_batch_and_split_calls(self):
+        torch.manual_seed(0)
+        net = CNNQNetwork(in_channels=11, cnn_channels=[8] * 4, dense_width=16, variant="tower", value_head=True,
+                          value_arch={"source": "tower", "width": 4, "path": True})
+        torch.nn.init.normal_(net.value_head.mlp[2].weight)
+        net.eval()
+        obs, path = torch.randn(5, 11, 9, 9), torch.randn(5, 6)
+        policy, value = net.forward_policy_value(obs, path)
+        assert policy.shape == (5, ACTION_COUNT) and value.shape == (5,) and bool((value.abs() < 1).all())
+        torch.testing.assert_close(net(obs), policy)
+        torch.testing.assert_close(net.value_head(net.value_features(obs, path)).squeeze(-1).tanh(), value)
+        one_policy, one_value = net.forward_policy_value(obs[2], path[2])
+        torch.testing.assert_close(one_policy, policy[2])
+        torch.testing.assert_close(one_value, value[2])
+        assert not torch.equal(net.forward_policy_value(obs, path + 1)[1], value)
+        with pytest.raises(ValueError, match="path features"):
+            net.forward_policy_value(obs)
+        # Only the third of the four blocks pools over the whole board.
+        assert [block.pool is not None for block in net.conv.trunk[3:]] == [False, False, True, False]
+
     def test_unknown_variant_is_rejected(self):
         with pytest.raises(ValueError, match="Unsupported CNN variant"):
             CNNQNetwork(variant="unknown")

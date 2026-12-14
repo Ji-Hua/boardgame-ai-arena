@@ -601,6 +601,23 @@ class TestPhase18ACNNCheckpoint:
         assert checkpoint.network.variant == "resnet"
         assert torch.allclose(net(torch.zeros(7, 9, 9)), checkpoint.network(torch.zeros(7, 9, 9)))
 
+    def test_tower_variant_round_trips_with_value_head_and_batch_statistics(self, tmp_path):
+        torch.manual_seed(0)
+        net = CNNQNetwork(in_channels=11, cnn_channels=[8] * 3, dense_width=16, variant="tower", value_head=True,
+                          value_arch={"source": "tower", "width": 4, "path": True})
+        torch.nn.init.normal_(net.value_head.mlp[2].weight)
+        net(torch.randn(16, 11, 9, 9) * 3)  # moves the BatchNorm statistics away from their defaults
+        net.eval()
+        path = tmp_path / "tower.pt"
+        save_checkpoint(path, net, model_arch="cnn", algorithm="alphazero_lite")
+        checkpoint = load_checkpoint(path)
+        assert checkpoint.network.variant == "tower" and checkpoint.observation_version == "dqn_obs_cnn_v2"
+        assert checkpoint.model_config["cnn_channels"] == [8] * 3
+        obs, features = torch.randn(4, 11, 9, 9), torch.randn(4, 6)
+        for saved, loaded in zip(net.forward_policy_value(obs, features),
+                                 checkpoint.network.forward_policy_value(obs, features)):
+            assert torch.equal(saved, loaded)
+
     def test_save_cnn_stores_in_channels(self, tmp_path):
         """CNN checkpoint model_config must include in_channels."""
         net = CNNQNetwork()
