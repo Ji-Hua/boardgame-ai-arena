@@ -342,7 +342,7 @@ test('an unknown address and a broken service are told apart', async () => {
 
 test('the home page is the roadmap: models are tiles, directions the lines between them, and either opens the same panel for all of its kind', async () => {
   const sha = (c: string) => c.repeat(64)
-  const map: Roadmap = { stages: [{ name: 'DQN 强化学习', start: 1777224915, end: 1777724915 }], models: [
+  const map: Roadmap = { stages: [{ name: 'DQN 强化学习', start: 1777224915, end: 1777724915 }], levels: [{ name: 'Random', elo: 642 }, { name: 'Minimax D1', elo: 1500 }], models: [
     { sha256: sha('a'), name: 'mlp_stable', title: 'MLP 基线', family: 'mlp', elo: 533, search: null, search_elo: null, stage: 0, replaced: true },
     { sha256: sha('c'), name: 'cnn_random_2k', title: 'CNN · 随机对手', family: 'cnn', elo: 656, search: null, search_elo: null, stage: 0, replaced: false }], directions: [
     { id: 'dqn-mlp', source: null, target: 'mlp_stable', title: 'MLP + DQN', verdict: 'works', summary: '24 次训练' },

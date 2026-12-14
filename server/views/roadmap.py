@@ -7,7 +7,7 @@ import os
 
 from .. import networks, roadmap
 from ..lang import english, say
-from ..shapes import Bar, Chart, Entry, Choice, Fact, Line, Link, MapDirection, MapModel, Roadmap, Section, Sheet, Stage, Table
+from ..shapes import Bar, Chart, Entry, Choice, Fact, Line, Link, Level, MapDirection, MapModel, Roadmap, Section, Sheet, Stage, Table
 from . import games, goals, models, origins, tree
 from .goals import wilson
 
@@ -260,7 +260,9 @@ def roadmap_view(db):
     for i, name in enumerate(roadmap.STAGES):
         when = [rec.models[m['name']]['trained'] for m in roadmap.MODELS if m['stage'] == i and m['name'] in names and rec.models[m['name']]['trained']]
         stages.append(Stage(name=say(*name), start=min(when) if when else None, end=max(when) if when else None))
-    return Roadmap(stages=stages, models=out, directions=[_direction(d, rec) for d in directions])
+    levels = [Level(name=r['name'], elo=r['elo']) for r in rec.db.execute('''SELECT p.name, t.elo FROM ratings t JOIN players p ON p.id = t.player
+        WHERE p.kind != 'model' AND p.settings = '{}' ORDER BY t.elo''') if r['name'] in FIXED]
+    return Roadmap(stages=stages, levels=levels, models=out, directions=[_direction(d, rec) for d in directions])
 
 
 def direction_view(db, id):

@@ -852,8 +852,15 @@ class Stage(BaseModel):
     end: float | None
 
 
+class Level(BaseModel):
+    """A fixed opponent's Elo on the unified ladder: a height line on the roadmap."""
+    name: str
+    elo: float
+
+
 class Roadmap(BaseModel):
     stages: list[Stage]
+    levels: list[Level]
     models: list[MapModel]
     directions: list[MapDirection]
 
