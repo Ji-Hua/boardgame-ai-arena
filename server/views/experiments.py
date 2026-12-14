@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from ..shapes import ExperimentDetail, ExperimentLine, ExperimentRun, Link
-from . import models, runs
+from . import models, origins, runs
 
 LINE = '''SELECT e.*, count(r.id) runs, coalesce(sum(r.status IN ('queued', 'preparing', 'running')), 0) active,
             coalesce(sum(r.status = 'failed'), 0) failed, max(coalesce(r.finished, r.created)) latest,
@@ -37,9 +37,11 @@ def detail(db, id):
     by_run = defaultdict(list)
     for run, model in models.trained(db, 'm.experiment_id = ?', (id,)):
         by_run[run].append(model)
+    shas = [m.sha256 for made in by_run.values() for m in made]
     everything = runs.listing(db, 'r.experiment_id = ?', (id,))
+    how = origins.trainings(db, [r.id for r in everything if r.kind == 'training'])
     baseline = db.execute('SELECT sha256, name FROM models WHERE sha256 = ?', (row['baseline'],)).fetchone()
     return ExperimentDetail(
         **_line(row, _best(db)), baseline=Link(id=baseline['sha256'], name=baseline['name']) if baseline else None,
-        training=[ExperimentRun(**r.model_dump(), models=by_run.get(r.id, [])) for r in everything if r.kind == 'training'],
-        other=[r for r in everything if r.kind != 'training'])
+        training=[ExperimentRun(**r.model_dump(), models=by_run.get(r.id, []), training=how.get(r.id)) for r in everything if r.kind == 'training'],
+        other=[r for r in everything if r.kind != 'training'], networks=origins.networks_of(db, shas), tests=origins.tests(db, shas))

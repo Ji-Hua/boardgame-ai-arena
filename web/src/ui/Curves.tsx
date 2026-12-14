@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { metricTitle } from '../text'
 
 export interface Line { name: string; axis: string; points: [number, number][] }
 
@@ -32,8 +33,8 @@ export function Curves({ metric, lines }: { metric: string; lines: Line[] }) {
   if (!shown.length) return null
   return (
     <figure className="curves">
-      <figcaption>{metric}{at !== null && <small> 第 {short(at)} {unit}</small>}</figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${metric} 的变化，${shown.length} 条线`}
+      <figcaption>{metricTitle(metric)}{at !== null && <small> 第 {short(at)} {unit}</small>}</figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${metricTitle(metric)} 的变化，${shown.length} 条线`}
         onPointerLeave={() => setAt(null)}
         onPointerMove={e => {
           const r = e.currentTarget.getBoundingClientRect(), v = box.x0 + (((e.clientX - r.left) / r.width) * W - LEFT) / (W - LEFT - RIGHT) * (box.x1 - box.x0)

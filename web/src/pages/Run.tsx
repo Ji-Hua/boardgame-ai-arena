@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { curvesOf, get, type RunDetail, type RunLine, type Series } from '../api'
-import { ACTIVE, count, duration, KIND, PURPOSE, time } from '../text'
+import { ACTIVE, count, duration, KIND, metricName, PURPOSE, time } from '../text'
 import { changes, flatten } from '../ui/config'
 import { Curves } from '../ui/Curves'
-import { experimentPath, ModelName, Page, RateText, runPath, RunStatus, StrengthLine, useLive } from '../ui/parts'
+import { CostDetail, CostShort, DataDetail, DataShort, MethodDetail, MethodShort, ModelDetail, ModelShort, Questions, ResultDetail, ResultShort, Running, StatusShort } from '../ui/origins'
+import { experimentPath, Page, RateText, runPath, RunStatus, useLive } from '../ui/parts'
 
 export async function loader({ params, request: { signal, url } }: LoaderFunctionArgs) {
   const id = params['*']!, run = await get<RunDetail>(`runs/${id}`, signal)
@@ -15,7 +16,7 @@ export async function loader({ params, request: { signal, url } }: LoaderFunctio
   return { run, curves: curves[id] ?? [], same, other: against ? await get<RunDetail>(`runs/${against}`, signal) : null }
 }
 
-const FIRST = ['kl', 'loss', 'cross_entropy', 'top1', 'top1_agreement', 'mse', 'win_rate', 'sym_top1_agreement']
+const FIRST = ['kl', 'loss', 'cross_entropy', 'top1', 'top1_agreement', 'mse', 'vmse', 'win_rate', 'sym_top1_agreement']
 
 export function Component() {
   const { run, curves, same, other } = useLoaderData() as Awaited<ReturnType<typeof loader>>
@@ -27,6 +28,13 @@ export function Component() {
   }, [curves])
   const all = params.has('all'), config = useMemo(() => flatten(run.config), [run]), different = useMemo(() => changes(flatten(other?.config ?? null), config), [other, config])
   const set = (key: string, value: string | null) => setParams(p => { if (value === null) p.delete(key); else p.set(key, value); return p }, { replace: true })
+  const active = ACTIVE.has(run.status) ? [run] : [], known = run.training ? [{ run, training: run.training }] : [], how = known.map(k => k.training), strengths = run.models.flatMap(m => m.strengths)
+  // What the first loss did, for the line on top.
+  const main = curves.find(c => c.metric === metrics[0] && c.points.length > 1), short = (v: number) => String(Number(v.toPrecision(3)))
+  const trend = main && ['kl', 'loss', 'cross_entropy'].includes(main.metric) ? `${metricName(main.metric)}从 ${short(main.points[0][1])} 到 ${short(main.points.at(-1)![1])}` : ''
+  const charts = metrics.length > 0 ? <><div className="grid">{(all ? metrics : metrics.slice(0, 4)).map(m =>
+    <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][] }))} />)}</div>
+    {metrics.length > 4 && <button onClick={() => set('all', all ? null : '1')}>{all ? '只看主要指标' : `显示全部 ${metrics.length} 个指标`}</button>}</> : <p className="muted">这次训练没有记录曲线。</p>
   return (
     <Page title={run.name}>
       <p className="line"><RunStatus run={run} /><span className="muted">{[KIND[run.kind], time(run.created), duration(run.started, run.finished)].filter(Boolean).join(' · ')}</span>
@@ -38,13 +46,15 @@ export function Component() {
         <table><thead><tr><th>选手</th><th>对手</th><th>胜率</th><th>局数</th></tr></thead>
           <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></>}
 
-      {run.models.length > 0 && <><h2>产出的模型 {run.models.length}</h2>{run.models.map(m => <div key={m.sha256} className="result"><ModelName model={m} />
-        {m.strengths.length ? m.strengths.map(s => <StrengthLine key={s.player} strength={s} change={m.change} />) : <span className="muted">没有评测</span>}</div>)}</>}
-
-      {metrics.length > 0 && <><h2>曲线</h2><div className="grid">{(all ? metrics : metrics.slice(0, 4)).map(m =>
-        <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][] }))} />)}</div>
-        {metrics.length > 4 && <button onClick={() => set('all', all ? null : '1')}>{all ? '只看主要指标' : `显示全部 ${metrics.length} 个指标`}</button>}</>}
-      {run.kind === 'training' && !metrics.length && <p className="muted">这次训练没有记录曲线。</p>}
+      {run.kind === 'training' && <Questions first={ACTIVE.has(run.status) ? 'status' : null} items={[
+        { id: 'data', title: '数据从哪里来', short: <DataShort trainings={how} />, detail: <DataDetail trainings={how} /> },
+        { id: 'model', title: '模型是什么', short: <ModelShort networks={run.networks} trainings={how} strengths={strengths} />, detail: <ModelDetail networks={run.networks} trainings={how} strengths={strengths} /> },
+        { id: 'method', title: '怎样训练', short: <MethodShort trainings={how} />, detail: <MethodDetail trainings={known} /> },
+        { id: 'progress', title: '训练表现', short: <><CostShort trainings={how} />{trend && `；${trend}`}</>, detail: <><CostDetail trainings={known} /><h3>曲线</h3>{charts}</> },
+        { id: 'results', title: '实验结果', short: <ResultShort models={run.models} tests={run.tests} />, detail: <ResultDetail models={run.models} tests={run.tests} /> },
+        { id: 'status', title: '运行状态', short: <StatusShort runs={active} all={[run]} />, detail: <Running runs={active} /> },
+      ]} />}
+      {run.kind !== 'training' && <>{active.length > 0 && <><h2>运行状态</h2><Running runs={active} /></>}{metrics.length > 0 && <><h2>曲线</h2>{charts}</>}</>}
 
       {config.size > 0 && <><h2>配置</h2>
         {same.length > 1 && <div className="bar"><label>和哪次相比 <select value={other?.id ?? ''} onChange={e => set('against', e.target.value)}>

@@ -1,6 +1,7 @@
 import { Link, useLoaderData, type LoaderFunctionArgs } from 'react-router-dom'
 import { get, type ModelDetail } from '../api'
 import { count, how, millions, percent, PURPOSE, signed, time } from '../text'
+import { CostDetail, DataDetail, MethodDetail, NetworkView, TestTable } from '../ui/origins'
 import { experimentPath, modelPath, Page, RateBar, RateText, RunRow, Verdict } from '../ui/parts'
 
 export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ModelDetail>(`models/${encodeURIComponent(params.sha!)}`, signal)
@@ -27,7 +28,13 @@ export function Component() {
             <td className="figure">{signed(d.difference)} <small>±{percent(d.error)}</small></td><td>{d.paired ? `${d.openings} 个相同开局` : '开局不同，合并误差'}</td></tr>)}</tbody></table>
       </> : <p>和基线 <Link to={modelPath(m.change.baseline.id)}>{m.change.baseline.name}</Link> 没有可以比较的对局。</p> : <p>旧记录没有说明它从哪个模型开始训练。</p>}
 
-      <h2>来源</h2>
+      {m.tests.length > 0 && <TestTable tests={m.tests} />}
+
+      {m.network && <><h2>网络结构</h2><NetworkView n={m.network} /></>}
+      {m.training && <><h2>数据从哪里来</h2><DataDetail trainings={[m.training]} />
+        <h2>怎样训练</h2><MethodDetail trainings={[{ run: m.run!, training: m.training }]} /><CostDetail trainings={[{ run: m.run!, training: m.training }]} /></>}
+
+      <h2>记录</h2>
       <dl>
         {m.experiment && <><dt>实验</dt><dd><Link to={experimentPath(m.experiment.id)}>{m.experiment.name}</Link></dd></>}
         <dt>从哪个模型开始</dt><dd>{m.parent ? <Link to={modelPath(m.parent.id)}>{m.parent.name}</Link> : '没有记录'}</dd>

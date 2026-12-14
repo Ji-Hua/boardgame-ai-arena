@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
-import { ApiError, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type Series } from '../api'
-import { KIND } from '../text'
+import { useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
+import { ApiError, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type RunLine, type Series } from '../api'
+import { ACTIVE, KIND, metricTitle } from '../text'
 import { Curves } from '../ui/Curves'
-import { mainStrengths, modelPath, Page, RateText, RunRow, StrengthLine, useLive } from '../ui/parts'
+import { CostDetail, CostShort, DataDetail, DataShort, MethodDetail, MethodShort, ModelDetail, ModelShort, ProgressLine, Questions, ResultDetail, ResultShort, Running, StatusShort } from '../ui/origins'
+import { Page, RunRow, useLive } from '../ui/parts'
 
 export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ExperimentDetail>(`experiments/${encodeURIComponent(params.id!)}`, signal)
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: { currentUrl: URL; nextUrl: URL; defaultShouldRevalidate: boolean }) =>
@@ -54,7 +55,7 @@ function Compare({ experiment }: { experiment: ExperimentDetail }) {
     <section className="compare">
       <div className="bar"><span>已选 {chosen.length} 次训练</span>
         {metrics.length > 0 && <label>指标 <select value={metric?.[0]} onChange={e => setParams(p => { p.set('metric', e.target.value); return p }, { replace: true })}>
-          {metrics.map(([m, v]) => <option key={m} value={m}>{m}{v.runs.size < chosen.length ? `（${v.runs.size} 次有）` : ''}</option>)}</select></label>}
+          {metrics.map(([m, v]) => <option key={m} value={m}>{metricTitle(m)}{v.runs.size < chosen.length ? `（${v.runs.size} 次有）` : ''}</option>)}</select></label>}
         <button onClick={() => setParams(p => { p.delete('run'); p.delete('metric'); return p }, { replace: true })}>清除选择</button></div>
       {problem ? <p className="error">没能读取曲线：{problem}</p> : metric ? <Curves metric={metric[0]} lines={metric[1].lines} /> : <p className="muted">这些训练没有记录曲线。</p>}
     </section>
@@ -66,25 +67,29 @@ export function Component() {
   const [params, setParams] = useSearchParams(), chosen = params.getAll('run')
   useLive(e.active > 0)
   const toggle = (id: string) => setParams(p => { const next = chosen.includes(id) ? chosen.filter(r => r !== id) : [...chosen, id].slice(-12); p.delete('run'); next.forEach(r => p.append('run', r)); return p }, { replace: true })
+  const everything: RunLine[] = [...e.training, ...e.other], active = everything.filter(r => ACTIVE.has(r.status))
+  // A run that was stopped before it did anything explains nothing about the experiment.
+  const told = e.training.filter(r => r.training && (r.models.length > 0 || r.status === 'succeeded' || ACTIVE.has(r.status))), known = (told.length ? told : e.training.filter(r => r.training)).map(r => ({ run: r, training: r.training! }))
+  const how = known.map(k => k.training), models = [...new Map(e.training.flatMap(r => r.models).map(m => [m.sha256, m])).values()], strengths = models.flatMap(m => m.strengths)
   return (
     <Page title={e.title}>
       <Note experiment={e} field="question" label="问题" empty="还没写这个实验想回答什么" />
       <Note experiment={e} field="conclusion" label="结论" empty="还没有结论" />
-      {e.best && <p>不搜索最好的是 <Link to={modelPath(e.best.model.sha256)}>{e.best.model.name}</Link>，对 D2 <RateText value={e.best.d2} />。
-        {e.baseline ? <>下面都和 <Link to={modelPath(e.baseline.id)}>{e.baseline.name}</Link> 相比。</> : '下面每个模型都和它开始训练时的那个模型相比。'}</p>}
-      <h2>训练 {e.training.length}</h2>
-      <Compare experiment={e} />
-      <ul className="runs">{e.training.map(r => (
-        <RunRow key={r.id} run={r}>
-          <label className="pick"><input type="checkbox" checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} /> 看曲线</label>
-          {r.question && <details><summary>{r.question.slice(0, 90)}{r.question.length > 90 && '…'}</summary><p>{r.question}</p></details>}
-          {r.models.filter(m => m.strengths.length > 0).map(m => (
-            <div key={m.sha256} className="result"><Link to={modelPath(m.sha256)}>{m.name}</Link>
-              {mainStrengths(m.strengths).map(s => <StrengthLine key={s.player} strength={s} change={m.change} />)}</div>))}
-          {r.models.some(m => !m.strengths.length) && <p className="muted">另有 {r.models.filter(m => !m.strengths.length).length} 个模型没有评测：{r.models.filter(m => !m.strengths.length).map((m, i) => <span key={m.sha256}>{i > 0 && '、'}<Link to={modelPath(m.sha256)}>{m.name}</Link></span>)}</p>}
-        </RunRow>))}</ul>
-      {e.other.length > 0 && <><h2>评测和诊断 {e.other.length}</h2><ul className="runs">{e.other.map(r => <RunRow key={r.id} run={r} />)}</ul></>}
-      {!e.training.length && !e.other.length && <p>这个实验还没有任何{Object.values(KIND).join('、')}。</p>}
+      <Questions first={active.length ? 'status' : null} items={[
+        { id: 'data', title: '数据从哪里来', short: <DataShort trainings={how} />, detail: <DataDetail trainings={how} /> },
+        { id: 'model', title: '模型是什么', short: <ModelShort networks={e.networks} trainings={how} strengths={strengths} />, detail: <ModelDetail networks={e.networks} trainings={how} strengths={strengths} /> },
+        { id: 'method', title: '怎样训练', short: <MethodShort trainings={how} />, detail: <MethodDetail trainings={known} /> },
+        { id: 'progress', title: '训练表现', short: <CostShort trainings={how} />, detail: <><CostDetail trainings={known} /><h3>曲线</h3><Compare experiment={e} />
+          <ul className="runs">{e.training.map(r => (
+            <RunRow key={r.id} run={r} lead={<input type="checkbox" aria-label={`${r.name} 的曲线`} checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} />}>
+              {r.progress && <ProgressLine p={r.progress} />}
+              {r.question && <details><summary>{r.question.slice(0, 90)}{r.question.length > 90 && '…'}</summary><p>{r.question}</p></details>}
+            </RunRow>))}</ul></> },
+        { id: 'results', title: '实验结果', short: <ResultShort models={models} tests={e.tests} />, detail: <ResultDetail models={models} tests={e.tests} /> },
+        { id: 'status', title: '运行状态', short: <StatusShort runs={active} all={everything} />, detail: <><Running runs={active} />
+          {e.other.length > 0 && <details open={!e.training.length}><summary>评测和诊断 {e.other.length} 次</summary><ul className="runs">{e.other.map(r => <RunRow key={r.id} run={r} />)}</ul></details>}</> },
+      ]} />
+      {!everything.length && <p>这个实验还没有任何{Object.values(KIND).join('、')}。</p>}
     </Page>
   )
 }

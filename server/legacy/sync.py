@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from fnmatch import fnmatchcase
 import json
 from pathlib import Path
 import re
@@ -14,10 +15,11 @@ import sqlite3
 import time
 import urllib.request
 
-from .. import db as database, rating
+from .. import db as database, networks, rating
 from ..paths import DATABASE, IMPORTS, OLD
 from ..record import Recorder
-from . import read
+from . import origins, read
+from .cards import CARDS, HIDDEN
 
 OLD_API = 'http://192.168.68.102:8790/api/v1'
 ACCEPTANCE = ('gate-v4-d2d3', 'calib-v1')
@@ -168,6 +170,107 @@ class Sync:
                         self.record.curve(run, metric, points, axis)
         return names
 
+    # ---- where the data came from, how it was trained, how that went -------------------------------------------------------
+
+    def origin(self, run):
+        """One old training, read again only when its files, its state or the reader have changed -> record or None."""
+        folder = self.path('/' + run['path'].lstrip('/')) if run['path'] else None
+        if folder is None:  # registered models of which only the training directory is left; the model names it
+            agent = json.loads((self.db.execute('SELECT details FROM models WHERE run_id = ?', (run['id'],)).fetchone() or ['{}'])[0]).get('agent_id') or ''
+            folder = next((f for n in (agent, agent.removeprefix('dqn_')) if n and (f := self.old / 'legacy-artifacts/training-artifacts/dqn' / n).is_dir()), None)
+        if folder is None or not folder.is_dir():
+            return None
+        files = [p.stat().st_mtime_ns for base in (folder, folder / 'experiment') if base.is_dir() for p in base.iterdir() if p.is_file()]
+        if self.unchanged(f"origin {run['id']}", f"{origins.VERSION} {run['status']} {max(files, default=0)}"):
+            return None
+        if (folder / 'train.log').is_file() and not (folder / 'metrics.jsonl').is_file():
+            axis, metrics = read.curves(origins.from_log(folder / 'train.log')[1])
+            for metric, points in metrics.items():
+                self.record.curve(run['id'], metric, points, axis)
+        record = origins.recorded(run['id'], folder, run['config'] if run['source'] == 'job' else None)
+        if record and not run['path']:  # a later run wrote into the same directory; its log no longer covers the model
+            trained = max(json.loads(m['details']).get('episode_count') or 0 for m in self.db.execute('SELECT details FROM models WHERE run_id = ?', (run['id'],)))
+            for d in record['data']:
+                if d['games'] < trained:
+                    d.update(games=trained, positions=None)
+        return record
+
+    def origins(self, weights):
+        found = {}
+        for run in self.db.execute("SELECT * FROM runs WHERE kind = 'training' AND source IN ('early', 'job')").fetchall():
+            record = self.origin(run)
+            if record:
+                found[run['id']] = record
+        logs = self.imports / 'bignet/logs'
+        files = [*logs.glob('*.log'), self.imports / 'capacity/run.log', self.imports / 'side-weights.json'] if logs.is_dir() else []
+        if files and not self.unchanged('side origins', f'{origins.VERSION} {max(p.stat().st_mtime_ns for p in files if p.exists())}'):
+            for d in origins.generated(logs, weights):
+                self.record.dataset(d.pop('id'), d.pop('recipe'), experiment_id=read.BIG, **d)
+            trained = origins.big_logs(logs)
+            for w in read.load(self.imports / 'side-weights.json'):
+                name = Path(w['file']).stem.removesuffix('-best')
+                if w['file'].startswith('bignet/') and w['config']:
+                    found[f'{read.BIG}/{name}'] = origins.big(name, w['config'], trained.get(name))
+            found |= {f'{read.STUDY}/{name}': r for name, r in origins.capacity(self.imports / 'capacity/run.log').items()}
+        for run, record in found.items():
+            row = self.db.execute('SELECT name, experiment_id, finished FROM runs WHERE id = ?', (run,)).fetchone()
+            for d in record['data']:
+                shared = not d['id'].startswith(run)
+                self.record.dataset(d.pop('id'), d.pop('recipe'), run_id=None if shared else run, experiment_id=row['experiment_id'], name=d.pop('name', None) or row['name'], created=row['finished'], **d)
+        for run, record in found.items():
+            uses = {d: w for d, w in record['uses'].items() if self.record.has('datasets', 'id', d)}
+            for missing in record['uses'].keys() - uses.keys():
+                self.note('dataset', f'{run} {missing}', 'this training used games that no record describes')
+            self.record.training(run, record['recipe'], record['cost'], uses)
+            if record['progress']:
+                self.record.progress(run, **record['progress'])
+            models = self.db.execute('SELECT sha256, name FROM models WHERE run_id = ? ORDER BY trained', (run,)).fetchall()
+            for part, dataset, metrics, positions in record['tests']:
+                model = next((m for m in reversed(models) if m['name'].endswith(part) and not m['name'].endswith('-best')), None)
+                if model:
+                    self.record.test(model['sha256'], dataset, metrics, positions)
+            # What the run itself says about its start is right; the old catalogue also named a parent for runs that only compared themselves with it.
+            parent = record['recipe'].get('parent') if record['recipe'].get('start') != 'random' else None
+            self.db.execute('UPDATE models SET parent = ? WHERE run_id = ? AND sha256 != ?', (parent, run, parent or ''))
+
+    def active_evaluations(self):
+        for run in self.db.execute("SELECT id FROM runs WHERE kind = 'evaluation' AND status IN ('preparing', 'running')").fetchall():
+            report = self.old / 'arena' / run['id'] / 'report.json'
+            if report.is_file():
+                r = read.load(report)
+                self.record.progress(run['id'], done=r['completed_blocks'], total=r['expected_blocks'], unit='openings', updated=report.stat().st_mtime)
+
+    def cards(self):
+        """What the reports say about the old models, once; later changes belong to the website."""
+        names = {r['name']: r['sha256'] for r in self.db.execute('SELECT name, sha256 FROM models ORDER BY trained')}
+        for card in map(dict, CARDS):
+            model, run, also, greedy = (card.pop(k, None) for k in ('model', 'run', 'also', 'greedy'))
+            id = names.get(model) if model else (self.db.execute('SELECT id FROM runs WHERE name = ?', (run,)).fetchone() or [None])[0]
+            if id is None or self.record.has('cards', 'id', id):
+                continue
+            self.record.card(id, **card)
+            for name, sha in names.items():
+                if sha != id and any(fnmatchcase(name, pattern) for pattern in also or ()):
+                    self.db.execute('UPDATE models SET card = ? WHERE sha256 = ?', (id, sha))
+            if greedy:
+                value, before = greedy
+                self.record.test(id, 'games against Greedy', {'greedy': (value / 100, before / 100 if before is not None else None)})
+        for row in self.db.execute('SELECT sha256, name FROM models').fetchall():
+            if any(fnmatchcase(row['name'], pattern) for pattern in HIDDEN):
+                self.record.card(row['sha256'], hidden=1)
+
+    def parameters(self):
+        for m in self.db.execute('SELECT * FROM models WHERE parameters IS NULL').fetchall():
+            network = networks.describe(m)
+            if network:
+                self.db.execute('UPDATE models SET parameters = ? WHERE sha256 = ?', (network['parameters'], m['sha256']))
+
+    def timings(self):
+        path = self.imports / 'timings.json'  # written by side_timings.py
+        if path.is_file() and not self.unchanged('timings', path.stat().st_mtime_ns):
+            for t in read.load(path):
+                self.record.timing(t['network'], t['search'], t['simulations'], t['ms'], 'one thread of an Intel i7-6820HQ')
+
     # ---- games -----------------------------------------------------------------------------------------------------------
 
     def openings(self, book):
@@ -269,8 +372,17 @@ def run(db, old=OLD, imports=IMPORTS, workers=3):
         sync.jobs()
         if not db.execute("SELECT 1 FROM runs WHERE source = 'early'").fetchone():
             sync.early_runs()
+        # The oldest directories were copied, and their models registered, long after they were made: neither date says when.
+        db.execute("UPDATE runs SET created = NULL WHERE source = 'early' AND created > finished")
+        db.execute('''UPDATE runs SET created = NULL, finished = m.trained FROM (SELECT run_id, max(trained) trained FROM models GROUP BY run_id) m
+                      WHERE m.run_id = runs.id AND runs.source = 'early' AND m.trained < runs.created''')
         sync.models()
         weights = sync.side()
+        sync.origins(weights)
+        sync.active_evaluations()
+        sync.parameters()
+        sync.cards()
+        sync.timings()
         batches, games = sync.arena(workers), sync.side_games(weights)
         sync.human_games()
         if batches or games:
