@@ -6,7 +6,7 @@ import json
 
 from .. import compare
 from ..shapes import Change, Difference, Link, ModelDetail, ModelLine, RankedPlayer, Ranking, Rate, ResultLine, SeatRate, Strength, TrainedModel
-from . import runs
+from . import origins, runs
 
 MODEL = '''SELECT m.*, e.title experiment_title FROM models m LEFT JOIN experiments e ON e.id = m.experiment_id'''
 
@@ -105,7 +105,8 @@ def detail(db, sha):
         path=row['path'], input=row['input'], output=row['output'], run=runs.one(db, row['run_id']), seats=seats,
         parent=Link(id=parent['sha256'], name=parent['name']) if parent else None,
         children=[Link(id=r['sha256'], name=r['name']) for r in db.execute('SELECT sha256, name FROM models WHERE parent = ? ORDER BY trained', (sha,))],
-        results=results(db, 'p.model = ?', (sha,)))
+        results=results(db, 'p.model = ?', (sha,)), network=origins.network(db, row), training=origins.trainings(db, [row['run_id']]).get(row['run_id']),
+        tests=origins.tests(db, [sha]))
 
 
 def results(db, where, args):

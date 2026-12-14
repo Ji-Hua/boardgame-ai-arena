@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from ..shapes import Evaluation, Link, RunDetail, RunLine, Series
+from . import origins
 
-RUN = 'SELECT r.*, e.title experiment_title FROM runs r LEFT JOIN experiments e ON e.id = r.experiment_id'
+RUN = '''SELECT r.*, e.title experiment_title, p.done, p.total, p.unit, p.per_second, p.updated FROM runs r
+         LEFT JOIN experiments e ON e.id = r.experiment_id LEFT JOIN progress p ON p.run_id = r.id'''
 
 
 def line(r):
     return dict(id=r['id'], name=r['name'], kind=r['kind'], status=r['status'], error=r['error'], question=r['question'], created=r['created'] or r['finished'],
-                finished=r['finished'], experiment=Link(id=r['experiment_id'], name=r['experiment_title']) if r['experiment_id'] else None)
+                started=r['started'], finished=r['finished'], progress=origins.progress(r), experiment=Link(id=r['experiment_id'], name=r['experiment_title']) if r['experiment_id'] else None)
 
 
 def one(db, id):
@@ -26,9 +28,11 @@ def detail(db, id):
     if row is None:
         return None
     e = db.execute('SELECT e.id, e.title, e.book_id, b.purpose FROM evaluations e LEFT JOIN books b ON b.id = e.book_id WHERE e.run_id = ?', (id,)).fetchone()
+    made = [m for _, m in models.trained(db, 'm.run_id = ?', (id,))]
+    shas = [m.sha256 for m in made]
     return RunDetail(
-        **line(row), started=row['started'], source_commit=row['source_commit'], config=row['config'], path=row['path'],
-        models=[m for _, m in models.trained(db, 'm.run_id = ?', (id,))],
+        **line(row), source_commit=row['source_commit'], config=row['config'], path=row['path'], models=made,
+        training=origins.trainings(db, [id]).get(id), networks=origins.networks_of(db, shas), tests=origins.tests(db, shas),
         evaluation=Evaluation(id=e['id'], title=e['title'], book=e['book_id'], purpose=e['purpose'], results=models.results(db, "r.scope = ? AND p.kind = 'model'", (id,))) if e else None,
         curves=[Link(id=r['metric'], name=r['part']) for r in db.execute('SELECT metric, part FROM series WHERE run_id = ? ORDER BY id', (id,))])
 

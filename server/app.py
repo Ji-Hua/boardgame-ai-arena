@@ -13,11 +13,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import db as database
+from . import db as database, machine
 from .paths import DATABASE
 from .record import Recorder
-from .shapes import ExperimentDetail, ExperimentEdit, ExperimentLine, ModelDetail, Ranking, RunDetail, RunLine, Series, Status
-from .views import experiments, models, runs
+from .shapes import CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, Machine, ModelDetail, Points, Ranking, RunDetail, RunLine, Series, Status, Tree
+from .views import experiments, models, runs, tree
 
 log = logging.getLogger('lab')
 WEB = Path(__file__).resolve().parents[1] / 'web/dist'
@@ -91,6 +91,31 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/models')
     def model_ranking(db=Depends(read)) -> Ranking:
         return models.ranking(db)
+
+    @app.get('/api/tree')
+    def model_tree(db=Depends(read)) -> Tree:
+        return tree.tree(db)
+
+    @app.patch('/api/tree/{card:path}')
+    def edit_card(card: str, edit: CardEdit) -> Tree:
+        db = database.writer(path)
+        try:
+            with database.transaction(db):
+                record = Recorder(db)
+                if not (record.has('models', 'sha256', card) or record.has('cards', 'id', card)):
+                    raise HTTPException(404, 'not found')
+                record.edit_card(card, **{k: v or None for k, v in edit.model_dump(exclude_unset=True).items()})
+            return tree.tree(db)
+        finally:
+            db.close()
+
+    @app.get('/api/points')
+    def model_points(db=Depends(read)) -> Points:
+        return tree.points(db)
+
+    @app.get('/api/machine')
+    def training_machine() -> Machine:
+        return machine.load()
 
     @app.get('/api/models/{model}')
     def model_detail(model: str, db=Depends(read)) -> ModelDetail:

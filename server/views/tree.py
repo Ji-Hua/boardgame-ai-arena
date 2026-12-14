@@ -1,0 +1,196 @@
+"""The family tree of the models, and the numbers that can be drawn against their strength."""
+from __future__ import annotations
+
+from collections import defaultdict
+import re
+
+from .. import compare, networks
+from ..shapes import FixedPoint, Link, ModelLine, Point, Points, Reason, Route, Source, Tree, TreeCard, TreeResult
+from . import models, origins
+
+ROUTES = [Route(id=i, title=t, about=a) for i, t, a in (
+    ('mlp', 'MLP 强化学习', '从零开始，靠输赢学习'),
+    ('cnn', 'CNN 强化学习', '从零开始，靠输赢学习，后来加上示范'),
+    ('imitation', '模仿 Minimax', '直接学习 Minimax 的着法'),
+    ('finetune', '模仿之后的强化学习', '从模仿 D2 的模型出发，靠自己的对局变强'),
+    ('value', '价值头', '让搜索知道谁会赢'),
+    ('distill', '搜索蒸馏', '让不搜索的网络学会搜索的结果'),
+    ('big', '大网络', '更大的残差网络，更好的数据'),
+    ('other', '其他', '还没有归到任何路线'))]
+CHECKPOINT = re.compile(r'_(?:ep|update|step)\d+|-best$')
+
+
+def boxes(db):
+    """Which box each model is in: {model: box id}, {box id: row of the table cards}. Checkpoints of one training share a
+    box, which is named after the one that was rated, or else after the last."""
+    cards = {r['id']: r for r in db.execute('SELECT * FROM cards')}
+    rated = {r[0] for r in db.execute("SELECT p.model FROM players p JOIN ratings t ON t.player = p.id WHERE p.kind = 'model'")}
+    rows, families, box = db.execute('SELECT sha256, name, run_id, card, trained FROM models').fetchall(), defaultdict(list), {}
+    for r in rows:
+        if r['card']:
+            box[r['sha256']] = r['card']
+        else:
+            families[r['run_id'] or r['sha256'], CHECKPOINT.sub('', r['name'])].append(r)
+    for family in families.values():
+        chosen = max(family, key=lambda r: (r['sha256'] in cards, not r['name'].endswith('-best'), r['sha256'] in rated, r['trained'] or 0))['sha256']
+        box.update({r['sha256']: chosen for r in family})
+    return {sha: box.get(b, b) for sha, b in box.items()}, cards
+
+
+def _measures(found, value_only):
+    """The ways of playing two models can be compared by, the most telling first. A new value head changes only the play with a search."""
+    plain = {(s.search, s.simulations): s.player for s in found if not s.settings}
+    return {how: player for how, player in plain.items() if how[0] or not value_only}
+
+
+class _Judge:
+    def __init__(self, db, players):
+        self.scores = {d: compare.opening_scores(db, players, stick) for d, stick in compare.fixed_opponents(db).items()}
+
+    def __call__(self, a, b):
+        """a, b: _measures -> the difference in the first way of playing both were tested in, or None."""
+        for how in sorted(a.keys() & b.keys(), key=lambda h: (h[0] is not None, h[0] == 'gumbel', -(h[1] or 0))):
+            for d in (('D2', 'D3') if how[0] is None else ('D3', 'D2')):
+                result = compare.difference(self.scores.get(d, {}).get(a[how]), self.scores.get(d, {}).get(b[how]))
+                if result:
+                    return result
+        return None
+
+
+def _cards(db):
+    """-> (the boxes in the order of time, {model: box id}, rows of the table cards, {model: [Strength]})"""
+    box, cards = boxes(db)
+    rows = {r['sha256']: r for r in db.execute(models.MODEL)}
+    inside = defaultdict(list)
+    for sha, b in box.items():
+        inside[b].append(sha)
+    shown = [b for b in inside if b in rows and not (b in cards and cards[b]['hidden'])]
+    found = models.strengths(db, shown)
+    trained = origins.trainings(db, {rows[b]['run_id'] for b in shown if rows[b]['run_id']} | {c for c in cards if c not in rows})
+    errors = {r['player']: r['error'] for r in db.execute('SELECT player, error FROM ratings')}
+    greedy = {t.model.id: t for t in origins.tests(db, shown) if t.metric == 'greedy'}
+    run_names = {r['id']: r for r in db.execute('SELECT id, name, created, finished FROM runs')}
+    visible, out = set(shown), {}
+
+    for b in shown:
+        m, said, t = rows[b], cards.get(b), trained.get(rows[b]['run_id'])
+        sources = []
+
+        def source(link, relation):
+            card = link and box.get(link.id)
+            if card in visible and card != b and all(s.card != card for s in sources):
+                sources.append(Source(card=card, name=rows[card]['name'], relation=relation))
+
+        source(m['parent'] and Link(id=m['parent'], name=''), 'weights')
+        for d in t.data if t else ():  # the newest data first
+            for who in d.recipe.teachers:
+                source(who.model, 'teacher')
+                source(who.value, 'teacher')
+        for d in t.data if t else ():
+            for who in d.recipe.players:
+                source(who.model, 'player')
+        first = next((s for s in sources if s.relation != 'player'), None)
+        out[b] = TreeCard(
+            id=b, title=(said and said['title']) or m['name'], model=ModelLine(**models.line(m)), run=Link(id=m['run_id'], name=run_names[m['run_id']]['name']) if m['run_id'] else None,
+            route=(said and said['route']) or '', when=m['trained'] or 0, parent=first.card if first else None, relation=first.relation if first else None, sources=sources,
+            comparison=said and said['comparison'], trains=t.recipe.trains if t else None, greedy=greedy.get(b),
+            results=[TreeResult(search=s.search, simulations=s.simulations, elo=s.elo, error=errors.get(s.player), d2=s.d2, d3=s.d3) for s in found.get(b, []) if not s.settings],
+            fate='untested', reason=None, marks=[], mark=said and said['mark'], note=said and said['note'],
+            also=[Link(id=s, name=rows[s]['name']) for s in sorted(inside[b], key=lambda s: rows[s]['trained'] or 0) if s != b])
+    for id, said in cards.items():  # runs whose model was not kept
+        if id in run_names and id not in rows and not said['hidden']:
+            run, t = run_names[id], trained.get(id)
+            out[id] = TreeCard(id=id, title=said['title'] or run['name'], model=None, run=Link(id=id, name=run['name']), route=said['route'] or '', when=run['created'] or run['finished'] or 0,
+                               parent=None, relation=None, sources=[], comparison=said['comparison'], trains=t.recipe.trains if t else None, results=[], greedy=None,
+                               fate='untested', reason=None, marks=[], mark=said['mark'], note=said['note'], also=[])
+
+    order = sorted(out.values(), key=lambda c: c.when)
+    for c in order:  # a model nobody has sorted yet belongs to the line it came from
+        c.route = c.route or (out[c.parent].route if c.parent else 'other')
+    return order, box, cards, found
+
+
+def tree(db):
+    order, box, cards, found = _cards(db)
+    _judge(db, order, cards, found)
+    best, out = _marks(db, order, box), {c.id: c for c in order}
+    main = [best] if best else []
+    while main and out[main[-1]].parent and out[main[-1]].parent not in main:
+        main.append(out[main[-1]].parent)
+    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, main=main)
+
+
+def _judge(db, order, cards, found):
+    """What came of each model: something was built on it, it lost a comparison, or neither."""
+    ways = {c.id: _measures(found.get(c.id, []), c.trains == 'value') for c in order}
+    judge = _Judge(db, {p for by in ways.values() for p in by.values()})
+    used = {s.card for c in order for s in c.sources}
+    groups = defaultdict(list)
+    for c in order:
+        groups[c.comparison or c.run and c.run.id].append(c)
+    for c in order:
+        said = cards.get(c.id)
+        if said and said['fate']:
+            c.fate = said['fate']
+        elif c.id in used:
+            c.fate = 'kept'
+        elif not c.results and c.greedy is None:
+            c.fate = 'untested'
+        else:
+            c.fate = 'open'
+            rivals = [(judge(ways[c.id], ways[r.id]), r.id) for r in groups[c.comparison or c.run and c.run.id] if r.id != c.id]
+            lost = min(((d['difference'], id) for d, id in rivals if d and d['verdict'] == 'worse'), default=None)
+            against = judge(ways[c.id], ways[c.parent]) if c.parent else None
+            if lost:
+                c.fate, c.reason = 'dropped', Reason(kind='sibling', against=lost[1], difference=lost[0])
+            elif against and against['verdict'] != 'better':
+                c.fate, c.reason = 'dropped', Reason(kind='parent', against=c.parent, difference=against['difference'])
+
+
+def _marks(db, order, box):
+    """Set the marks that follow from the results -> the box of the strongest model without search."""
+    ranking, by = models.ranking(db), {c.id: c for c in order}
+    best = None
+    for group, mark in (('direct', 'best-direct'), ('search', 'best-search')):
+        leading = [c for p in getattr(ranking, group) if p.leading and not p.settings and (c := by.get(box.get(p.model.sha256)))]
+        for c in leading:
+            if mark not in c.marks:
+                c.marks.append(mark)
+            if c.fate == 'open' or c.reason:  # nothing can be told to be better than it
+                c.fate, c.reason = 'kept', None
+        if group == 'direct' and leading:
+            best = leading[0].id
+    first = next((c for c in order if any(r.d3 and r.d3.error is not None and r.d3.rate - r.d3.error > .5 for r in c.results)), None)
+    if first:
+        first.marks.append('first-d3')
+    elo = {c.id: next((r.elo for r in c.results if r.search is None), None) for c in order}
+    steps = [(elo[c.id] - elo[c.parent], c.id) for c in order if c.parent and c.trains != 'value' and elo[c.id] is not None and elo[c.parent] is not None]
+    if steps:
+        by[max(steps)[1]].marks.append('biggest-step')
+    return best
+
+
+def points(db):
+    order, box, *_ = _cards(db)
+    route = {c.id: c.route for c in order}
+    rows, nets = {r['sha256']: r for r in db.execute('SELECT * FROM models')}, {}
+    trained = origins.trainings(db, {r['run_id'] for r in rows.values() if r['run_id']})
+    times, setups = {}, set()
+    for r in db.execute('SELECT * FROM timings'):
+        times[r['network'], r['search'], r['simulations']] = r['ms']
+        setups.add(r['setup'])
+    out = []
+    for r in db.execute('''SELECT p.model, p.search, p.simulations, t.elo, t.error FROM players p JOIN ratings t ON t.player = p.id
+                           WHERE p.kind = 'model' AND p.settings = '{}' AND t.elo IS NOT NULL ORDER BY t.elo'''):
+        m = rows[r['model']]
+        if box[m['sha256']] not in route:
+            continue
+        net = nets.setdefault(m['sha256'], networks.describe(m))
+        t = trained.get(m['run_id'])
+        counts = [d.positions for d in t.data] if t else []
+        out.append(Point(
+            model=Link(id=m['sha256'], name=m['name']), card=box[m['sha256']], route=route[box[m['sha256']]], network=net and net['title'], search=r['search'], simulations=r['simulations'],
+            elo=r['elo'], error=r['error'], parameters=net['parameters'] if net else m['parameters'], positions=sum(counts) if counts and None not in counts else None,
+            seconds=t.cost.seconds / (t.cost.students or 1) if t and t.cost.seconds else None, ms=net and times.get((net['key'], r['search'] or '', r['simulations'] or 0))))
+    fixed = [FixedPoint(name=r['name'], elo=r['elo'], ms=times.get((r['name'], '', 0))) for r in db.execute("SELECT p.name, t.elo FROM players p JOIN ratings t ON t.player = p.id WHERE p.kind != 'model' AND p.settings = '{}' ORDER BY t.elo")]
+    return Points(points=out, opponents=fixed, setup=next(iter(setups)) if len(setups) == 1 else None)

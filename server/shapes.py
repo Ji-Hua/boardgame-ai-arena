@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 Verdict = Literal['better', 'worse', 'unclear']
 
@@ -44,6 +44,151 @@ class Difference(BaseModel):
     verdict: Verdict
 
 
+class Recipe(BaseModel):
+    """Stored as JSON by server/record.py, with a model's SHA-256 where an answer has a Link. A field nobody knows here is an error."""
+    model_config = ConfigDict(extra='forbid')
+
+
+class Search(Recipe):
+    algorithm: Literal['puct', 'gumbel']
+    simulations: int
+    c_puct: float | None = None
+    max_depth: int | None = None
+    root_noise: float | None = None
+    considered: int | None = None     # Gumbel: moves looked at in the root
+    mirror: bool | None = None        # the mean of the position and its mirror image
+
+
+class Who(Recipe):
+    """Somebody who plays or teaches: a model, possibly with a search and another model's value, or a fixed program."""
+    name: str | None = None
+    model: Link | None = None
+    value: Link | None = None
+    share: float | None = None        # of the games
+    searches: list[Search] = []
+
+
+class DataRecipe(Recipe):
+    kind: Literal['self-play', 'games', 'while learning']
+    players: list[Who] = []
+    opponents: list[Who] = []
+    teachers: list[Who] = []
+    labels: list[str] = []            # what is kept for each position: move, visits, search value, outcome, td
+    random_start: int | None = None   # up to this many random moves before the game counts
+    start_share: float | None = None  # of the games that begin somewhere else
+    start_from: str | None = None
+    random_moves: float | None = None
+    random_moves_end: float | None = None
+    sampled_moves: int | None = None  # the first moves are drawn in proportion to the search's visits
+    max_moves: int | None = None
+    schedule: bool | None = None      # the opponents changed during the run
+    excluded: str | None = None
+
+
+class Dataset(BaseModel):
+    id: str
+    name: str
+    run: Link | None
+    games: int | None
+    positions: int | None
+    seconds: float | None
+    created: float | None
+    weight: float
+    recipe: DataRecipe
+
+
+class Variant(Recipe):
+    name: str
+    changes: dict
+
+
+class TrainingRecipe(Recipe):
+    method: Literal['dqn', 'ppo', 'imitation', 'dagger', 'value', 'distillation', 'self-play']
+    start: Literal['random', 'model', 'convolutions']
+    parent: Link | None = None
+    teacher: Who | None = None
+    trains: Literal['policy', 'value', 'both', 'q']
+    targets: list[str] = []
+    loss: str | None = None
+    optimizer: str | None = None
+    lr: list[float] = []
+    schedule: str | None = None
+    batch: int | None = None
+    epochs: int | None = None
+    updates: int | None = None
+    weight_decay: float | None = None
+    discount: float | None = None
+    reward: str | None = None
+    value_weight: float | None = None
+    average: float | None = None      # the weights are a moving average with this factor
+    reflections: bool | None = None
+    seed: int | None = None
+    kept: str | None = None
+    focus: str | None = None
+    variants: list[Variant] = []
+
+
+class TrainingCost(Recipe):
+    seconds: float | None = None             # learning only, where the record separates it from playing
+    gpu_seconds: float | None = None
+    gpu_search_seconds: float | None = None
+    students: int | None = None              # models that share these numbers
+    seconds_per_epoch: float | None = None
+    positions_per_second: float | None = None
+
+
+class Training(BaseModel):
+    recipe: TrainingRecipe
+    cost: TrainingCost
+    data: list[Dataset]
+
+
+class Test(BaseModel):
+    """before: the model it started from, measured the same way."""
+    model: Link
+    dataset: str
+    metric: str
+    value: float
+    before: float | None
+    positions: int | None
+
+
+class Timing(BaseModel):
+    search: str
+    simulations: int
+    ms: float
+    setup: str
+
+
+class Layer(BaseModel):
+    kind: str
+    text: str
+    parameters: int
+
+
+class Network(BaseModel):
+    key: str
+    title: str
+    family: Literal['mlp', 'cnn', 'residual']
+    planes: int | None
+    inputs: int | None
+    layers: list[Layer]
+    parameters: int
+    timings: list[Timing]
+
+
+class NetworkUse(Network):
+    models: list[Link]
+
+
+class Progress(BaseModel):
+    done: float
+    total: float | None
+    unit: str
+    per_second: float | None
+    updated: float
+
+
 class ModelLine(BaseModel):
     sha256: str
     name: str
@@ -79,8 +224,10 @@ class RunLine(BaseModel):
     error: str | None
     question: str | None
     created: float | None
+    started: float | None
     finished: float | None
     experiment: Link | None
+    progress: Progress | None
 
 
 class SeatRate(BaseModel):
@@ -109,6 +256,9 @@ class ModelDetail(ModelLine):
     seats: list[SeatRate]
     change: Change | None
     results: list[ResultLine]
+    network: Network | None
+    training: Training | None
+    tests: list[Test]
 
 
 class TrainedModel(ModelLine):
@@ -131,12 +281,15 @@ class ExperimentLine(BaseModel):
 
 class ExperimentRun(RunLine):
     models: list[TrainedModel]
+    training: Training | None
 
 
 class ExperimentDetail(ExperimentLine):
     baseline: Link | None
     training: list[ExperimentRun]
     other: list[RunLine]
+    networks: list[NetworkUse]
+    tests: list[Test]
 
 
 class ExperimentEdit(BaseModel):
@@ -162,13 +315,116 @@ class Series(BaseModel):
 
 
 class RunDetail(RunLine):
-    started: float | None
     source_commit: str | None
     config: str | None
     path: str | None
     models: list[TrainedModel]
     evaluation: Evaluation | None
     curves: list[Link]      # id: the metric, name: the part; the points come separately
+    training: Training | None
+    networks: list[NetworkUse]
+    tests: list[Test]
+
+
+class Source(BaseModel):
+    """Where a model got something from. card: the box in the tree."""
+    card: str
+    name: str
+    relation: Literal['weights', 'teacher', 'player']
+
+
+class TreeResult(BaseModel):
+    search: str | None
+    simulations: int | None
+    elo: float | None
+    error: float | None
+    d2: Rate | None
+    d3: Rate | None
+
+
+class Reason(BaseModel):
+    """Why the results say that nothing more came of a model."""
+    kind: Literal['sibling', 'parent']
+    against: str
+    difference: float
+
+
+class TreeCard(BaseModel):
+    """One box of the model tree: a model, with its variants, or a run whose model was not kept."""
+    id: str
+    title: str
+    model: ModelLine | None
+    run: Link | None
+    route: str
+    when: float
+    parent: str | None
+    relation: Literal['weights', 'teacher'] | None
+    sources: list[Source]
+    comparison: str | None
+    trains: str | None
+    results: list[TreeResult]
+    greedy: Test | None
+    fate: Literal['kept', 'dropped', 'open', 'untested']
+    reason: Reason | None            # None: a person decided, or there is nothing to explain
+    marks: list[Literal['best-direct', 'best-search', 'first-d3', 'biggest-step']]
+    mark: str | None
+    note: str | None
+    also: list[Link]
+
+
+class CardEdit(BaseModel):
+    title: str | None = None
+    note: str | None = None
+    mark: str | None = None
+    fate: Literal['kept', 'dropped'] | None = None
+
+
+class Route(BaseModel):
+    id: str
+    title: str
+    about: str
+
+
+class Tree(BaseModel):
+    routes: list[Route]
+    cards: list[TreeCard]
+    main: list[str]                  # from the strongest model back to where its line began
+
+
+class Point(BaseModel):
+    """One rated way of playing one model, with everything it can be drawn against."""
+    model: Link
+    card: str
+    route: str
+    network: str | None
+    search: str | None
+    simulations: int | None
+    elo: float
+    error: float | None
+    parameters: int | None
+    positions: int | None            # it learned from
+    seconds: float | None            # of learning
+    ms: float | None                 # for one move
+
+
+class FixedPoint(BaseModel):
+    name: str
+    elo: float
+    ms: float | None
+
+
+class Points(BaseModel):
+    points: list[Point]
+    opponents: list[FixedPoint]      # Minimax and the other programs that never change
+    setup: str | None                # how the time for one move was measured
+
+
+class Machine(BaseModel):
+    """How busy the training machine is, in percent; None: the monitoring does not say."""
+    gpu: float | None
+    gpu_memory: float | None
+    cpu: float | None
+    memory: float | None
 
 
 class Status(BaseModel):

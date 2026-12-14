@@ -65,6 +65,45 @@ class Recorder:
         series = self.db.execute('SELECT id FROM series WHERE (run_id, part, metric) = (?, ?, ?)', (run, part, metric)).fetchone()[0]
         self.db.executemany('INSERT OR IGNORE INTO points VALUES (?, ?, ?)', [(series, x, v) for x, v in points])
 
+    # ---- where the data came from, how it was trained, how that went --------------------------------------------------
+
+    def _replace(self, table, keys, **row):
+        updates = ', '.join(f'{k} = excluded.{k}' for k in row if k not in keys) or f'{keys[0]} = excluded.{keys[0]}'
+        self._insert(table, f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET {updates}", **row)
+
+    def dataset(self, id, recipe, **row):
+        row.setdefault('name', id)
+        self._replace('datasets', ['id'], id=id, recipe=json.dumps(recipe), **row)
+        return id
+
+    def training(self, run, recipe, cost, data):
+        """data: {dataset id: weight}, exactly what this run learned from."""
+        self._replace('trainings', ['run_id'], run_id=run, recipe=json.dumps(recipe), cost=json.dumps(cost))
+        self.db.execute('DELETE FROM run_data WHERE run_id = ?', (run,))
+        self.db.executemany('INSERT INTO run_data VALUES (?, ?, ?)', [(run, d, weight) for d, weight in data.items()])
+
+    def test(self, model, dataset, metrics, positions=None):
+        """metrics: {name: (value, value of the model it started from or None)}."""
+        for metric, (value, before) in metrics.items():
+            if value is not None:
+                self._replace('tests', ['model', 'dataset', 'metric'], model=model, dataset=dataset, metric=metric, value=value, before=before, positions=positions)
+
+    def progress(self, run, **row):
+        self._replace('progress', ['run_id'], run_id=run, **row)
+
+    def timing(self, network, search, simulations, ms, setup):
+        self._replace('timings', ['network', 'search', 'simulations'], network=network, search=search or '', simulations=simulations or 0, ms=ms, setup=setup)
+
+    def card(self, id, **row):
+        """Never overwrites an existing one: what it says belongs to the person who wrote it."""
+        self._insert('cards', 'ON CONFLICT DO NOTHING', id=id, **row)
+
+    def edit_card(self, id, **changes):
+        allowed = {'title', 'route', 'comparison', 'note', 'mark', 'fate', 'hidden'}
+        if set(changes) - allowed:
+            raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
+        self._replace('cards', ['id'], id=id, **changes)
+
     # ---- models and players ------------------------------------------------------------------------------------------
 
     def model(self, sha256, names, **row):

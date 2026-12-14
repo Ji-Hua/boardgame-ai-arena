@@ -170,7 +170,7 @@ def run_curves(folder):
 
 
 def parent_of(*records):
-    """The first 'parent_sha256' anywhere in the given nested records."""
+    """The first 'parent_sha256' anywhere in the given nested records. A guess: what the run says about its start (origins.py) comes first."""
     for record in records:
         if isinstance(record, dict):
             if record.get('parent_sha256'):
