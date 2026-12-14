@@ -1,4 +1,5 @@
-# The web service. Tests additionally need pytest and httpx.
+# The web service. Besides these it needs PyTorch for the CPU and the Rust engine, see deploy/lab/Dockerfile and
+# docs/rebuild/README.md. Tests additionally need pytest and httpx.
 fastapi==0.168.0
 numpy==2.5.5
 pydantic==2.14.4

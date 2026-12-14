@@ -19,7 +19,7 @@ export function Component() {
           <h3>对弈评测<small>胜率及 95% 置信区间，完全相同的对局仅计一次</small></h3>
           {m.strengths.length ? <>
             <div className="row head"><span>推理方式</span><span>对 Minimax D2 胜率</span><span>对 Minimax D3 胜率</span></div>
-            {m.strengths.map(s => <div key={s.player} className="row"><span>{how(s)}{s.elo !== null && <small> Elo {Math.round(s.elo)}</small>}</span><RateBar value={s.d2} opponent="D2" leading from={0} /><RateBar value={s.d3} opponent="D3" leading from={0} /></div>)}
+            {m.strengths.map(s => <div key={s.player} className="row"><span>{how(s)}{s.elo !== null && <small> Elo {Math.round(s.elo)}</small>} <Link className="pick" to={`/games?player=${s.player}&result=loss`}>负局复盘</Link></span><RateBar value={s.d2} opponent="D2" leading from={0} /><RateBar value={s.d3} opponent="D3" leading from={0} /></div>)}
             {m.seats.length > 0 && <p className="muted">先后手分析（无搜索）：{m.seats.map(s => `对 ${s.opponent} 先手 ${percent(s.first)}%、后手 ${percent(s.second)}%`).join('；')}</p>}
           </> : <p className="muted">暂无对弈评测。</p>}
           <h3>相对基线{m.change && <small>基线：<Link to={modelPath(m.change.baseline.id)}>{m.change.baseline.name}</Link></small>}</h3>

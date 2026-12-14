@@ -61,7 +61,7 @@ export function Component() {
       ]} />}
       {run.kind !== 'training' && <Sections items={[
         ...(active.length ? [{ id: 'status', title: '运行状态', detail: <Running runs={active} /> }] : []),
-        ...(run.evaluation ? [{ id: 'results', title: '评测结果', detail: <><p className="muted">{PURPOSE[run.evaluation.purpose ?? '']}（{run.evaluation.book}）</p>
+        ...(run.evaluation ? [{ id: 'results', title: '评测结果', detail: <><p className="muted">{PURPOSE[run.evaluation.purpose ?? '']}（{run.evaluation.book}） · <Link to={`/games?evaluation=${encodeURIComponent(run.evaluation.id)}`}>查看对局与复盘</Link></p>
           <table><thead><tr><th>模型</th><th>对手</th><th>胜率</th><th>对局数</th></tr></thead>
             <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></> }] : []),
         ...(metrics.length ? [{ id: 'progress', title: '指标曲线', detail: charts }] : []),

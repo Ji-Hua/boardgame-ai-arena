@@ -35,6 +35,8 @@ def _mlp(c):
 
 
 def _cnn(c):
+    if c.get('cnn_variant') == 'tower':  # the residual network, written by the training platform itself
+        return _residual(len(c['cnn_channels']), c['cnn_channels'][0], 3, bool(c.get('cnn_value_head')), c['in_channels'])
     planes, channels, width, variant = c.get('in_channels') or 7, c.get('cnn_channels') or [32, 64, 64], c.get('dense_width') or 256, c.get('cnn_variant') or 'baseline'
     layers, inputs = [], planes
     for out in channels:

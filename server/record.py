@@ -122,8 +122,15 @@ class Recorder:
     # ---- models and players ------------------------------------------------------------------------------------------
 
     def model(self, sha256, names, **row):
-        """The file's SHA-256 is the identity; a second name for the same file is only a name."""
+        """The file's SHA-256 is the identity; a second name for the same file is only a name.
+
+        A model that was seen in a game before anybody recorded it has no path; it and its players get their names now."""
         row.setdefault('source', 'lab')
+        seen = self.db.execute("SELECT name FROM models WHERE sha256 = ? AND path = ''", (sha256,)).fetchone()
+        if seen and row.get('path'):
+            self.db.execute(f"UPDATE models SET name = ?, {', '.join(f'{k} = ?' for k in row)} WHERE sha256 = ?", [names[0], *row.values(), sha256])
+            self.db.execute('UPDATE players SET name = ? || substr(name, ?) WHERE model = ?', (names[0], len(seen['name']) + 1, sha256))
+            self.db.execute('DELETE FROM model_names WHERE sha256 = ? AND name = ?', (sha256, seen['name']))
         self._insert('models', 'ON CONFLICT DO NOTHING', sha256=sha256, name=names[0], **row)
         self.db.executemany('INSERT OR IGNORE INTO model_names VALUES (?, ?)', [(sha256, n) for n in names])
         return sha256

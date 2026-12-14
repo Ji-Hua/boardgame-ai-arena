@@ -40,6 +40,15 @@ export type Network = S['Network']
 export type NetworkUse = S['NetworkUse']
 export type Progress = S['Progress']
 export type Machine = S['Machine']
+export type PlayerLine = S['PlayerLine']
+export type GamePlayer = S['GamePlayer']
+export type GameLine = S['GameLine']
+export type GameList = S['GameList']
+export type GameDetail = S['GameDetail']
+export type Position = S['Position']
+export type Review = S['Review']
+export type Candidate = S['Candidate']
+export type Thoughts = S['Thoughts']
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }

@@ -1,15 +1,17 @@
 """Time for one move of every kind of network: one thread, CPU time, the same positions for all.
 
+The machine is never idle, and a busy neighbour on the same core can double the time for minutes. So everything is measured
+in several rounds that lie far apart, and every position keeps its fastest time.
+
 1. .venv/bin/python -m server.legacy.side_timings > plan.json      which networks and searches, and positions from played games
 2. this file inside the old platform image, which has torch and the Rust search: python side_timings.py plan.json out.json
    (mounts: the old data root, and imports/bignet as /bn, imports/capacity as /cap)
 """
 import json
-import os
 import sys
 import time
 
-POSITIONS = 24
+POSITIONS, ROUNDS = 24, 6
 
 
 def plan():
@@ -55,17 +57,17 @@ def measure(plan_path, out_path):
             s = engine.apply_action(s, decode_action_id(a, s.current_player))
         states.append(s)
 
-    def clock(function, positions):
+    best = {}  # {(network, search, simulations): the fastest time of each position}
+
+    def clock(key, function, positions):
         function(positions[0])
         times = []
         for s in positions:
-            tries = []
-            for _ in range(3):  # other programs use the same CPU; the fastest try is the least disturbed
-                start = time.process_time()
-                function(s)
-                tries.append(time.process_time() - start)
-            times.append(min(tries))
-        return sum(times) / len(times) * 1000
+            start = time.process_time()
+            function(s)
+            times.append(time.process_time() - start)
+        best[key] = [min(t) for t in zip(times, best.get(key, times))]
+        json.dump([dict(network=n, search=s, simulations=c, ms=sum(t) / len(t) * 1000) for (n, s, c), t in best.items()], open(out_path, 'w'), indent=1)
 
     def load(entry):
         path = entry['path']
@@ -78,19 +80,9 @@ def measure(plan_path, out_path):
             return nets.load('cap:' + path.split('/')[-1][:-3], 'cpu')
         return load_checkpoint(path).network.eval()
 
-    if os.path.exists(out_path):  # go on where it stopped
-        out = json.load(open(out_path))
-    done = {o['network'] for o in out}
-    for depth in (1, 2, 3):
-        if f'Minimax D{depth}' in done:
-            continue
-        out.append(dict(network=f'Minimax D{depth}', search='', simulations=0, ms=clock(lambda s: score_position(s, depth), states)))
-        print(out[-1], flush=True)
-    for entry in work['networks']:
-        if entry['network'] in done:
-            continue
-        net = load(entry)
-        encode = encode_observation if entry['network'].startswith('mlp') else encode_observation_cnn_v2 if ' 11:' in entry['network'] else encode_observation_cnn
+    def network(entry):
+        net, name = load(entry), entry['network']
+        encode = encode_observation if name.startswith('mlp') else encode_observation_cnn_v2 if ' 11:' in name else encode_observation_cnn
 
         def direct(s):
             with torch.no_grad():
@@ -99,20 +91,24 @@ def measure(plan_path, out_path):
             return ids[int(np.argmax(logits[ids]))]
 
         searching = net if getattr(net, 'value_head', None) is not None else nets.Mix(net, net) if hasattr(net, 'vhead') else None
+        evaluator = searching and TorchEvaluator(searching, 'cpu')
         for search, simulations in entry['ways']:
             if search and searching is None:
                 continue
             if not search:
-                ms = clock(direct, states)
+                clock((name, '', 0), direct, states)
             elif search == 'puct':
-                evaluator = TorchEvaluator(searching, 'cpu')
-                ms = clock(lambda s: rust.search_batch([s], evaluator, SearchConfig(simulations=simulations)), states[::3 if simulations >= 400 else 1])
+                clock((name, search, simulations), lambda s: rust.search_batch([s], evaluator, SearchConfig(simulations=simulations)), states[::3 if simulations >= 400 else 1])
             else:
-                evaluator = TorchEvaluator(searching, 'cpu')
-                ms = clock(lambda s: rust.gumbel_search_batch([s], evaluator, gumbel.GumbelConfig(simulations=simulations), rngs=[np.random.default_rng(0)]), states[::3 if simulations >= 400 else 1])
-            out.append(dict(network=entry['network'], search=search, simulations=simulations, ms=ms))
-            print(out[-1], flush=True)
-            json.dump(out, open(out_path, 'w'), indent=1)
+                clock((name, search, simulations), lambda s: rust.gumbel_search_batch([s], evaluator, gumbel.GumbelConfig(simulations=simulations), rngs=[np.random.default_rng(0)]),
+                      states[::3 if simulations >= 400 else 1])
+
+    for n in range(ROUNDS):
+        for depth in (1, 2, 3):
+            clock((f'Minimax D{depth}', '', 0), lambda s: score_position(s, depth), states)
+        for entry in work['networks']:
+            network(entry)
+        print('round', n + 1, {' '.join(map(str, k)): round(sum(t) / len(t) * 1000, 1) for k, t in best.items()}, flush=True)
 
 
 if __name__ == '__main__':
