@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Point, Points } from '../api'
-import { count, how, millions, seconds } from '../text'
+import { count, how, many, millions, seconds } from '../text'
 import { modelPath } from './parts'
 
 /** What the points can be drawn against. All of them span several powers of ten, so the axis is logarithmic. */
 export const AXES = {
-  parameters: { title: '模型大小（参数量）', short: millions, of: (p: Point) => p.parameters },
-  simulations: { title: '每步搜索次数', short: (v: number) => (v < 50 ? '不搜索' : String(Math.round(v))), of: (p: Point) => (p.search ? p.simulations : 25) },
-  ms: { title: '单步时间', short: (v: number) => (v >= 1000 ? `${Number((v / 1000).toPrecision(2))} 秒` : `${Number(v.toPrecision(2))} 毫秒`), of: (p: Point) => p.ms },
+  parameters: { title: '参数量', short: millions, of: (p: Point) => p.parameters },
+  simulations: { title: '每步模拟次数', short: (v: number) => (v < 50 ? '无搜索' : String(Math.round(v))), of: (p: Point) => (p.search ? p.simulations : 25) },
+  ms: { title: '单步推理耗时', short: (v: number) => (v >= 1000 ? `${Number((v / 1000).toPrecision(2))} 秒` : `${Number(v.toPrecision(2))} 毫秒`), of: (p: Point) => p.ms },
   positions: { title: '训练局面数', short: millions, of: (p: Point) => p.positions },
-  seconds: { title: '训练用时（不含下棋）', short: seconds, of: (p: Point) => p.seconds },
+  seconds: { title: '训练耗时', short: seconds, of: (p: Point) => p.seconds },
 } as const
 export type Axis = keyof typeof AXES
-const WAYS = [['', '不搜索', 's1'], ['puct', 'PUCT 搜索', 's2'], ['gumbel', 'Gumbel 搜索', 's3']] as const
+const WAYS = [['', '无搜索', 's1'], ['puct', 'PUCT', 's2'], ['gumbel', 'Gumbel', 's3']] as const
 const W = 1000, H = 520, LEFT = 52, RIGHT = 130, TOP = 14, BOTTOM = 34
 
 function ticks(axis: Axis, low: number, high: number) {
@@ -43,10 +43,10 @@ export function Scatter({ data, axis, route, routes, onAxis, onRoute }: { data: 
   return (
     <div>
       <div className="bar"><label>横轴 <select value={axis} onChange={e => onAxis(e.target.value as Axis)}>{Object.entries(AXES).map(([k, v]) => <option key={k} value={k}>{v.title}</option>)}</select></label>
-        <label>突出路线 <select value={route} onChange={e => onRoute(e.target.value)}><option value="">全部</option>{routes.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
+        <label>高亮路线 <select value={route} onChange={e => onRoute(e.target.value)}><option value="">全部</option>{routes.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
         {WAYS.map(([id, name, colour]) => <button key={id} className={`way ${colour}`} aria-pressed={!off.includes(id)} onClick={() => setOff(off.includes(id) ? off.filter(o => o !== id) : [...off, id])}><i />{name}</button>)}</div>
       <figure className="curves scatter">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${shown.length} 种下法的 Elo 和${a.title}`} onPointerLeave={() => setAt(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${shown.length} 个数据点：Elo 与${a.title}`} onPointerLeave={() => setAt(null)}>
           {Array.from({ length: (y1 - y0) / 200 + 1 }, (_, i) => y0 + i * 200).filter(v => v <= y1).map(v => <g key={v}><line className="grid" x1={LEFT} x2={W - RIGHT} y1={y(v)} y2={y(v)} /><text x={LEFT - 6} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
           {ticks(axis, x0, x1).map(v => <text key={v} x={x(v)} y={H - 12} textAnchor="middle">{a.short(v)}</text>)}
           {data.opponents.filter(o => o.elo >= y0).map(o => <g key={o.name}><line className="fixed" x1={LEFT} x2={W - RIGHT} y1={y(o.elo)} y2={y(o.elo)} />
@@ -57,10 +57,10 @@ export function Scatter({ data, axis, route, routes, onAxis, onRoute }: { data: 
           {at && <line className="span" x1={x(a.of(at)!)} x2={x(a.of(at)!)} y1={y(at.elo - (at.error ?? 0))} y2={y(at.elo + (at.error ?? 0))} />}
         </svg>
         <figcaption className="line">{at ? <><b>{at.model.name}</b><span>{how(at)}</span><span>Elo {Math.round(at.elo)}{at.error !== null && ` ±${Math.round(at.error)}`}</span><span>{a.title} {a.short(a.of(at)!)}</span>
-          <small>{[at.network, at.parameters && `${millions(at.parameters)}参数`, at.positions && `${millions(at.positions)}训练局面`].filter(Boolean).join(' · ')}</small></> : <span className="muted">{a.title}，每格相差若干倍。把鼠标放在点上看是哪个模型，点击打开。</span>}</figcaption>
+          <small>{[at.network, at.parameters && many(at.parameters, '参数'), at.positions && many(at.positions, '训练局面')].filter(Boolean).join(' · ')}</small></> : <span className="muted">横轴：{a.title}（对数刻度）；纵轴：Elo。悬停查看详情，点击打开模型。</span>}</figcaption>
       </figure>
-      <p className="muted">{shown.length} 个点，来自 {new Set(shown.map(p => p.model.id)).size} 个评测过的模型。{known.length < data.points.length && `另有 ${count(data.points.length - known.length)} 个没有记录“${a.title}”，没有画出。`}
-        {axis === 'ms' && data.setup && '单步时间在 Dev（i7-6820HQ）上用一个 CPU 线程测得，同结构的网络只测一个；训练机和显卡会快很多，但快慢次序可以参考。'}{axis === 'seconds' && '一次训练出几个模型时，用时平均分给它们。'}{axis === 'positions' && '只算直接用来训练这个模型的局面，不算它的祖先用过的。'} 不同日期的评测之间，Elo 可能相差几十分。</p>
+      <p className="muted">{shown.length} 个数据点，覆盖 {new Set(shown.map(p => p.model.id)).size} 个已评测模型。{known.length < data.points.length && `另有 ${count(data.points.length - known.length)} 个数据点缺少“${a.title}”记录，未绘制。`}
+        {axis === 'ms' && data.setup && '单步推理耗时在 Dev（i7-6820HQ，CPU 单线程）统一测量，同结构网络仅测一个样本；绝对值不代表训练服务器或 GPU 性能，相对关系可供比较。'}{axis === 'seconds' && '训练耗时不含数据生成；并行训练的多个模型按平均值计。'}{axis === 'positions' && '仅统计直接用于训练该模型的局面，不含其来源模型的训练数据。'} 不同批次评测的 Elo 可能存在数十分的系统偏差。</p>
     </div>
   )
 }

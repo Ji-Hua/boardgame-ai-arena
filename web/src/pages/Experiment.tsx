@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { ApiError, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type RunLine, type Series } from '../api'
-import { ACTIVE, KIND, metricTitle } from '../text'
-import { Curves } from '../ui/Curves'
-import { CostDetail, CostShort, DataDetail, DataShort, MethodDetail, MethodShort, ModelDetail, ModelShort, ProgressLine, Questions, ResultDetail, ResultShort, Running, StatusShort } from '../ui/origins'
-import { Page, RunRow, useLive } from '../ui/parts'
+import { ACTIVE, KIND } from '../text'
+import { Curves, type Line } from '../ui/Curves'
+import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ProgressLine, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
+import { Page, RunRow, Sections, useLive } from '../ui/parts'
 
 export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ExperimentDetail>(`experiments/${encodeURIComponent(params.id!)}`, signal)
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: { currentUrl: URL; nextUrl: URL; defaultShouldRevalidate: boolean }) =>
@@ -18,9 +18,9 @@ function Note({ experiment, field, label, empty }: { experiment: ExperimentDetai
     try {
       await patch<ExperimentDetail>(`experiments/${encodeURIComponent(experiment.id)}`, { [field]: draft!.trim() } satisfies ExperimentEdit)
       await revalidate(); setDraft(null); setProblem('')
-    } catch (e) { setProblem(`没有保存：${e instanceof ApiError ? e.message : '连不上服务'}。内容还在，可以再试。`) }
+    } catch (e) { setProblem(`保存失败：${e instanceof ApiError ? e.message : '服务不可达'}。内容已保留，请重试。`) }
   }
-  if (draft === null) return <p className="note"><b>{label}</b> {experiment[field] ?? <span className="muted">{empty}</span>} <button onClick={() => setDraft(experiment[field] ?? '')}>{experiment[field] ? '修改' : '填写'}</button></p>
+  if (draft === null) return <p className="note"><b>{label}</b> {experiment[field] ?? <span className="muted">{empty}</span>} <button onClick={() => setDraft(experiment[field] ?? '')}>{experiment[field] ? '编辑' : '添加'}</button></p>
   return (
     <form className="note" onSubmit={e => { e.preventDefault(); void save() }}>
       <label><b>{label}</b><textarea autoFocus rows={3} value={draft} onChange={e => setDraft(e.target.value)} /></label>
@@ -30,10 +30,11 @@ function Note({ experiment, field, label, empty }: { experiment: ExperimentDetai
   )
 }
 
-/** The curves of the chosen runs on one chart per metric; the choice is part of the address. */
-function Compare({ experiment }: { experiment: ExperimentDetail }) {
+/** The curves of some runs on one chart per metric. The choice is part of the address; without one, the latest three that have finished are shown. */
+function Compare({ experiment, usual }: { experiment: ExperimentDetail; usual: string[] }) {
   const [params, setParams] = useSearchParams()
-  const chosen = params.getAll('run'), key = chosen.join('\n')
+  const chosen = params.has('run') ? params.getAll('run').filter(Boolean) : usual, key = chosen.join('\n')
+  const choose = (next: string[]) => setParams(p => { p.delete('run'); (next.length ? next : ['']).forEach(r => p.append('run', r)); return p }, { replace: true })
   const [found, setFound] = useState<Record<string, Series[]>>({}), [problem, setProblem] = useState('')
   useEffect(() => {
     if (!chosen.length) return setFound({})
@@ -42,54 +43,59 @@ function Compare({ experiment }: { experiment: ExperimentDetail }) {
     return () => stop.abort()
   }, [key])
   const metrics = useMemo(() => {
-    const by = new Map<string, { runs: Set<string>; lines: { name: string; axis: string; points: [number, number][] }[] }>()
-    for (const [run, series] of Object.entries(found)) for (const s of series) {
-      const name = experiment.training.find(r => r.id === run)?.name ?? run, entry = by.get(s.metric) ?? { runs: new Set(), lines: [] }
-      entry.runs.add(run); entry.lines.push({ name: s.part ? `${name} · ${s.part}` : name, axis: s.axis, points: s.points as [number, number][] }); by.set(s.metric, entry)
+    const by = new Map<string, Line[]>(), names: string[] = []
+    for (const run of chosen) for (const s of found[run] ?? []) {
+      const title = experiment.training.find(r => r.id === run)?.name ?? run, name = s.part ? `${title} · ${s.part}` : title
+      if (!names.includes(name)) names.push(name)
+      if (names.indexOf(name) < 8) by.set(s.metric, [...(by.get(s.metric) ?? []), { name, axis: s.axis, points: s.points as [number, number][], colour: names.indexOf(name) + 1 }])
     }
-    return [...by].sort((a, b) => b[1].runs.size - a[1].runs.size)
+    const rank = (m: string) => { const i = ['loss', 'cross_entropy', 'kl', 'top1', 'vmse', 'mse', 'win_rate'].indexOf(m); return i < 0 ? 99 : i }
+    return { left: Math.max(0, names.length - 8), charts: [...by].sort((a, b) => b[1].length - a[1].length || rank(a[0]) - rank(b[0])) }
   }, [found])
-  const metric = metrics.find(([m]) => m === params.get('metric')) ?? metrics.find(([m]) => ['kl', 'loss', 'cross_entropy'].includes(m)) ?? metrics[0]
-  if (!chosen.length) return <p className="muted">在下面勾选几次训练，就能把它们的曲线画在一起。</p>
+  const [all, setAll] = useState(false)
   return (
     <section className="compare">
-      <div className="bar"><span>已选 {chosen.length} 次训练</span>
-        {metrics.length > 0 && <label>指标 <select value={metric?.[0]} onChange={e => setParams(p => { p.set('metric', e.target.value); return p }, { replace: true })}>
-          {metrics.map(([m, v]) => <option key={m} value={m}>{metricTitle(m)}{v.runs.size < chosen.length ? `（${v.runs.size} 次有）` : ''}</option>)}</select></label>}
-        <button onClick={() => setParams(p => { p.delete('run'); p.delete('metric'); return p }, { replace: true })}>清除选择</button></div>
-      {problem ? <p className="error">没能读取曲线：{problem}</p> : metric ? <Curves metric={metric[0]} lines={metric[1].lines} /> : <p className="muted">这些训练没有记录曲线。</p>}
+      <div className="bar picks">{experiment.training.map(r => <label key={r.id} className={chosen.includes(r.id) ? 'on' : ''}><input type="checkbox" checked={chosen.includes(r.id)} onChange={() => choose(chosen.includes(r.id) ? chosen.filter(c => c !== r.id) : [...chosen, r.id].slice(-12))} />{r.name}</label>)}
+        {chosen.length > 0 && <button onClick={() => choose([])}>清除选择</button>}</div>
+      {problem ? <p className="error">曲线读取失败：{problem}</p> : metrics.charts.length ? <div className="grid">{(all ? metrics.charts : metrics.charts.slice(0, 4)).map(([m, lines]) => <Curves key={m} metric={m} lines={lines} named />)}</div>
+        : <p className="muted">{chosen.length ? '所选训练无曲线记录。' : '请选择训练以绘制对比曲线。'}</p>}
+      {metrics.left > 0 && <p className="muted">最多同时绘制 8 条曲线，另有 {metrics.left} 条未绘制。</p>}
+      {metrics.charts.length > 4 && <button className="more" onClick={() => setAll(!all)}>{all ? '仅显示主要指标' : `展开全部 ${metrics.charts.length} 项指标`}</button>}
     </section>
   )
 }
 
+/** The first few of a list of runs, and a button for the rest. */
+function Runs({ title, runs }: { title: string; runs: RunLine[] }) {
+  const [all, setAll] = useState(false), long = runs.length > 8
+  if (!runs.length) return null
+  return <><h3>{title}<small>{runs.length} 次</small></h3>
+    <ul className="runs">{(all || !long ? runs : runs.slice(0, 6)).map(r => <RunRow key={r.id} run={r}>
+      {r.progress && ACTIVE.has(r.status) && <ProgressLine p={r.progress} />}
+      {r.question && <details><summary>{r.question.slice(0, 120)}{r.question.length > 120 && '…'}</summary><p>{r.question}</p></details>}</RunRow>)}</ul>
+    {long && <button className="more" onClick={() => setAll(!all)}>{all ? '收起' : `展开全部 ${runs.length} 项`}</button>}</>
+}
+
 export function Component() {
   const e = useLoaderData() as ExperimentDetail
-  const [params, setParams] = useSearchParams(), chosen = params.getAll('run')
   useLive(e.active > 0)
-  const toggle = (id: string) => setParams(p => { const next = chosen.includes(id) ? chosen.filter(r => r !== id) : [...chosen, id].slice(-12); p.delete('run'); next.forEach(r => p.append('run', r)); return p }, { replace: true })
   const everything: RunLine[] = [...e.training, ...e.other], active = everything.filter(r => ACTIVE.has(r.status))
   // A run that was stopped before it did anything explains nothing about the experiment.
   const told = e.training.filter(r => r.training && (r.models.length > 0 || r.status === 'succeeded' || ACTIVE.has(r.status))), known = (told.length ? told : e.training.filter(r => r.training)).map(r => ({ run: r, training: r.training! }))
   const how = known.map(k => k.training), models = [...new Map(e.training.flatMap(r => r.models).map(m => [m.sha256, m])).values()], strengths = models.flatMap(m => m.strengths)
   return (
-    <Page title={e.title}>
-      <Note experiment={e} field="question" label="问题" empty="还没写这个实验想回答什么" />
-      <Note experiment={e} field="conclusion" label="结论" empty="还没有结论" />
-      <Questions first={active.length ? 'status' : null} items={[
-        { id: 'data', title: '数据从哪里来', short: <DataShort trainings={how} />, detail: <DataDetail trainings={how} /> },
-        { id: 'model', title: '模型是什么', short: <ModelShort networks={e.networks} trainings={how} strengths={strengths} />, detail: <ModelDetail networks={e.networks} trainings={how} strengths={strengths} /> },
-        { id: 'method', title: '怎样训练', short: <MethodShort trainings={how} />, detail: <MethodDetail trainings={known} /> },
-        { id: 'progress', title: '训练表现', short: <CostShort trainings={how} />, detail: <><CostDetail trainings={known} /><h3>曲线</h3><Compare experiment={e} />
-          <ul className="runs">{e.training.map(r => (
-            <RunRow key={r.id} run={r} lead={<input type="checkbox" aria-label={`${r.name} 的曲线`} checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} />}>
-              {r.progress && <ProgressLine p={r.progress} />}
-              {r.question && <details><summary>{r.question.slice(0, 90)}{r.question.length > 90 && '…'}</summary><p>{r.question}</p></details>}
-            </RunRow>))}</ul></> },
-        { id: 'results', title: '实验结果', short: <ResultShort models={models} tests={e.tests} />, detail: <ResultDetail models={models} tests={e.tests} /> },
-        { id: 'status', title: '运行状态', short: <StatusShort runs={active} all={everything} />, detail: <><Running runs={active} />
-          {e.other.length > 0 && <details open={!e.training.length}><summary>评测和诊断 {e.other.length} 次</summary><ul className="runs">{e.other.map(r => <RunRow key={r.id} run={r} />)}</ul></details>}</> },
-      ]} />
-      {!everything.length && <p>这个实验还没有任何{Object.values(KIND).join('、')}。</p>}
+    <Page title={e.title} aside={<span className="code muted">{e.id}</span>}>
+      <Note experiment={e} field="question" label="研究问题" empty="未填写" />
+      <Note experiment={e} field="conclusion" label="结论" empty="未填写" />
+      {everything.length > 0 && <Sections first={active.length ? 'status' : null} items={[
+        { id: 'data', title: '数据来源', ...dataTile(how), detail: <DataDetail trainings={how} /> },
+        { id: 'model', title: '模型架构', ...modelTile(e.networks, how, strengths), detail: <ModelDetail networks={e.networks} trainings={how} strengths={strengths} /> },
+        { id: 'method', title: '训练方法', ...methodTile(how), detail: <MethodDetail trainings={known} /> },
+        { id: 'progress', title: '训练指标', ...costTile(how), detail: <><h3>耗时与吞吐量</h3><CostDetail trainings={known} /><h3>训练曲线</h3><Compare experiment={e} usual={[...known.filter(k => k.training.cost.seconds), ...known].slice(0, 3).map(k => k.run.id)} /></> },
+        { id: 'results', title: '评测结果', ...resultTile(models, e.tests), detail: <ResultDetail models={models} tests={e.tests} /> },
+        { id: 'status', title: '运行状态', ...statusTile(active, everything), detail: <><Running runs={active} /><Runs title="训练任务" runs={e.training} /><Runs title="评测与诊断任务" runs={e.other} /></> },
+      ].filter(part => e.training.length > 0 || part.id === 'status')} />}
+      {!everything.length && <p>该实验暂无{Object.values(KIND).join('、')}记录。</p>}
     </Page>
   )
 }

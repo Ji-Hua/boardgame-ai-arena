@@ -87,6 +87,19 @@ def test_a_card_can_be_changed_and_an_empty_text_takes_the_change_back(client):
     assert client.patch(f'/api/tree/{B}', json={'title': 'x'}, headers={'Origin': 'http://evil.example'}).status_code == 403
 
 
+def test_the_import_renews_its_own_texts_but_not_what_a_person_wrote(lab2, client):
+    db = database.writer(lab2)
+    record = Recorder(db)
+    for card in (A, B):
+        record.card(card, title='imported', note='first text')
+    client.patch(f'/api/tree/{B}', json={'note': 'by hand'})
+    for card in (A, B):
+        record.card(card, title='imported again', note='second text')
+    texts = {row['id']: (row['title'], row['note']) for row in db.execute('SELECT id, title, note FROM cards')}
+    assert texts[A] == ('imported again', 'second text') and texts[B] == ('imported', 'by hand')
+    db.close()
+
+
 def test_points_know_what_they_can_be_drawn_against(lab2, client):
     db = database.writer(lab2)
     Recorder(db).timing('Minimax D2', None, None, 50.0, 'one thread')

@@ -2,7 +2,9 @@ import type { Tree, TreeCard } from '../api'
 
 /** Where every box and line of the model tree goes. Pure: the same cards always give the same picture. */
 export const CARD = { width: 180, height: 54 }
-const GAP = { x: 44, y: 32 }, ROWS = 4, HEAD = 46, TITLE = 38, PAD = 14, BREAK = 70, LONG = 20 // days without any model that are worth saying
+/** The height of the time axis on top. */
+export const HEAD = 46
+const GAP = { x: 44, y: 32 }, ROWS = 4, TITLE = 38, PAD = 14, BREAK = 70, LONG = 20 // days without any model that are worth saying
 
 export interface Placed { card: TreeCard; x: number; y: number }
 export interface Region { id: string; x: number; y: number; width: number; height: number }

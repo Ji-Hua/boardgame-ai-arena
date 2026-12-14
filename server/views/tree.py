@@ -9,14 +9,14 @@ from ..shapes import FixedPoint, Link, ModelLine, Point, Points, Reason, Route, 
 from . import models, origins
 
 ROUTES = [Route(id=i, title=t, about=a) for i, t, a in (
-    ('mlp', 'MLP 强化学习', '从零开始，靠输赢学习'),
-    ('cnn', 'CNN 强化学习', '从零开始，靠输赢学习，后来加上示范'),
-    ('imitation', '模仿 Minimax', '直接学习 Minimax 的着法'),
-    ('finetune', '模仿之后的强化学习', '从模仿 D2 的模型出发，靠自己的对局变强'),
-    ('value', '价值头', '让搜索知道谁会赢'),
-    ('distill', '搜索蒸馏', '让不搜索的网络学会搜索的结果'),
-    ('big', '大网络', '更大的残差网络，更好的数据'),
-    ('other', '其他', '还没有归到任何路线'))]
+    ('mlp', 'MLP 强化学习', '随机初始化，DQN 训练'),
+    ('cnn', 'CNN 强化学习', '随机初始化，DQN 训练，后期引入示范数据'),
+    ('imitation', 'Minimax 行为克隆', '监督学习 Minimax 的动作标签'),
+    ('finetune', '克隆后强化微调', '以 D2 克隆模型为起点的 DAgger、PPO、DQN 与小规模 AlphaZero'),
+    ('value', '价值头校准', '为搜索提供可靠的局面价值估计'),
+    ('distill', '搜索策略蒸馏', '将 PUCT / Gumbel 搜索策略蒸馏至无搜索网络'),
+    ('big', '大规模残差网络', '扩大网络容量，迭代生成并标注新数据'),
+    ('other', '其他', '尚未归类'))]
 CHECKPOINT = re.compile(r'_(?:ep|update|step)\d+|-best$')
 
 

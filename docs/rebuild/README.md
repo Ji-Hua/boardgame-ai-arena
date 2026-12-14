@@ -24,14 +24,18 @@ and after that has proved itself the result returns to GitHub as one pull reques
   opponent, opening by opening where that is more precise. A model is compared with its experiment's baseline, or else
   with the model it started from.
 - An experiment, a training and a model answer six questions in a fixed order: where the data comes from, what the model
-  is, how it was trained, how the training went, what came out, what is happening now. The answers are recorded as a
+  is, how it was trained, how the training went, what came out, what is happening now. Each answer is a tile on top of the page and a numbered section below it.
+  They are recorded as a
   *recipe* (words and numbers, `Recipe` in `server/shapes.py`); a word the shapes do not know is an error, not a guess.
 - The model tree shows only recorded relations. A model hangs on the one whose weights it kept, or else on the teacher of
   its newest data. Checkpoints, learning rates and seeds of one training share a card.
 - A card is crossed out when nothing was built on it and either another model of the same comparison is clearly better or
   it is not better than the model it came from, both judged by the rule above; a new value head only by play with search.
-  A person can overrule this. Untested is not dropped. Titles, notes and marks are stored (`cards`); the import proposes
-  them once and never overwrites them.
+  A person can overrule this. Untested is not dropped. Titles, notes and marks are stored (`cards`), as are
+  the questions and conclusions of the experiments. The import keeps its own texts up to date and never touches one that
+  a person has edited (`edited`).
+- The website uses the technical terms of the field (行为克隆, 监督目标, 访问次数分布, Top-1 一致率), never a paraphrase in
+  everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`.
 - A network is described layer by layer only if its layers add up to the recorded number of parameters.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
@@ -103,7 +107,8 @@ python -m server.legacy.check     # compares everything with the old system
 ```
 
 `legacy/origins.py` reads data, method and cost of an old training from the files it left (raise its `VERSION` after a
-change, then everything is read again); `legacy/cards.py` holds the first titles, notes and comparisons of the tree.
+change, then everything is read again); `legacy/cards.py` holds the titles,
+notes and comparisons of the tree and the texts of the old experiments.
 
 The time for one move is measured once for every kind of network, on one CPU thread of Dev, so that all are comparable:
 `legacy/side_timings.py` says how. The result is `imports/timings.json`. Numbers that are almost zero count as zero there:

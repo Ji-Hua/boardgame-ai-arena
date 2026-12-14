@@ -4,8 +4,8 @@ import { curvesOf, get, type RunDetail, type RunLine, type Series } from '../api
 import { ACTIVE, count, duration, KIND, metricName, PURPOSE, time } from '../text'
 import { changes, flatten } from '../ui/config'
 import { Curves } from '../ui/Curves'
-import { CostDetail, CostShort, DataDetail, DataShort, MethodDetail, MethodShort, ModelDetail, ModelShort, Questions, ResultDetail, ResultShort, Running, StatusShort } from '../ui/origins'
-import { experimentPath, Page, RateText, runPath, RunStatus, useLive } from '../ui/parts'
+import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
+import { experimentPath, Page, RateText, runPath, RunStatus, Sections, useLive } from '../ui/parts'
 
 export async function loader({ params, request: { signal, url } }: LoaderFunctionArgs) {
   const id = params['*']!, run = await get<RunDetail>(`runs/${id}`, signal)
@@ -31,39 +31,42 @@ export function Component() {
   const active = ACTIVE.has(run.status) ? [run] : [], known = run.training ? [{ run, training: run.training }] : [], how = known.map(k => k.training), strengths = run.models.flatMap(m => m.strengths)
   // What the first loss did, for the line on top.
   const main = curves.find(c => c.metric === metrics[0] && c.points.length > 1), short = (v: number) => String(Number(v.toPrecision(3)))
-  const trend = main && ['kl', 'loss', 'cross_entropy'].includes(main.metric) ? `${metricName(main.metric)}从 ${short(main.points[0][1])} 到 ${short(main.points.at(-1)![1])}` : ''
+  const trend = main && ['kl', 'loss', 'cross_entropy'].includes(main.metric) ? `${metricName(main.metric)} ${short(main.points[0][1])} → ${short(main.points.at(-1)![1])}` : ''
   const charts = metrics.length > 0 ? <><div className="grid">{(all ? metrics : metrics.slice(0, 4)).map(m =>
     <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][] }))} />)}</div>
-    {metrics.length > 4 && <button onClick={() => set('all', all ? null : '1')}>{all ? '只看主要指标' : `显示全部 ${metrics.length} 个指标`}</button>}</> : <p className="muted">这次训练没有记录曲线。</p>
+    {metrics.length > 4 && <button className="more" onClick={() => set('all', all ? null : '1')}>{all ? '仅显示主要指标' : `展开全部 ${metrics.length} 项指标`}</button>}</> : <p className="muted">无曲线记录。</p>
+  const settings = config.size > 0 && <>
+    <h3>配置对照<small>仅列出与对照运行不同的参数</small></h3>
+    {same.length > 1 && <div className="bar"><label>对照运行 <select value={other?.id ?? ''} onChange={e => set('against', e.target.value)}>
+      {!other && <option value="">无更早的运行</option>}{same.filter(r => r.id !== run.id).map(r => <option key={r.id} value={r.id}>{r.name}（{time(r.created)}）</option>)}</select></label>
+      {other && <Link to={runPath(other.id)}>查看对照运行</Link>}</div>}
+    {other && (different.length ? <table className="changes"><thead><tr><th>参数</th><th>对照运行</th><th>当前运行</th></tr></thead>
+      <tbody>{different.map(d => <tr key={d.key}><td className="code">{d.key}</td><td className="code">{d.before ?? '—'}</td><td className="code">{d.after ?? '—'}</td></tr>)}</tbody></table> : <p>配置完全一致。</p>)}
+    <details><summary>完整配置（{config.size} 项）</summary><table><tbody>{[...config].map(([k, v]) => <tr key={k}><td className="code">{k}</td><td className="code">{v}</td></tr>)}</tbody></table></details></>
+  const record = <dl className="facts"><div><dt>运行 ID</dt><dd className="code">{run.id}</dd></div>{run.source_commit && <div><dt>代码版本</dt><dd className="code">{run.source_commit.slice(0, 12)}</dd></div>}{run.path && <div><dt>存储路径</dt><dd className="code">{run.path}</dd></div>}</dl>
   return (
     <Page title={run.name}>
       <p className="line"><RunStatus run={run} /><span className="muted">{[KIND[run.kind], time(run.created), duration(run.started, run.finished)].filter(Boolean).join(' · ')}</span>
         {run.experiment && <Link to={experimentPath(run.experiment.id)}>{run.experiment.name}</Link>}</p>
-      {run.error && <p className="error">原因：{run.error}</p>}
-      {run.question && <p>{run.question}</p>}
+      {run.error && <p className="error">错误信息：{run.error}</p>}
+      {run.question && <p className="about">{run.question}</p>}
 
-      {run.evaluation && <><h2>成绩</h2><p className="muted">{PURPOSE[run.evaluation.purpose ?? '']}（{run.evaluation.book}）</p>
-        <table><thead><tr><th>选手</th><th>对手</th><th>胜率</th><th>局数</th></tr></thead>
-          <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></>}
-
-      {run.kind === 'training' && <Questions first={ACTIVE.has(run.status) ? 'status' : null} items={[
-        { id: 'data', title: '数据从哪里来', short: <DataShort trainings={how} />, detail: <DataDetail trainings={how} /> },
-        { id: 'model', title: '模型是什么', short: <ModelShort networks={run.networks} trainings={how} strengths={strengths} />, detail: <ModelDetail networks={run.networks} trainings={how} strengths={strengths} /> },
-        { id: 'method', title: '怎样训练', short: <MethodShort trainings={how} />, detail: <MethodDetail trainings={known} /> },
-        { id: 'progress', title: '训练表现', short: <><CostShort trainings={how} />{trend && `；${trend}`}</>, detail: <><CostDetail trainings={known} /><h3>曲线</h3>{charts}</> },
-        { id: 'results', title: '实验结果', short: <ResultShort models={run.models} tests={run.tests} />, detail: <ResultDetail models={run.models} tests={run.tests} /> },
-        { id: 'status', title: '运行状态', short: <StatusShort runs={active} all={[run]} />, detail: <Running runs={active} /> },
+      {run.kind === 'training' && <Sections first={ACTIVE.has(run.status) ? 'status' : null} items={[
+        { id: 'data', title: '数据来源', ...dataTile(how), detail: <DataDetail trainings={how} /> },
+        { id: 'model', title: '模型架构', ...modelTile(run.networks, how, strengths), detail: <ModelDetail networks={run.networks} trainings={how} strengths={strengths} /> },
+        { id: 'method', title: '训练方法', ...methodTile(how), detail: <><MethodDetail trainings={known} />{settings}</> },
+        { id: 'progress', title: '训练指标', ...costTile(how, trend), detail: <><h3>耗时与吞吐量</h3><CostDetail trainings={known} /><h3>训练曲线</h3>{charts}</> },
+        { id: 'results', title: '评测结果', ...resultTile(run.models, run.tests), detail: <ResultDetail models={run.models} tests={run.tests} /> },
+        { id: 'status', title: '运行状态', ...statusTile(active, [run]), detail: <><Running runs={active} />{record}</> },
       ]} />}
-      {run.kind !== 'training' && <>{active.length > 0 && <><h2>运行状态</h2><Running runs={active} /></>}{metrics.length > 0 && <><h2>曲线</h2>{charts}</>}</>}
-
-      {config.size > 0 && <><h2>配置</h2>
-        {same.length > 1 && <div className="bar"><label>和哪次相比 <select value={other?.id ?? ''} onChange={e => set('against', e.target.value)}>
-          {!other && <option value="">没有更早的一次</option>}{same.filter(r => r.id !== run.id).map(r => <option key={r.id} value={r.id}>{r.name}（{time(r.created)}）</option>)}</select></label>
-          {other && <Link to={runPath(other.id)}>打开它</Link>}</div>}
-        {other && (different.length ? <table><thead><tr><th>改动的参数</th><th>之前</th><th>这次</th></tr></thead>
-          <tbody>{different.map(d => <tr key={d.key}><td className="code">{d.key}</td><td className="code">{d.before ?? '没有'}</td><td className="code">{d.after ?? '没有'}</td></tr>)}</tbody></table> : <p>两次的配置完全一样。</p>)}
-        <details><summary>完整配置（{config.size} 项）</summary><table><tbody>{[...config].map(([k, v]) => <tr key={k}><td className="code">{k}</td><td className="code">{v}</td></tr>)}</tbody></table></details></>}
-      <dl><dt>编号</dt><dd className="code">{run.id}</dd>{run.source_commit && <><dt>代码版本</dt><dd className="code">{run.source_commit.slice(0, 12)}</dd></>}{run.path && <><dt>目录</dt><dd className="code">{run.path}</dd></>}</dl>
+      {run.kind !== 'training' && <Sections items={[
+        ...(active.length ? [{ id: 'status', title: '运行状态', detail: <Running runs={active} /> }] : []),
+        ...(run.evaluation ? [{ id: 'results', title: '评测结果', detail: <><p className="muted">{PURPOSE[run.evaluation.purpose ?? '']}（{run.evaluation.book}）</p>
+          <table><thead><tr><th>模型</th><th>对手</th><th>胜率</th><th>对局数</th></tr></thead>
+            <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></> }] : []),
+        ...(metrics.length ? [{ id: 'progress', title: '指标曲线', detail: charts }] : []),
+        { id: 'record', title: '运行记录', detail: <>{settings}{record}</> },
+      ]} />}
     </Page>
   )
 }

@@ -1,54 +1,48 @@
 import { Link, useLoaderData, type LoaderFunctionArgs } from 'react-router-dom'
 import { get, type ModelDetail } from '../api'
-import { count, how, millions, percent, PURPOSE, signed, time } from '../text'
-import { CostDetail, DataDetail, MethodDetail, NetworkView, TestTable } from '../ui/origins'
-import { experimentPath, modelPath, Page, RateBar, RateText, RunRow, Verdict } from '../ui/parts'
+import { count, how, percent, PURPOSE, signed, time } from '../text'
+import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, modelTile, NetworkView, resultTile, TestTable } from '../ui/origins'
+import { experimentPath, modelPath, Page, RateBar, RateText, runPath, RunRow, Sections, Verdict } from '../ui/parts'
 
 export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ModelDetail>(`models/${encodeURIComponent(params.sha!)}`, signal)
 
-const OUTPUT: Record<string, string> = { policy_logits: '策略（每步的偏好分）', q_values: 'Q 值（每步的预期得分）' }
+const OUTPUT: Record<string, string> = { policy_logits: '策略 logits', q_values: '动作价值 Q' }
 
 export function Component() {
   const m = useLoaderData() as ModelDetail
+  const made = m.training ? [m.training] : [], known = m.training && m.run ? [{ run: m.run, training: m.training }] : [], self = [{ ...m, strengths: m.strengths, change: m.change }]
   return (
     <Page title={m.name}>
-      <p className="muted">{[m.sha256.slice(0, 12), m.architecture, m.parameters && `${millions(m.parameters)}参数`, time(m.trained)].filter(Boolean).join(' · ')}</p>
-      <h2>强度</h2>
-      {m.strengths.length ? <>
-        <div className="row head"><span>下法</span><span>对 Minimax D2 的胜率</span><span>对 Minimax D3 的胜率</span></div>
-        {m.strengths.map(s => <div key={s.player} className="row"><span>{how(s)}</span><RateBar value={s.d2} opponent="D2" leading from={0} /><RateBar value={s.d3} opponent="D3" leading from={0} /></div>)}
-        {m.seats.length > 0 && <p className="muted">不搜索时的先后手：{m.seats.map(s => `对 ${s.opponent} 先手 ${percent(s.first)}%、后手 ${percent(s.second)}%`).join('；')}</p>}
-      </> : <p>这个模型还没有评测对局。</p>}
-
-      <h2>和基线相比</h2>
-      {m.change ? m.change.differences.length ? <>
-        <p>基线是 <Link to={modelPath(m.change.baseline.id)}>{m.change.baseline.name}</Link>。</p>
-        <table><thead><tr><th>下法</th><th>对手</th><th>结论</th><th>差距（百分点）</th><th>依据</th></tr></thead>
-          <tbody>{m.change.differences.map(d => <tr key={`${d.search}${d.simulations}${d.opponent}`}><td>{how(d)}</td><td>{d.opponent}</td><td><Verdict d={d} /></td>
-            <td className="figure">{signed(d.difference)} <small>±{percent(d.error)}</small></td><td>{d.paired ? `${d.openings} 个相同开局` : '开局不同，合并误差'}</td></tr>)}</tbody></table>
-      </> : <p>和基线 <Link to={modelPath(m.change.baseline.id)}>{m.change.baseline.name}</Link> 没有可以比较的对局。</p> : <p>旧记录没有说明它从哪个模型开始训练。</p>}
-
-      {m.tests.length > 0 && <TestTable tests={m.tests} />}
-
-      {m.network && <><h2>网络结构</h2><NetworkView n={m.network} /></>}
-      {m.training && <><h2>数据从哪里来</h2><DataDetail trainings={[m.training]} />
-        <h2>怎样训练</h2><MethodDetail trainings={[{ run: m.run!, training: m.training }]} /><CostDetail trainings={[{ run: m.run!, training: m.training }]} /></>}
-
-      <h2>记录</h2>
-      <dl>
-        {m.experiment && <><dt>实验</dt><dd><Link to={experimentPath(m.experiment.id)}>{m.experiment.name}</Link></dd></>}
-        <dt>从哪个模型开始</dt><dd>{m.parent ? <Link to={modelPath(m.parent.id)}>{m.parent.name}</Link> : '没有记录'}</dd>
-        {m.children.length > 0 && <><dt>后来由它训练出</dt><dd>{m.children.map((c, i) => <span key={c.id}>{i > 0 && '、'}<Link to={modelPath(c.id)}>{c.name}</Link></span>)}</dd></>}
-        <dt>输出</dt><dd>{m.output ? OUTPUT[m.output] ?? m.output : '旧记录没有说明'}</dd>
-        <dt>输入</dt><dd>{m.input ?? '没有记录'}</dd>
-        {m.names.length > 1 && <><dt>其他名称</dt><dd>{m.names.filter(n => n !== m.name).join('、')}</dd></>}
-        <dt>完整编号</dt><dd className="code">{m.sha256}</dd><dt>文件</dt><dd className="code">{m.path}</dd>
-      </dl>
-      {m.run && <ul className="runs"><RunRow run={m.run} /></ul>}
-
-      {m.results.length > 0 && <details><summary>每次评测的结果（{m.results.length} 行）</summary>
-        <table><thead><tr><th>评测</th><th>下法</th><th>对手</th><th>胜率</th><th>局数</th></tr></thead>
-          <tbody>{m.results.map((r, i) => <tr key={i}><td>{r.evaluation.name}<small> {PURPOSE[r.purpose]}</small></td><td>{r.player.split(' · ')[1] ?? '不搜索'}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></details>}
+      <p className="muted">{[`SHA-256 ${m.sha256.slice(0, 12)}`, time(m.trained), m.experiment && '所属实验：'].filter(Boolean).join(' · ')}{m.experiment && <Link to={experimentPath(m.experiment.id)}>{m.experiment.name}</Link>}</p>
+      <Sections items={[
+        { id: 'results', title: '评测结果', ...resultTile(self, m.tests, false), detail: <>
+          <h3>对弈评测<small>胜率及 95% 置信区间，完全相同的对局仅计一次</small></h3>
+          {m.strengths.length ? <>
+            <div className="row head"><span>推理方式</span><span>对 Minimax D2 胜率</span><span>对 Minimax D3 胜率</span></div>
+            {m.strengths.map(s => <div key={s.player} className="row"><span>{how(s)}{s.elo !== null && <small> Elo {Math.round(s.elo)}</small>}</span><RateBar value={s.d2} opponent="D2" leading from={0} /><RateBar value={s.d3} opponent="D3" leading from={0} /></div>)}
+            {m.seats.length > 0 && <p className="muted">先后手分析（无搜索）：{m.seats.map(s => `对 ${s.opponent} 先手 ${percent(s.first)}%、后手 ${percent(s.second)}%`).join('；')}</p>}
+          </> : <p className="muted">暂无对弈评测。</p>}
+          <h3>相对基线{m.change && <small>基线：<Link to={modelPath(m.change.baseline.id)}>{m.change.baseline.name}</Link></small>}</h3>
+          {m.change ? m.change.differences.length ? <table><thead><tr><th>推理方式</th><th>对手</th><th>判定</th><th>胜率差（百分点）</th><th>检验方式</th></tr></thead>
+            <tbody>{m.change.differences.map(d => <tr key={`${d.search}${d.simulations}${d.opponent}`}><td>{how(d)}</td><td>{d.opponent}</td><td><Verdict d={d} /></td>
+              <td className="figure">{signed(d.difference)} <small className="inline">±{percent(d.error)}</small></td><td>{d.paired ? `${d.openings} 个相同开局配对` : '开局集不同，合并误差'}</td></tr>)}</tbody></table>
+            : <p className="muted">与基线无可比对局。</p> : <p className="muted">旧系统未记录其初始化来源，无法确定基线。</p>}
+          <TestTable tests={m.tests} />
+          {m.results.length > 0 && <details><summary>评测明细（{m.results.length} 项）</summary>
+            <table><thead><tr><th>评测</th><th>推理方式</th><th>对手</th><th>胜率</th><th>对局数</th></tr></thead>
+              <tbody>{m.results.map((r, i) => <tr key={i}><td>{r.evaluation.name}<small>{PURPOSE[r.purpose]}</small></td><td>{r.player.split(' · ')[1] ?? '无搜索'}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></details>}</> },
+        { id: 'model', title: '模型架构', ...modelTile(m.network ? [m.network] : [], [], []), detail: <>{m.network ? <NetworkView n={m.network} /> : <p className="muted">现有记录无法还原网络结构。</p>}
+          <dl className="facts"><div><dt>输出</dt><dd>{m.output ? OUTPUT[m.output] ?? m.output : '未记录'}</dd></div><div><dt>输入编码</dt><dd>{m.input ?? '未记录'}</dd></div></dl></> },
+        { id: 'data', title: '数据来源', ...dataTile(made), detail: <DataDetail trainings={made} /> },
+        { id: 'method', title: '训练方法', ...methodTile(made), detail: <MethodDetail trainings={known} /> },
+        { id: 'progress', title: '训练指标', ...costTile(made), detail: <><h3>耗时与吞吐量</h3><CostDetail trainings={known} />{m.run && <p><Link to={`${runPath(m.run.id)}#progress`}>查看训练曲线</Link></p>}</> },
+        { id: 'lineage', title: '模型谱系', value: m.children.length ? `${m.children.length} 个衍生模型` : '无衍生模型', note: m.parent ? <>来源：<Link to={modelPath(m.parent.id)}>{m.parent.name}</Link></> : '无初始化来源', detail: <>
+          <dl className="facts"><div><dt>权重来源</dt><dd>{m.parent ? <Link to={modelPath(m.parent.id)}>{m.parent.name}</Link> : '未记录或随机初始化'}</dd></div>
+            {m.children.length > 0 && <div><dt>衍生模型</dt><dd>{m.children.map((c, i) => <span key={c.id}>{i > 0 && '、'}<Link to={modelPath(c.id)}>{c.name}</Link></span>)}</dd></div>}</dl>
+          <p><Link to={`/models?view=tree&model=${m.sha256}`}>在进化树中定位</Link></p></> },
+        { id: 'record', title: '模型记录', detail: <>{m.run && <ul className="runs"><RunRow run={m.run} /></ul>}
+          <dl className="facts">{m.names.length > 1 && <div><dt>别名</dt><dd>{m.names.filter(n => n !== m.name).join('、')}</dd></div>}<div><dt>SHA-256</dt><dd className="code">{m.sha256}</dd></div><div><dt>存储路径</dt><dd className="code">{m.path}</dd></div></dl></> },
+      ]} />
     </Page>
   )
 }
