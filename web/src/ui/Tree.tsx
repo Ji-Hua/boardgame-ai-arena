@@ -97,6 +97,10 @@ export function Tree({ tree, mode, chosen, onChoose, hideDropped }: { tree: Tree
   }, [tree, chosen])
   const show = (x: number, smooth = true) => scroller.current?.scrollTo?.({ left: x * scale - 40, behavior: smooth ? 'smooth' : 'auto' })
   useEffect(() => { const c = chosen && map.cards.find(p => p.card.id === chosen); if (c) show(c.x - 200); else show(map.width, false) }, []) // the newest models first
+  useEffect(() => { // the details take some of the width: keep the chosen card in sight
+    const box = scroller.current, c = chosen && map.cards.find(p => p.card.id === chosen)
+    if (box && c && (c.x + CARD.width) * scale > box.scrollLeft + box.clientWidth) show(c.x + CARD.width + 80 - box.clientWidth / scale)
+  }, [chosen])
   const routes = tree.routes.map((r, i) => ({ ...r, colour: `s${(i % 8) + 1}`, region: map.regions.find(g => g.id === r.id) })).filter(r => r.region)
   const pick = (id: string) => { const p = map.cards.find(x => x.card.id === id); if (p) show(p.x - 200); onChoose(id) }
   return (
