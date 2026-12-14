@@ -34,6 +34,11 @@ and after that has proved itself the result returns to GitHub as one pull reques
   A person can overrule this. Untested is not dropped. Titles, notes and marks are stored (`cards`), as are
   the questions and conclusions of the experiments. The import keeps its own texts up to date and never touches one that
   a person has edited (`edited`).
+- A *branch* of the tree is one comparison, or a card that stands alone. Experiments and branches are many to many, and
+  the link is never stored: a branch belongs to the experiments of its models and of the runs that trained them.
+- A branch is effective when one of its models is clearly better than the baseline by the rule above, ineffective when
+  none is, and pending without games. The baseline is stored (`branches`), or else it is the model each one came from. A
+  verdict from a report or a person goes before the computed one, and the page says which of the two it is.
 - The website uses the technical terms of the field (行为克隆, 监督目标, 访问次数分布, Top-1 一致率), never a paraphrase in
   everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`.
 - A network is described layer by layer only if its layers add up to the recorded number of parameters.
@@ -52,7 +57,7 @@ and after that has proved itself the result returns to GitHub as one pull reques
 | `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer |
 | `server/app.py` | the web addresses; serves the built website too |
 | `server/legacy/` | everything that knows the old system; removed as a whole after the switch |
-| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go |
+| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go, for the whole or a part of it; `branches.tsx`: branches, their routes and verdicts |
 | `deploy/lab/` | the container on Dev, port 8890 |
 
 A changed answer shape: edit `server/shapes.py`, run `python -m server.openapi` and `npm run api-types --workspace web`;
@@ -87,6 +92,7 @@ The final PR follows after a week of use without going back to the old site.
 | 1 | models page | ladder, models | done |
 | 2 | experiments and runs with curves and settings | projects, experiments, training, arena pages | done |
 | 2b | six questions per experiment and run; models as list, tree and scatter plot | | done |
+| 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
 | 3 | review page | replay, lab | next |
 | 4 | play (home is done) | old website and its services | |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
@@ -108,7 +114,7 @@ python -m server.legacy.check     # compares everything with the old system
 
 `legacy/origins.py` reads data, method and cost of an old training from the files it left (raise its `VERSION` after a
 change, then everything is read again); `legacy/cards.py` holds the titles,
-notes and comparisons of the tree and the texts of the old experiments.
+notes and comparisons of the tree, the baselines and conclusions of its branches and the texts of the old experiments.
 
 The time for one move is measured once for every kind of network, on one CPU thread of Dev, so that all are comparable:
 `legacy/side_timings.py` says how. The result is `imports/timings.json`. Numbers that are almost zero count as zero there:

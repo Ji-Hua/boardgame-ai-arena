@@ -385,9 +385,43 @@ class Route(BaseModel):
     about: str
 
 
+class Evidence(BaseModel):
+    """The measured difference a branch is judged by: card against the baseline, both against the same opponent."""
+    card: str
+    against: str
+    opponent: Literal['D2', 'D3']
+    search: str | None
+    simulations: int | None
+    difference: float
+    error: float
+    openings: int
+    paired: bool
+    verdict: Literal['better', 'worse', 'unclear']
+
+
+class Branch(BaseModel):
+    """One question of the model tree: the cards of a controlled comparison, or a card that stands alone."""
+    id: str
+    title: str
+    route: str
+    cards: list[str]
+    experiments: list[Link]          # whatever its models and runs belong to; an experiment has many branches as well
+    verdict: Literal['effective', 'ineffective', 'pending']
+    stated: bool                     # said by a person or a report, not decided by the games
+    evidence: Evidence | None
+    conclusion: str | None
+
+
+class BranchEdit(BaseModel):
+    verdict: Literal['effective', 'ineffective', 'pending'] | None = None
+    conclusion: str | None = None
+
+
 class Tree(BaseModel):
     routes: list[Route]
     cards: list[TreeCard]
+    branches: list[Branch]
+    opponents: list['FixedPoint']
     main: list[str]                  # from the strongest model back to where its line began
 
 

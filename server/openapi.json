@@ -1,6 +1,117 @@
 {
  "components": {
   "schemas": {
+   "Branch": {
+    "description": "One question of the model tree: the cards of a controlled comparison, or a card that stands alone.",
+    "properties": {
+     "cards": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Cards",
+      "type": "array"
+     },
+     "conclusion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion"
+     },
+     "evidence": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Evidence"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "experiments": {
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      },
+      "title": "Experiments",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "route": {
+      "title": "Route",
+      "type": "string"
+     },
+     "stated": {
+      "title": "Stated",
+      "type": "boolean"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "verdict": {
+      "enum": [
+       "effective",
+       "ineffective",
+       "pending"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "route",
+     "cards",
+     "experiments",
+     "verdict",
+     "stated",
+     "evidence",
+     "conclusion"
+    ],
+    "title": "Branch",
+    "type": "object"
+   },
+   "BranchEdit": {
+    "properties": {
+     "conclusion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "enum": [
+         "effective",
+         "ineffective",
+         "pending"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verdict"
+     }
+    },
+    "title": "BranchEdit",
+    "type": "object"
+   },
    "CardEdit": {
     "properties": {
      "fate": {
@@ -432,6 +543,88 @@
      "results"
     ],
     "title": "Evaluation",
+    "type": "object"
+   },
+   "Evidence": {
+    "description": "The measured difference a branch is judged by: card against the baseline, both against the same opponent.",
+    "properties": {
+     "against": {
+      "title": "Against",
+      "type": "string"
+     },
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "difference": {
+      "title": "Difference",
+      "type": "number"
+     },
+     "error": {
+      "title": "Error",
+      "type": "number"
+     },
+     "openings": {
+      "title": "Openings",
+      "type": "integer"
+     },
+     "opponent": {
+      "enum": [
+       "D2",
+       "D3"
+      ],
+      "title": "Opponent",
+      "type": "string"
+     },
+     "paired": {
+      "title": "Paired",
+      "type": "boolean"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     },
+     "verdict": {
+      "enum": [
+       "better",
+       "worse",
+       "unclear"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "card",
+     "against",
+     "opponent",
+     "search",
+     "simulations",
+     "difference",
+     "error",
+     "openings",
+     "paired",
+     "verdict"
+    ],
+    "title": "Evidence",
     "type": "object"
    },
    "ExperimentDetail": {
@@ -2975,6 +3168,13 @@
    },
    "Tree": {
     "properties": {
+     "branches": {
+      "items": {
+       "$ref": "#/components/schemas/Branch"
+      },
+      "title": "Branches",
+      "type": "array"
+     },
      "cards": {
       "items": {
        "$ref": "#/components/schemas/TreeCard"
@@ -2989,6 +3189,13 @@
       "title": "Main",
       "type": "array"
      },
+     "opponents": {
+      "items": {
+       "$ref": "#/components/schemas/FixedPoint"
+      },
+      "title": "Opponents",
+      "type": "array"
+     },
      "routes": {
       "items": {
        "$ref": "#/components/schemas/Route"
@@ -3000,6 +3207,8 @@
     "required": [
      "routes",
      "cards",
+     "branches",
+     "opponents",
      "main"
     ],
     "title": "Tree",
@@ -3407,6 +3616,55 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/api/branches/{branch}": {
+   "patch": {
+    "operationId": "edit_branch_api_branches__branch__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "branch",
+      "required": true,
+      "schema": {
+       "title": "Branch",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BranchEdit"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Tree"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Edit Branch"
+   }
+  },
   "/api/curves": {
    "get": {
     "operationId": "curves_api_curves_get",

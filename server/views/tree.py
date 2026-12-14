@@ -5,7 +5,7 @@ from collections import defaultdict
 import re
 
 from .. import compare, networks
-from ..shapes import FixedPoint, Link, ModelLine, Point, Points, Reason, Route, Source, Tree, TreeCard, TreeResult
+from ..shapes import Branch, Evidence, FixedPoint, Link, ModelLine, Point, Points, Reason, Route, Source, Tree, TreeCard, TreeResult
 from . import models, origins
 
 ROUTES = [Route(id=i, title=t, about=a) for i, t, a in (
@@ -53,7 +53,7 @@ class _Judge:
             for d in (('D2', 'D3') if how[0] is None else ('D3', 'D2')):
                 result = compare.difference(self.scores.get(d, {}).get(a[how]), self.scores.get(d, {}).get(b[how]))
                 if result:
-                    return result
+                    return dict(result, opponent=d, search=how[0], simulations=how[1])
         return None
 
 
@@ -112,18 +112,18 @@ def _cards(db):
 
 def tree(db):
     order, box, cards, found = _cards(db)
-    _judge(db, order, cards, found)
+    judge = _Judge(db, {s.player for c in order for s in found.get(c.id, []) if not s.settings})
+    _fates(order, cards, found, judge)
     best, out = _marks(db, order, box), {c.id: c for c in order}
     main = [best] if best else []
     while main and out[main[-1]].parent and out[main[-1]].parent not in main:
         main.append(out[main[-1]].parent)
-    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, main=main)
+    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge), opponents=_fixed(db), main=main)
 
 
-def _judge(db, order, cards, found):
+def _fates(order, cards, found, judge):
     """What came of each model: something was built on it, it lost a comparison, or neither."""
     ways = {c.id: _measures(found.get(c.id, []), c.trains == 'value') for c in order}
-    judge = _Judge(db, {p for by in ways.values() for p in by.values()})
     used = {s.card for c in order for s in c.sources}
     groups = defaultdict(list)
     for c in order:
@@ -145,6 +145,42 @@ def _judge(db, order, cards, found):
                 c.fate, c.reason = 'dropped', Reason(kind='sibling', against=lost[1], difference=lost[0])
             elif against and against['verdict'] != 'better':
                 c.fate, c.reason = 'dropped', Reason(kind='parent', against=c.parent, difference=against['difference'])
+
+
+def _branches(db, order, box, found, judge):
+    """Every comparison, and every card that stands alone, with the experiments it belongs to and whether it was worth it:
+    effective if at least one of its models is clearly better than the baseline."""
+    said, by, groups = {r['id']: r for r in db.execute('SELECT * FROM branches')}, {c.id: c for c in order}, defaultdict(list)
+    for c in order:
+        groups[c.comparison or c.id].append(c)
+    experiments = defaultdict(dict)  # {card: {experiment: title}}
+    for r in db.execute('''SELECT m.sha256, e.id, e.title FROM models m LEFT JOIN runs r ON r.id = m.run_id JOIN experiments e ON e.id IN (m.experiment_id, r.experiment_id)'''):
+        experiments[box.get(r['sha256'])][r['id']] = r['title']
+    for r in db.execute('SELECT r.id run, e.id, e.title FROM runs r JOIN experiments e ON e.id = r.experiment_id'):
+        if r['run'] in by:
+            experiments[r['run']][r['id']] = r['title']
+    out = []
+    for id, cards in groups.items():
+        row, measured = said.get(id), []
+        baseline = row and box.get(row['baseline'])
+        for c in cards:
+            against = baseline if baseline in by else c.parent
+            if against and against != c.id:
+                d = judge(*(_measures(found.get(x.id, []), x.trains == 'value') for x in (c, by[against])))
+                if d:
+                    measured.append(Evidence(card=c.id, against=against, **d))
+        evidence = max(measured, key=lambda e: (e.verdict == 'better', e.difference), default=None)
+        fates = {c.fate for c in cards if c.fate != 'untested' and (c.results or c.greedy or c.fate == 'dropped')}
+        if row and row['verdict']:
+            verdict = row['verdict']
+        elif evidence:
+            verdict = 'effective' if evidence.verdict == 'better' else 'ineffective'
+        else:  # nothing to compare it with
+            verdict = 'effective' if 'kept' in fates else 'ineffective' if fates == {'dropped'} else 'pending'
+        named = {k: title for c in cards for k, title in experiments[c.id].items()}
+        out.append(Branch(id=id, title=cards[0].comparison or cards[0].title, route=cards[0].route, cards=[c.id for c in cards], experiments=[Link(id=k, name=v) for k, v in named.items()],
+                          verdict=verdict, stated=bool(row and row['verdict']), evidence=evidence, conclusion=(row and row['conclusion']) or (cards[0].note if len(cards) == 1 else None)))
+    return out
 
 
 def _marks(db, order, box):
@@ -170,6 +206,12 @@ def _marks(db, order, box):
     return best
 
 
+def _fixed(db, times={}):
+    """The opponents that never change."""
+    return [FixedPoint(name=r['name'], elo=r['elo'], ms=times.get((r['name'], '', 0)))
+            for r in db.execute("SELECT p.name, t.elo FROM players p JOIN ratings t ON t.player = p.id WHERE p.kind != 'model' AND p.settings = '{}' ORDER BY t.elo")]
+
+
 def points(db):
     order, box, *_ = _cards(db)
     route = {c.id: c.route for c in order}
@@ -192,5 +234,4 @@ def points(db):
             model=Link(id=m['sha256'], name=m['name']), card=box[m['sha256']], route=route[box[m['sha256']]], network=net and net['title'], search=r['search'], simulations=r['simulations'],
             elo=r['elo'], error=r['error'], parameters=net['parameters'] if net else m['parameters'], positions=sum(counts) if counts and None not in counts else None,
             seconds=t.cost.seconds / (t.cost.students or 1) if t and t.cost.seconds else None, ms=net and times.get((net['key'], r['search'] or '', r['simulations'] or 0))))
-    fixed = [FixedPoint(name=r['name'], elo=r['elo'], ms=times.get((r['name'], '', 0))) for r in db.execute("SELECT p.name, t.elo FROM players p JOIN ratings t ON t.player = p.id WHERE p.kind != 'model' AND p.settings = '{}' ORDER BY t.elo")]
-    return Points(points=out, opponents=fixed, setup=next(iter(setups)) if len(setups) == 1 else None)
+    return Points(points=out, opponents=_fixed(db, times), setup=next(iter(setups)) if len(setups) == 1 else None)
