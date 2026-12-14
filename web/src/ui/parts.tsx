@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, useRevalidator } from 'react-router-dom'
-import type { Change, Difference, ModelLine, Rate, RunLine } from '../api'
+import type { Change, Difference, ModelLine, Rate, RunLine, Strength } from '../api'
 import { count, how, KIND, millions, percent, signed, STATUS, time } from '../text'
 
 export const modelPath = (sha: string) => `/models/${sha.slice(0, 16)}`
@@ -36,12 +36,17 @@ export function Verdict({ d }: { d: Difference }) {
   return <span className={`verdict ${d.verdict}`} title={title}><b aria-hidden="true">{mark}</b> {word} {signed(d.difference)}</span>
 }
 
-/** The one or two differences that say most: playing directly against D2, and the largest common search against D3. */
-export function headline(change: Change | null): Difference[] {
-  const all = change?.differences ?? []
-  const direct = all.find(d => !d.search && d.opponent === 'D2') ?? all.find(d => !d.search)
-  const search = all.filter(d => d.search === 'puct' && d.opponent === 'D3').at(-1)
-  return [direct, search].filter(d => d !== undefined)
+/** One way of playing with what it changed: directly the D2 comparison says most, with search D3. */
+export function StrengthLine({ strength: s, change }: { strength: Strength; change: Change | null }) {
+  const same = (change?.differences ?? []).filter(d => !Object.keys(s.settings).length && d.search === s.search && d.simulations === s.simulations)
+  const d = same.find(x => x.opponent === (s.search ? 'D3' : 'D2')) ?? same[0]
+  return <span>{how(s)}：D2 <RateText value={s.d2} />，D3 <RateText value={s.d3} />{d && <> <Verdict d={d} /></>}</span>
+}
+
+/** Playing directly, and the deepest plain search: enough to judge a training at a glance. */
+export function mainStrengths(all: Strength[]) {
+  const plain = all.filter(s => !Object.keys(s.settings).length), search = plain.filter(s => s.search === 'puct').at(-1)
+  return [...plain.filter(s => !s.search), ...(search ? [search] : [])]
 }
 
 export const RunStatus = ({ run }: { run: Pick<RunLine, 'status'> }) => <span className={`status ${run.status}`}>{STATUS[run.status] ?? run.status}</span>

@@ -1,18 +1,18 @@
 import { useMemo } from 'react'
 import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
-import { curvesOf, get, type ExperimentDetail, type RunDetail } from '../api'
-import { ACTIVE, count, duration, how, KIND, PURPOSE, time } from '../text'
+import { curvesOf, get, type RunDetail, type RunLine, type Series } from '../api'
+import { ACTIVE, count, duration, KIND, PURPOSE, time } from '../text'
 import { changes, flatten } from '../ui/config'
 import { Curves } from '../ui/Curves'
-import { experimentPath, ModelName, Page, RateText, runPath, RunStatus, useLive } from '../ui/parts'
+import { experimentPath, ModelName, Page, RateText, runPath, RunStatus, StrengthLine, useLive } from '../ui/parts'
 
 export async function loader({ params, request: { signal, url } }: LoaderFunctionArgs) {
   const id = params['*']!, run = await get<RunDetail>(`runs/${id}`, signal)
-  const [curves, experiment] = await Promise.all([run.curves.length ? curvesOf([id], signal) : {}, run.experiment ? get<ExperimentDetail>(`experiments/${encodeURIComponent(run.experiment.id)}`, signal) : null])
+  const [curves, same] = await Promise.all([run.curves.length ? curvesOf([id], signal) : {} as Record<string, Series[]>,
+    run.experiment ? get<RunLine[]>(`runs?experiment=${encodeURIComponent(run.experiment.id)}&kind=${run.kind}`, signal) : []])
   // Compared with the run of the same kind just before it, unless the address names another one.
-  const same = experiment ? (run.kind === 'training' ? experiment.training : experiment.other.filter(r => r.kind === run.kind)) : []
   const against = new URL(url).searchParams.get('against') ?? same[same.findIndex(r => r.id === id) + 1]?.id
-  return { run, curves: (curves as Record<string, Awaited<ReturnType<typeof curvesOf>>[string]>)[id] ?? [], same, other: against ? await get<RunDetail>(`runs/${against}`, signal) : null }
+  return { run, curves: curves[id] ?? [], same, other: against ? await get<RunDetail>(`runs/${against}`, signal) : null }
 }
 
 const FIRST = ['kl', 'loss', 'cross_entropy', 'top1', 'top1_agreement', 'mse', 'win_rate', 'sym_top1_agreement']
@@ -39,7 +39,7 @@ export function Component() {
           <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></>}
 
       {run.models.length > 0 && <><h2>产出的模型 {run.models.length}</h2>{run.models.map(m => <div key={m.sha256} className="result"><ModelName model={m} />
-        {m.strengths.length ? m.strengths.map(s => <span key={s.player}>{how(s)}：D2 <RateText value={s.d2} />，D3 <RateText value={s.d3} /></span>) : <span className="muted">没有评测</span>}</div>)}</>}
+        {m.strengths.length ? m.strengths.map(s => <StrengthLine key={s.player} strength={s} change={m.change} />) : <span className="muted">没有评测</span>}</div>)}</>}
 
       {metrics.length > 0 && <><h2>曲线</h2><div className="grid">{(all ? metrics : metrics.slice(0, 4)).map(m =>
         <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][] }))} />)}</div>

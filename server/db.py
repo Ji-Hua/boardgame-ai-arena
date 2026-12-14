@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
+from . import rating
 from .paths import DATABASE
 
 MIGRATIONS = Path(__file__).parent / 'migrations'
@@ -32,12 +33,17 @@ def writer(path=DATABASE):
 
 
 def migrate(db):
-    current = db.execute('PRAGMA user_version').fetchone()[0]
+    """Apply what is missing, then compute the derived tables again: a new version may define them differently."""
+    current = before = db.execute('PRAGMA user_version').fetchone()[0]
     for path in sorted(MIGRATIONS.glob('[0-9]*.sql')):
         number = int(path.name.split('_')[0])
         if number > current:
             # executescript commits first, so the transaction and the version number are part of the script itself.
             db.executescript(f'BEGIN IMMEDIATE;\n{path.read_text()}\nPRAGMA user_version = {number};\nCOMMIT;')
+            current = number
+    if current != before and db.execute('SELECT 1 FROM games LIMIT 1').fetchone():
+        with transaction(db):
+            rating.compute(db)
 
 
 @contextmanager

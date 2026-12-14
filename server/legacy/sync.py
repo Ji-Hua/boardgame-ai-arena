@@ -67,7 +67,7 @@ class Sync:
                 config = {}
             folder = self.old / 'jobs/runs' / job['id']
             self.record.run(job['id'], experiment_id=self.record.experiment(job['experiment'], source='job'), name=job['name'],
-                            kind=KINDS.get(job['entrypoint'], job['entrypoint']), status=job['status'], error=job['error'],
+                            kind=KINDS.get(job['entrypoint'], job['entrypoint']), status=job['status'], error=read.failure(job, folder),
                             question=config.get('hypothesis'), created=job['created'], started=job['started'], finished=job['finished'],
                             source_commit=(spec.get('source') or {}).get('commit'), config=spec['config'], path=str(folder), source='job')
             self.curves(job['id'], folder)

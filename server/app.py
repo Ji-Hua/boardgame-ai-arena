@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import db as database
 from .paths import DATABASE
 from .record import Recorder
-from .shapes import ExperimentDetail, ExperimentEdit, ExperimentLine, ModelDetail, Ranking, RunDetail, Series, Status
+from .shapes import ExperimentDetail, ExperimentEdit, ExperimentLine, ModelDetail, Ranking, RunDetail, RunLine, Series, Status
 from .views import experiments, models, runs
 
 log = logging.getLogger('lab')
@@ -125,6 +125,10 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/curves')
     def curves(run: list[str] = Query(max_length=12), metric: str | None = None, db=Depends(read)) -> dict[str, list[Series]]:
         return runs.curves(db, run, metric)
+
+    @app.get('/api/runs')
+    def run_list(experiment: str | None = None, kind: str | None = None, db=Depends(read)) -> list[RunLine]:
+        return runs.listing(db, '(? IS NULL OR r.experiment_id = ?) AND (? IS NULL OR r.kind = ?)', (experiment, experiment, kind, kind))
 
     @app.get('/api/runs/{run:path}')  # the side experiments' ids contain a slash
     def run_detail(run: str, db=Depends(read)) -> RunDetail:

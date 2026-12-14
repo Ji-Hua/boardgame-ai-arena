@@ -72,3 +72,14 @@ def test_run_curves_read_fits_and_skip_unfinished_lines(tmp_path):
 def test_parent_is_the_first_one_named_anywhere():
     assert legacy.parent_of({'a': {'parent_sha256': None, 'b': [{'parent_sha256': 'x'}]}}, {'parent_sha256': 'y'}) == 'x'
     assert legacy.parent_of({}, None, {'a': 1}) is None
+
+
+def test_the_reason_of_a_failure_comes_from_the_job_folder(tmp_path):
+    failed = dict(status='failed', error='exit code 1')
+    assert legacy.failure(failed, tmp_path) == 'exit code 1'
+    (tmp_path / 'events.jsonl').write_text(json.dumps(dict(event='failed', error="ValueError: matches 0 models")) + '\n')
+    assert legacy.failure(failed, tmp_path) == 'ValueError: matches 0 models'
+    (tmp_path / 'events.jsonl').write_text(json.dumps(dict(event='failed', error="CalledProcessError: Command '['/usr/bin/python', '-u', 'scripts/train.py', '--config', 'x']' returned non-zero exit status 1.")) + '\n')
+    assert legacy.failure(failed, tmp_path) == 'scripts/train.py exited with status 1'
+    assert legacy.failure(dict(status='cancelled', error='cancelled'), tmp_path) is None
+    assert legacy.failure(dict(status='cancelled', error='prerequisite x cancelled'), tmp_path) == 'prerequisite x cancelled'

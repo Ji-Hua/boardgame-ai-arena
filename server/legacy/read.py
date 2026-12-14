@@ -181,3 +181,15 @@ def parent_of(*records):
             if found:
                 return found
     return None
+
+
+def failure(job, folder):
+    """Why a job ended badly. The old API often says only 'exit code 1'; the last event in the job's folder says more."""
+    if job['status'] != 'failed':
+        return None if job['error'] == job['status'] else job['error']
+    events = folder / 'events.jsonl'
+    said = [e['error'] for e in lines(events) if e.get('event') == 'failed' and e.get('error')] if events.is_file() else []
+    if not said:
+        return job['error']
+    script = re.search(r"'([^']+\.py)'.* returned non-zero exit status (\d+)", said[-1])
+    return f'{script[1]} exited with status {script[2]}' if script else said[-1]

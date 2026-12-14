@@ -1762,6 +1762,72 @@
     "summary": "Model Detail"
    }
   },
+  "/api/runs": {
+   "get": {
+    "operationId": "run_list_api_runs_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "experiment",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Experiment"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Kind"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RunLine"
+         },
+         "title": "Response Run List Api Runs Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Run List"
+   }
+  },
   "/api/runs/{run}": {
    "get": {
     "operationId": "run_detail_api_runs__run__get",

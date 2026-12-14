@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { ApiError, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type Series } from '../api'
-import { how, KIND } from '../text'
+import { KIND } from '../text'
 import { Curves } from '../ui/Curves'
-import { headline, modelPath, Page, RateText, RunRow, useLive, Verdict } from '../ui/parts'
+import { mainStrengths, modelPath, Page, RateText, RunRow, StrengthLine, useLive } from '../ui/parts'
 
 export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ExperimentDetail>(`experiments/${encodeURIComponent(params.id!)}`, signal)
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: { currentUrl: URL; nextUrl: URL; defaultShouldRevalidate: boolean }) =>
@@ -80,9 +80,7 @@ export function Component() {
           {r.question && <details><summary>{r.question.slice(0, 90)}{r.question.length > 90 && '…'}</summary><p>{r.question}</p></details>}
           {r.models.filter(m => m.strengths.length > 0).map(m => (
             <div key={m.sha256} className="result"><Link to={modelPath(m.sha256)}>{m.name}</Link>
-              {m.strengths.filter(s => !Object.keys(s.settings).length && (!s.search || s === m.strengths.filter(x => x.search === 'puct' && !Object.keys(x.settings).length).at(-1))).map(s =>
-                <span key={s.player}>{how(s)}：D2 <RateText value={s.d2} />，D3 <RateText value={s.d3} /></span>)}
-              {headline(m.change).map(d => <Verdict key={`${d.search}${d.opponent}`} d={d} />)}</div>))}
+              {mainStrengths(m.strengths).map(s => <StrengthLine key={s.player} strength={s} change={m.change} />)}</div>))}
           {r.models.some(m => !m.strengths.length) && <p className="muted">另有 {r.models.filter(m => !m.strengths.length).length} 个模型没有评测：{r.models.filter(m => !m.strengths.length).map((m, i) => <span key={m.sha256}>{i > 0 && '、'}<Link to={modelPath(m.sha256)}>{m.name}</Link></span>)}</p>}
         </RunRow>))}</ul>
       {e.other.length > 0 && <><h2>评测和诊断 {e.other.length}</h2><ul className="runs">{e.other.map(r => <RunRow key={r.id} run={r} />)}</ul></>}
