@@ -174,7 +174,7 @@ function Decision({ game, at, judged, waiting, onPoint }: { game: GameDetail; at
   if (book) body = <p className="muted">{at === 0 ? '初始局面。选择任意一手以查看其候选着法。' : '该着法由开局集指定，不作评估。'}</p>
   else if (by === 'judge') body = waiting ? <p className="muted">评审计算中…</p> : !judged ? <p className="muted">评审不可用。</p> : <>
     <p>{judged.rank === 1 ? <>实际着法 <b className="code">{moveName(played)}</b> 与评审首选一致</> : <>评审首选 <b className="code">{moveName(judged.moves[0].move)}</b>，实际着法 <b className="code">{moveName(played)}</b> 排序第 {judged.rank}</>}
-      ；胜率损失 {points(judged.loss ?? 0)}{(judged.loss ?? 0) >= game.blunder ? <span className="judged ineffective"> ▲ 严重失误</span> : (judged.loss ?? 0) >= game.mistake ? <span className="judged ineffective"> ● 失误</span> : ''}。
+      ；胜率损失 {points(judged.loss ?? 0)}{(judged.loss ?? 0) >= game.blunder ? <span className="judged degraded"> ▲ 严重失误</span> : (judged.loss ?? 0) >= game.mistake ? <span className="judged degraded"> ● 失误</span> : ''}。
       {judged.rank === 1 && (judged.loss ?? 0) >= game.mistake && ' 评审在该局面下同样选择此着法，其后续搜索才显示劣势，属搜索深度不足所致。'}</p>
     <Candidates kind="puct" moves={judged.moves} played={played} onPoint={onPoint} /><p className="muted">该局面搜索 {count(judged.simulations)} 次模拟。胜率均为行棋方视角；低访问量着法的胜率仅供参考。</p></>
   else if (asked === null) body = <p className="muted">该方为人类玩家，无可复现的决策过程。</p>

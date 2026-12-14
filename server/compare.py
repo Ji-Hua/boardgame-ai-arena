@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 import math
+from statistics import NormalDist
 
 from .rating import fixed_opponents, spread
 
 ENOUGH = 0.06          # a rate with a wider interval than +-6 points says too little to rank by
 SHARED = 50            # openings two players must share to be compared opening by opening
+MARGIN = 0.03          # players are called equally strong only if the whole interval of their difference is within +-3 points
 
 
 def opening_scores(db, players, opponent):
@@ -24,7 +26,15 @@ def opening_scores(db, players, opponent):
     return out
 
 
-def difference(a, b):
+def judge(value, error, tests=1):
+    """What a difference with its 95 % interval says. tests: how many differences are looked at to answer the same question; a
+    better or worse one among them has to be that much clearer (Bonferroni). No clear difference does not mean no difference."""
+    if abs(value) > error * NormalDist().inv_cdf(1 - 0.025 / max(tests, 1)) / 1.96:
+        return 'better' if value > 0 else 'worse'
+    return 'equivalent' if abs(value) + error <= MARGIN else 'unclear'
+
+
+def difference(a, b, tests=1):
     """a, b: {position: mean score} -> dict(difference, error, openings, paired, verdict), or None if one is empty."""
     if not a or not b:
         return None
@@ -36,4 +46,4 @@ def difference(a, b):
         if together[1] <= error:
             (value, error), paired = together, True
     return dict(difference=value, error=error, openings=len(shared) if paired else min(len(a), len(b)), paired=paired,
-                verdict='unclear' if abs(value) <= error else 'better' if value > 0 else 'worse')
+                verdict=judge(value, error, tests))

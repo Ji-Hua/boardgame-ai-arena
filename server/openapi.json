@@ -22,15 +22,25 @@
       ],
       "title": "Conclusion"
      },
+     "decided": {
+      "title": "Decided",
+      "type": "boolean"
+     },
+     "decision": {
+      "enum": [
+       "adopted",
+       "stopped",
+       "open"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
      "evidence": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Evidence"
-       },
-       {
-        "type": "null"
-       }
-      ]
+      "items": {
+       "$ref": "#/components/schemas/Evidence"
+      },
+      "title": "Evidence",
+      "type": "array"
      },
      "experiments": {
       "items": {
@@ -57,9 +67,11 @@
      },
      "verdict": {
       "enum": [
-       "effective",
-       "ineffective",
-       "pending"
+       "improved",
+       "degraded",
+       "equivalent",
+       "unclear",
+       "untested"
       ],
       "title": "Verdict",
       "type": "string"
@@ -73,6 +85,8 @@
      "experiments",
      "verdict",
      "stated",
+     "decision",
+     "decided",
      "evidence",
      "conclusion"
     ],
@@ -92,13 +106,31 @@
       ],
       "title": "Conclusion"
      },
+     "decision": {
+      "anyOf": [
+       {
+        "enum": [
+         "adopted",
+         "stopped",
+         "open"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision"
+     },
      "verdict": {
       "anyOf": [
        {
         "enum": [
-         "effective",
-         "ineffective",
-         "pending"
+         "improved",
+         "degraded",
+         "equivalent",
+         "unclear",
+         "untested"
         ],
         "type": "string"
        },
@@ -221,6 +253,50 @@
     "title": "CardEdit",
     "type": "object"
    },
+   "Cell": {
+    "description": "difference: to the baseline.",
+    "properties": {
+     "difference": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Difference"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "rate": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sets": {
+      "items": {
+       "$ref": "#/components/schemas/SetRate"
+      },
+      "title": "Sets",
+      "type": "array"
+     }
+    },
+    "required": [
+     "model",
+     "rate",
+     "sets",
+     "difference"
+    ],
+    "title": "Cell",
+    "type": "object"
+   },
    "Change": {
     "description": "What a model changed compared with the one it is measured against.",
     "properties": {
@@ -240,6 +316,79 @@
      "differences"
     ],
     "title": "Change",
+    "type": "object"
+   },
+   "Changed": {
+    "description": "Something that two trainings do differently. before, after: None where the name says enough; data: what was left out and what was added.",
+    "properties": {
+     "after": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "After"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     },
+     "what": {
+      "title": "What",
+      "type": "string"
+     }
+    },
+    "required": [
+     "what"
+    ],
+    "title": "Changed",
+    "type": "object"
+   },
+   "Comparison": {
+    "properties": {
+     "base": {
+      "title": "Base",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelDetail"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "protocols": {
+      "items": {
+       "$ref": "#/components/schemas/Protocol"
+      },
+      "title": "Protocols",
+      "type": "array"
+     },
+     "seeds": {
+      "items": {
+       "$ref": "#/components/schemas/SeedGroup"
+      },
+      "title": "Seeds",
+      "type": "array"
+     }
+    },
+    "required": [
+     "models",
+     "base",
+     "protocols",
+     "seeds"
+    ],
+    "title": "Comparison",
     "type": "object"
    },
    "DataRecipe": {
@@ -526,7 +675,7 @@
     "type": "object"
    },
    "Difference": {
-    "description": "a minus b against one opponent. paired: measured on the openings both have played.",
+    "description": "a minus b against one opponent. paired: measured on the openings both have played. The interval covers the luck of the\ngames, not that of the training.",
     "properties": {
      "difference": {
       "title": "Difference",
@@ -578,6 +727,7 @@
       "enum": [
        "better",
        "worse",
+       "equivalent",
        "unclear"
       ],
       "title": "Verdict",
@@ -648,7 +798,7 @@
     "type": "object"
    },
    "Evidence": {
-    "description": "The measured difference a branch is judged by: card against the baseline, both against the same opponent.",
+    "description": "One model of a branch against the baseline. verdict: with the number of models of the branch taken into account.",
     "properties": {
      "against": {
       "title": "Against",
@@ -657,6 +807,20 @@
      "card": {
       "title": "Card",
       "type": "string"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Changed"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changes"
      },
      "difference": {
       "title": "Difference",
@@ -693,6 +857,18 @@
       ],
       "title": "Search"
      },
+     "sets": {
+      "items": {
+       "enum": [
+        "daily",
+        "acceptance",
+        "retired"
+       ],
+       "type": "string"
+      },
+      "title": "Sets",
+      "type": "array"
+     },
      "simulations": {
       "anyOf": [
        {
@@ -708,6 +884,7 @@
       "enum": [
        "better",
        "worse",
+       "equivalent",
        "unclear"
       ],
       "title": "Verdict",
@@ -715,8 +892,6 @@
      }
     },
     "required": [
-     "card",
-     "against",
      "opponent",
      "search",
      "simulations",
@@ -724,7 +899,11 @@
      "error",
      "openings",
      "paired",
-     "verdict"
+     "verdict",
+     "card",
+     "against",
+     "sets",
+     "changes"
     ],
     "title": "Evidence",
     "type": "object"
@@ -773,6 +952,10 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "incomplete": {
+      "title": "Incomplete",
+      "type": "integer"
      },
      "latest": {
       "anyOf": [
@@ -845,6 +1028,7 @@
      "runs",
      "active",
      "failed",
+     "incomplete",
      "models",
      "latest",
      "best",
@@ -942,6 +1126,10 @@
       "title": "Id",
       "type": "string"
      },
+     "incomplete": {
+      "title": "Incomplete",
+      "type": "integer"
+     },
      "latest": {
       "anyOf": [
        {
@@ -985,6 +1173,7 @@
      "runs",
      "active",
      "failed",
+     "incomplete",
      "models",
      "latest",
      "best"
@@ -2435,6 +2624,56 @@
     "title": "Progress",
     "type": "object"
    },
+   "Protocol": {
+    "description": "One way of playing against one opponent.",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/Cell"
+      },
+      "title": "Cells",
+      "type": "array"
+     },
+     "opponent": {
+      "enum": [
+       "D2",
+       "D3"
+      ],
+      "title": "Opponent",
+      "type": "string"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     }
+    },
+    "required": [
+     "opponent",
+     "search",
+     "simulations",
+     "cells"
+    ],
+    "title": "Protocol",
+    "type": "object"
+   },
    "RankedPlayer": {
     "properties": {
      "d2": {
@@ -2498,6 +2737,13 @@
       ],
       "title": "Search"
      },
+     "sets": {
+      "items": {
+       "$ref": "#/components/schemas/SetRate"
+      },
+      "title": "Sets",
+      "type": "array"
+     },
      "settings": {
       "additionalProperties": true,
       "title": "Settings",
@@ -2524,6 +2770,7 @@
      "d2",
      "d3",
      "elo",
+     "sets",
      "model",
      "leading",
      "enough"
@@ -2539,6 +2786,10 @@
       },
       "title": "Direct",
       "type": "array"
+     },
+     "overlap": {
+      "title": "Overlap",
+      "type": "integer"
      },
      "search": {
       "items": {
@@ -2558,13 +2809,14 @@
     "required": [
      "direct",
      "search",
-     "untested"
+     "untested",
+     "overlap"
     ],
     "title": "Ranking",
     "type": "object"
    },
    "Rate": {
-    "description": "A share of won points (a draw counts half) with the half-width of its 95 % interval.",
+    "description": "A share of won points (a draw counts half) with the half-width of its 95 % interval. games: different ones; played: all that\nwere recorded, including the identical games of deterministic players.",
     "properties": {
      "error": {
       "anyOf": [
@@ -2581,6 +2833,14 @@
       "title": "Games",
       "type": "integer"
      },
+     "openings": {
+      "title": "Openings",
+      "type": "integer"
+     },
+     "played": {
+      "title": "Played",
+      "type": "integer"
+     },
      "rate": {
       "title": "Rate",
       "type": "number"
@@ -2589,7 +2849,9 @@
     "required": [
      "rate",
      "error",
-     "games"
+     "games",
+     "played",
+     "openings"
     ],
     "title": "Rate",
     "type": "object"
@@ -3131,6 +3393,49 @@
     "title": "SeatRate",
     "type": "object"
    },
+   "SeedGroup": {
+    "description": "Trainings that differ in nothing but the random seed.",
+    "properties": {
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/SeedModel"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "network": {
+      "title": "Network",
+      "type": "string"
+     }
+    },
+    "required": [
+     "network",
+     "models"
+    ],
+    "title": "SeedGroup",
+    "type": "object"
+   },
+   "SeedModel": {
+    "properties": {
+     "model": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "rate": {
+      "$ref": "#/components/schemas/Rate"
+     },
+     "seed": {
+      "title": "Seed",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "model",
+     "seed",
+     "rate"
+    ],
+    "title": "SeedModel",
+    "type": "object"
+   },
    "Series": {
     "properties": {
      "axis": {
@@ -3170,6 +3475,38 @@
      "points"
     ],
     "title": "Series",
+    "type": "object"
+   },
+   "SetRate": {
+    "description": "A result on one kind of openings.",
+    "properties": {
+     "opponent": {
+      "enum": [
+       "D2",
+       "D3"
+      ],
+      "title": "Opponent",
+      "type": "string"
+     },
+     "purpose": {
+      "enum": [
+       "daily",
+       "acceptance",
+       "retired"
+      ],
+      "title": "Purpose",
+      "type": "string"
+     },
+     "value": {
+      "$ref": "#/components/schemas/Rate"
+     }
+    },
+    "required": [
+     "opponent",
+     "purpose",
+     "value"
+    ],
+    "title": "SetRate",
     "type": "object"
    },
    "Source": {
@@ -3314,6 +3651,13 @@
       ],
       "title": "Search"
      },
+     "sets": {
+      "items": {
+       "$ref": "#/components/schemas/SetRate"
+      },
+      "title": "Sets",
+      "type": "array"
+     },
      "settings": {
       "additionalProperties": true,
       "title": "Settings",
@@ -3339,7 +3683,8 @@
      "settings",
      "d2",
      "d3",
-     "elo"
+     "elo",
+     "sets"
     ],
     "title": "Strength",
     "type": "object"
@@ -3951,6 +4296,13 @@
       },
       "title": "Routes",
       "type": "array"
+     },
+     "seeds": {
+      "items": {
+       "$ref": "#/components/schemas/SeedGroup"
+      },
+      "title": "Seeds",
+      "type": "array"
      }
     },
     "required": [
@@ -3958,7 +4310,8 @@
      "cards",
      "branches",
      "opponents",
-     "main"
+     "main",
+     "seeds"
     ],
     "title": "Tree",
     "type": "object"
@@ -4205,6 +4558,17 @@
       ],
       "title": "Error"
      },
+     "ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ms"
+     },
      "search": {
       "anyOf": [
        {
@@ -4215,6 +4579,13 @@
        }
       ],
       "title": "Search"
+     },
+     "sets": {
+      "items": {
+       "$ref": "#/components/schemas/SetRate"
+      },
+      "title": "Sets",
+      "type": "array"
      },
      "simulations": {
       "anyOf": [
@@ -4233,8 +4604,10 @@
      "simulations",
      "elo",
      "error",
+     "ms",
      "d2",
-     "d3"
+     "d3",
+     "sets"
     ],
     "title": "TreeResult",
     "type": "object"
@@ -4412,6 +4785,66 @@
      }
     },
     "summary": "Edit Branch"
+   }
+  },
+  "/api/compare": {
+   "get": {
+    "operationId": "model_comparison_api_compare_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "model",
+      "required": true,
+      "schema": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 5,
+       "minItems": 1,
+       "title": "Model",
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "base",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Base"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Comparison"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Model Comparison"
    }
   },
   "/api/curves": {

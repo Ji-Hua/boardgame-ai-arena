@@ -1,6 +1,6 @@
 import pytest
 
-from server.compare import difference
+from server.compare import difference, judge
 
 
 def test_shared_openings_are_used_when_they_say_more():
@@ -20,3 +20,13 @@ def test_few_shared_openings_do_not_replace_many_games():
 
 def test_no_games_no_verdict():
     assert difference({}, {1: 1.0}) is None and difference(None, {1: 1.0}) is None
+
+
+def test_looking_at_more_models_asks_for_a_clearer_difference():
+    assert judge(0.10, 0.09) == 'better' and judge(0.10, 0.09, 3) == 'unclear' and judge(0.15, 0.09, 3) == 'better'
+    assert judge(-0.10, 0.09) == 'worse' and judge(-0.10, 0.09, 3) == 'unclear'
+
+
+def test_no_clear_difference_is_called_equal_only_if_the_whole_interval_is_small():
+    assert judge(0.01, 0.015) == 'equivalent' and judge(0.01, 0.025) == 'unclear' and judge(0.0, 0.2) == 'unclear'
+    assert judge(0.02, 0.01) == 'better'  # small, but certain

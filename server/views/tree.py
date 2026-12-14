@@ -17,6 +17,7 @@ ROUTES = [Route(id=i, title=t, about=a) for i, t, a in (
     ('distill', '搜索策略蒸馏', '将 PUCT / Gumbel 搜索策略蒸馏至无搜索网络'),
     ('big', '大规模残差网络', '扩大网络容量，迭代生成并标注新数据'),
     ('other', '其他', '尚未归类'))]
+SETTLED = 7 * 86400  # a branch without games that is older than this compared with the latest one was left behind
 CHECKPOINT = re.compile(r'_(?:ep|update|step)\d+|-best$')
 
 
@@ -46,19 +47,24 @@ def _measures(found, value_only):
 class _Judge:
     def __init__(self, db, players):
         self.scores = {d: compare.opening_scores(db, players, stick) for d, stick in compare.fixed_opponents(db).items()}
+        self.sets = defaultdict(set)
+        for player, rates in models.by_set(db).items():
+            for r in rates:
+                self.sets[player, r.opponent].add(r.purpose)
 
     def __call__(self, a, b):
-        """a, b: _measures -> the difference in the first way of playing both were tested in, or None."""
+        """a, b: _measures -> the difference in the first way of playing both were tested in, or None. sets: the kinds of openings it was measured on."""
         for how in sorted(a.keys() & b.keys(), key=lambda h: (h[0] is not None, h[0] == 'gumbel', -(h[1] or 0))):
             for d in (('D2', 'D3') if how[0] is None else ('D3', 'D2')):
                 result = compare.difference(self.scores.get(d, {}).get(a[how]), self.scores.get(d, {}).get(b[how]))
                 if result:
-                    return dict(result, opponent=d, search=how[0], simulations=how[1])
+                    mine, other = self.sets[a[how], d], self.sets[b[how], d]
+                    return dict(result, opponent=d, search=how[0], simulations=how[1], sets=sorted(mine & other or mine | other))
         return None
 
 
 def _cards(db):
-    """-> (the boxes in the order of time, {model: box id}, rows of the table cards, {model: [Strength]})"""
+    """-> (the boxes in the order of time, {model: box id}, rows of the table cards, {model: [Strength]}, {run: Training}, {model: its network})"""
     box, cards = boxes(db)
     rows = {r['sha256']: r for r in db.execute(models.MODEL)}
     inside = defaultdict(list)
@@ -70,6 +76,8 @@ def _cards(db):
     errors = {r['player']: r['error'] for r in db.execute('SELECT player, error FROM ratings')}
     greedy = {t.model.id: t for t in origins.tests(db, shown) if t.metric == 'greedy'}
     run_names = {r['id']: r for r in db.execute('SELECT id, name, created, finished FROM runs')}
+    files, times = {r['sha256']: r for r in db.execute('SELECT * FROM models')}, {(r['network'], r['search'], r['simulations']): r['ms'] for r in db.execute('SELECT * FROM timings')}
+    nets = {b: networks.describe(files[b]) for b in shown}
     visible, out = set(shown), {}
 
     for b in shown:
@@ -94,7 +102,8 @@ def _cards(db):
             id=b, title=(said and said['title']) or m['name'], model=ModelLine(**models.line(m)), run=Link(id=m['run_id'], name=run_names[m['run_id']]['name']) if m['run_id'] else None,
             route=(said and said['route']) or '', when=m['trained'] or 0, parent=first.card if first else None, relation=first.relation if first else None, sources=sources,
             comparison=said and said['comparison'], trains=t.recipe.trains if t else None, greedy=greedy.get(b),
-            results=[TreeResult(search=s.search, simulations=s.simulations, elo=s.elo, error=errors.get(s.player), d2=s.d2, d3=s.d3) for s in found.get(b, []) if not s.settings],
+            results=[TreeResult(search=s.search, simulations=s.simulations, elo=s.elo, error=errors.get(s.player), d2=s.d2, d3=s.d3, sets=s.sets, ms=nets[b] and times.get((nets[b]['key'], s.search or '', s.simulations or 0)))
+                     for s in found.get(b, []) if not s.settings],
             fate='untested', reason=None, marks=[], mark=said and said['mark'], note=said and said['note'],
             also=[Link(id=s, name=rows[s]['name']) for s in sorted(inside[b], key=lambda s: rows[s]['trained'] or 0) if s != b])
     for id, said in cards.items():  # runs whose model was not kept
@@ -107,18 +116,18 @@ def _cards(db):
     order = sorted(out.values(), key=lambda c: c.when)
     for c in order:  # a model nobody has sorted yet belongs to the line it came from
         c.route = c.route or (out[c.parent].route if c.parent else 'other')
-    return order, box, cards, found
+    return order, box, cards, found, trained, nets
 
 
 def tree(db):
-    order, box, cards, found = _cards(db)
+    order, box, cards, found, trained, nets = _cards(db)
     judge = _Judge(db, {s.player for c in order for s in found.get(c.id, []) if not s.settings})
     _fates(order, cards, found, judge)
     best, out = _marks(db, order, box), {c.id: c for c in order}
     main = [best] if best else []
     while main and out[main[-1]].parent and out[main[-1]].parent not in main:
         main.append(out[main[-1]].parent)
-    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge), opponents=_fixed(db), main=main)
+    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge, trained, nets), opponents=_fixed(db), main=main, seeds=origins.seeds(db))
 
 
 def _fates(order, cards, found, judge):
@@ -147,9 +156,10 @@ def _fates(order, cards, found, judge):
                 c.fate, c.reason = 'dropped', Reason(kind='parent', against=c.parent, difference=against['difference'])
 
 
-def _branches(db, order, box, found, judge):
-    """Every comparison, and every card that stands alone, with the experiments it belongs to and whether it was worth it:
-    effective if at least one of its models is clearly better than the baseline."""
+def _branches(db, order, box, found, judge, trained, nets):
+    """Every comparison, and every card that stands alone, with the experiments it belongs to, what the games say about it
+    and what became of it. It is an improvement if at least one of its models is clearly better than the baseline, with the
+    number of its models taken into account."""
     said, by, groups = {r['id']: r for r in db.execute('SELECT * FROM branches')}, {c.id: c for c in order}, defaultdict(list)
     for c in order:
         groups[c.comparison or c.id].append(c)
@@ -168,18 +178,20 @@ def _branches(db, order, box, found, judge):
             if against and against != c.id:
                 d = judge(*(_measures(found.get(x.id, []), x.trains == 'value') for x in (c, by[against])))
                 if d:
-                    measured.append(Evidence(card=c.id, against=against, **d))
-        evidence = max(measured, key=lambda e: (e.verdict == 'better', e.difference), default=None)
-        fates = {c.fate for c in cards if c.fate != 'untested' and (c.results or c.greedy or c.fate == 'dropped')}
-        if row and row['verdict']:
-            verdict = row['verdict']
-        elif evidence:
-            verdict = 'effective' if evidence.verdict == 'better' else 'ineffective'
-        else:  # nothing to compare it with
-            verdict = 'effective' if 'kept' in fates else 'ineffective' if fates == {'dropped'} else 'pending'
+                    measured.append(Evidence(card=c.id, against=against, changes=origins.changed(*(trained.get(x.run and x.run.id) for x in (c, by[against])), (nets.get(c.id), nets.get(against))), **d))
+        for e in measured:
+            e.verdict = compare.judge(e.difference, e.error, len(measured))
+        measured.sort(key=lambda e: -e.difference)
+        verdicts = {e.verdict for e in measured}
+        computed = 'untested' if not verdicts else 'improved' if 'better' in verdicts else {'worse': 'degraded', 'equivalent': 'equivalent'}.get(next(iter(verdicts)), 'unclear') if len(verdicts) == 1 else 'unclear'
+        own = {c.id for c in cards} - {baseline}
+        used = any(s.card in own for c in order if c.id not in own for s in c.sources) or any(c.id in own and any(m.startswith('best') for m in c.marks) for c in cards)
+        since, waiting = order[-1].when - max(c.when for c in cards), any(c.id in own and c.fate == 'untested' for c in cards)
+        decision = 'adopted' if used else 'stopped' if since > (SETTLED if waiting else 0) else 'open'  # the work went on without it, or it is the latest
         named = {k: title for c in cards for k, title in experiments[c.id].items()}
         out.append(Branch(id=id, title=cards[0].comparison or cards[0].title, route=cards[0].route, cards=[c.id for c in cards], experiments=[Link(id=k, name=v) for k, v in named.items()],
-                          verdict=verdict, stated=bool(row and row['verdict']), evidence=evidence, conclusion=(row and row['conclusion']) or (cards[0].note if len(cards) == 1 else None)))
+                          verdict=(row and row['verdict']) or computed, stated=bool(row and row['verdict']), decision=(row and row['decision']) or decision, decided=bool(row and row['decision']),
+                          evidence=measured, conclusion=(row and row['conclusion']) or (cards[0].note if len(cards) == 1 else None)))
     return out
 
 

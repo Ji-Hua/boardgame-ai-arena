@@ -124,15 +124,17 @@ HIDDEN = ['smoke-*', 'restart-d_*', 'ui-smoke_*', 'p6-live-check_*', 'lifecycle_
 # verdict where no games are left to decide it, and what came of it.
 BRANCHES = {
     'cnn_observation_2k': ('cnn_random_2k', None, None),
-    REPAIR: (None, 'effective', 'Greedy 示范数据使对 Greedy 胜率由 0 升至 33.5%；权重续训、随机初始化重训与在线微调均无效。'),
-    TWO_STAGE: (None, 'ineffective', '分层输出头与单级输出头强度相同（对 Greedy 均为 38%），且几乎不选择放墙。'),
-    ONLINE: (None, None, '在线对局 1,000 局后，两种输出头均无提升。'),
-    DEMO: (None, None, '以 D1 或 D2 动作作为 DQN 示范，对 Greedy 胜率仅 10%–15%，弱于 Greedy 示范学习。'),
+    'dqn_double_dqn_distance_delta_w004_10k_001': (None, 'unclear', None),
+    REPAIR: (None, 'improved', 'Greedy 示范数据使对 Greedy 胜率由 0 升至 33.5%；权重续训、随机初始化重训与在线微调均无提升。'),
+    TWO_STAGE: (None, 'unclear', '分层输出头与单级输出头强度相同（对 Greedy 均为 38%），且几乎不选择放墙。'),
+    ONLINE: (None, 'unclear', '在线对局 1,000 局后，两种输出头均无提升。'),
+    'cnn_2k_repair_s42_update004000': (None, 'improved', None),
+    DEMO: (None, 'degraded', '以 D1 或 D2 动作作为 DQN 示范，对 Greedy 胜率仅 10%–15%，弱于 Greedy 示范学习。'),
     TEACHER: ('cnn_observation_2k', None, '直接拟合 D2 动作首次超越 Greedy（胜率 59.1%），拟合 D1 仅 32.6%。'),
     NETWORK: ('A-baseline_seed-42', None, '加深、残差与加宽均未优于三层卷积，当时的瓶颈为数据。'),
-    AFTER: (None, None, '7 种强化微调方案均未可靠优于起点，自博弈 PPO 显著退化。'),
-    REWARD: ('cnn_ppo_shape_baseline_ep04096', None, '四种奖励函数之间无可靠差异。'),
-    'cnn_az_calibrated_ep01024': (None, 'ineffective', None),
+    AFTER: (None, 'unclear', '7 种强化微调方案均未可靠优于起点，自博弈 PPO 显著退化。'),
+    REWARD: ('cnn_ppo_shape_baseline_ep04096', 'unclear', '四种奖励函数之间无可靠差异。'),
+    'cnn_az_calibrated_ep01024': (None, 'unclear', None),
     'cnn_az_selfplay_fixed_ep02000': ('cnn_policy_d2_2k_update012000', None, None),
     VALUE: ('cnn_az_calibrated_ep01024', None, '4 倍数据、开局随机化与更大的价值头均未带来搜索增益。'),
     PATH: ('az-r2-value-4k_ep04096', None, '最短路特征使搜索首次产生显著增益；叠加网络特征无进一步收益。'),
@@ -147,7 +149,7 @@ BRANCHES = {
     N1: ('w1b-val-best', None, '加入由 518e + PUCT 400 标注的大网络对局后，强度显著提升。'),
     N2: ('w3a', None, '单轮提升未达到显著水平；加权采样与更大的网络无额外收益。'),
     N3: ('w4a', None, '由 w4a 标注的数据带来显著提升；剔除小网络时期数据后强度不变。'),
-    N4: ('w6a', 'effective', '加入 w5big 对弈、w4a 标注的 11.5 万个局面后，无搜索对 D2 胜率由 73.9% 升至 78.6%（15×128）与 81.8%（20×192）：开发开局 1,400 局，误差约 ±2.5，数据取自实验报告，棋局未导入。'),
+    N4: ('w6a', 'improved', '加入 w5big 对弈、w4a 标注的 11.5 万个局面后，无搜索对 D2 胜率由 73.9% 升至 78.6%（15×128）与 81.8%（20×192）：开发开局 1,400 局，误差约 ±2.5，数据取自实验报告，棋局未导入。'),
 }
 
 # experiment -> title, question, conclusion

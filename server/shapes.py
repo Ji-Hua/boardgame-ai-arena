@@ -5,7 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-Verdict = Literal['better', 'worse', 'unclear']
+Verdict = Literal['better', 'worse', 'equivalent', 'unclear']  # equivalent: the whole interval is within the margin of server/compare.py
+Set = Literal['daily', 'acceptance', 'retired']  # what a book of openings is for: choosing models, the final test, no longer used
 
 
 class Link(BaseModel):
@@ -14,10 +15,20 @@ class Link(BaseModel):
 
 
 class Rate(BaseModel):
-    """A share of won points (a draw counts half) with the half-width of its 95 % interval."""
+    """A share of won points (a draw counts half) with the half-width of its 95 % interval. games: different ones; played: all that
+    were recorded, including the identical games of deterministic players."""
     rate: float
     error: float | None
     games: int
+    played: int
+    openings: int
+
+
+class SetRate(BaseModel):
+    """A result on one kind of openings."""
+    opponent: Literal['D2', 'D3']
+    purpose: Set
+    value: Rate
 
 
 class Strength(BaseModel):
@@ -30,10 +41,12 @@ class Strength(BaseModel):
     d2: Rate | None
     d3: Rate | None
     elo: float | None
+    sets: list[SetRate]
 
 
 class Difference(BaseModel):
-    """a minus b against one opponent. paired: measured on the openings both have played."""
+    """a minus b against one opponent. paired: measured on the openings both have played. The interval covers the luck of the
+    games, not that of the training."""
     opponent: Literal['D2', 'D3']
     search: str | None
     simulations: int | None
@@ -208,6 +221,7 @@ class Ranking(BaseModel):
     direct: list[RankedPlayer]
     search: list[RankedPlayer]
     untested: list[ModelLine]
+    overlap: int                     # positions that are in the openings for daily use and in those for acceptance
 
 
 class Change(BaseModel):
@@ -274,6 +288,7 @@ class ExperimentLine(BaseModel):
     runs: int
     active: int
     failed: int
+    incomplete: int                  # runs without an outcome, a configuration or, if a training succeeded, a recipe
     models: int
     latest: float | None
     best: RankedPlayer | None
@@ -338,8 +353,10 @@ class TreeResult(BaseModel):
     simulations: int | None
     elo: float | None
     error: float | None
+    ms: float | None                 # for one move
     d2: Rate | None
     d3: Rate | None
+    sets: list[SetRate]
 
 
 class Reason(BaseModel):
@@ -385,18 +402,19 @@ class Route(BaseModel):
     about: str
 
 
-class Evidence(BaseModel):
-    """The measured difference a branch is judged by: card against the baseline, both against the same opponent."""
+class Changed(BaseModel):
+    """Something that two trainings do differently. before, after: None where the name says enough; data: what was left out and what was added."""
+    what: str
+    before: str | None = None
+    after: str | None = None
+
+
+class Evidence(Difference):
+    """One model of a branch against the baseline. verdict: with the number of models of the branch taken into account."""
     card: str
     against: str
-    opponent: Literal['D2', 'D3']
-    search: str | None
-    simulations: int | None
-    difference: float
-    error: float
-    openings: int
-    paired: bool
-    verdict: Literal['better', 'worse', 'unclear']
+    sets: list[Set]
+    changes: list[Changed] | None    # None: one of the two trainings was not recorded
 
 
 class Branch(BaseModel):
@@ -406,15 +424,53 @@ class Branch(BaseModel):
     route: str
     cards: list[str]
     experiments: list[Link]          # whatever its models and runs belong to; an experiment has many branches as well
-    verdict: Literal['effective', 'ineffective', 'pending']
+    verdict: Literal['improved', 'degraded', 'equivalent', 'unclear', 'untested']
     stated: bool                     # said by a person or a report, not decided by the games
-    evidence: Evidence | None
+    decision: Literal['adopted', 'stopped', 'open']
+    decided: bool                    # said by a person; otherwise it follows from what was trained afterwards
+    evidence: list[Evidence]         # every model that could be compared, the best first
     conclusion: str | None
 
 
 class BranchEdit(BaseModel):
-    verdict: Literal['effective', 'ineffective', 'pending'] | None = None
+    verdict: Literal['improved', 'degraded', 'equivalent', 'unclear', 'untested'] | None = None
+    decision: Literal['adopted', 'stopped', 'open'] | None = None
     conclusion: str | None = None
+
+
+class Cell(BaseModel):
+    """difference: to the baseline."""
+    model: str
+    rate: Rate | None
+    sets: list[SetRate]
+    difference: Difference | None
+
+
+class Protocol(BaseModel):
+    """One way of playing against one opponent."""
+    opponent: Literal['D2', 'D3']
+    search: str | None
+    simulations: int | None
+    cells: list[Cell]
+
+
+class SeedModel(BaseModel):
+    model: Link
+    seed: int
+    rate: Rate                       # without search against Minimax D2
+
+
+class SeedGroup(BaseModel):
+    """Trainings that differ in nothing but the random seed."""
+    network: str
+    models: list[SeedModel]
+
+
+class Comparison(BaseModel):
+    models: list[ModelDetail]
+    base: str
+    protocols: list[Protocol]
+    seeds: list[SeedGroup]
 
 
 class Tree(BaseModel):
@@ -423,6 +479,7 @@ class Tree(BaseModel):
     branches: list[Branch]
     opponents: list['FixedPoint']
     main: list[str]                  # from the strongest model back to where its line began
+    seeds: list[SeedGroup]           # how much is luck of the training
 
 
 class Point(BaseModel):

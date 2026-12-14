@@ -111,22 +111,62 @@ def test_branches_and_experiments_are_linked_through_models_and_runs(lab2):
     assert {e.id for e in branches['pair'].experiments} == {'e', 'f'} and [e.id for e in branches[C].experiments] == ['e']
 
 
-def test_a_branch_is_effective_when_a_model_of_it_clearly_beats_the_baseline(lab2, client):
+def test_a_branch_is_judged_by_the_games_and_the_decision_is_another_question(lab2, client):
     branches = lambda: {b['id'][0]: b for b in client.get('/api/tree').json()['branches']}
     b = branches()
-    assert b['b']['verdict'] == 'effective' and (b['b']['evidence']['against'], b['b']['evidence']['verdict']) == (A, 'better')
-    assert b['c']['verdict'] == 'pending' and b['c']['evidence'] is None
+    assert (b['b']['verdict'], b['b']['decision'], b['b']['decided']) == ('improved', 'stopped', False)  # better, but the next model learned from a
+    (proof,) = b['b']['evidence']
+    assert (proof['card'], proof['against'], proof['opponent'], proof['verdict'], proof['openings'], proof['paired'], proof['sets']) == (B, A, 'D2', 'better', 60, True, ['daily'])
+    assert proof['changes'] is None  # how a was trained is not recorded
+    assert (b['c']['verdict'], b['c']['decision'], b['c']['evidence']) == ('untested', 'open', [])
     db = database.writer(lab2)
     Recorder(db).branch(A, baseline=B, conclusion='weaker')
     db.close()
-    assert (branches()['a']['verdict'], branches()['a']['conclusion'], branches()['a']['stated']) == ('ineffective', 'weaker', False)
-    said = client.patch(f'/api/branches/{A}', json={'verdict': 'effective'})
-    assert said.status_code == 200 and (branches()['a']['verdict'], branches()['a']['stated']) == ('effective', True)
+    a = branches()['a']
+    assert (a['verdict'], a['decision'], a['conclusion'], a['stated']) == ('degraded', 'adopted', 'weaker', False)  # worse, and still what the others learned from
+    said = client.patch(f'/api/branches/{A}', json={'verdict': 'improved', 'decision': 'stopped'})
+    assert said.status_code == 200 and [branches()['a'][k] for k in ('verdict', 'stated', 'decision', 'decided')] == ['improved', True, 'stopped', True]
     db = database.writer(lab2)
     Recorder(db).branch(A, baseline=B, verdict=None, conclusion='imported again')
     db.close()
-    assert (branches()['a']['verdict'], branches()['a']['conclusion']) == ('effective', 'weaker')
+    assert (branches()['a']['verdict'], branches()['a']['conclusion']) == ('improved', 'weaker')
     assert client.patch('/api/branches/nothing', json={'verdict': None}).status_code == 404
+
+
+def test_evidence_names_what_was_changed(lab2, client):
+    db = database.writer(lab2)
+    record = Recorder(db)
+    recipe = dict(method='distillation', start='random', trains='policy', lr=[0.001], epochs=20, updates=100, seed=1)
+    record.training('job-1', recipe, {}, {'games': 1})
+    record.dataset('more', dict(kind='self-play', labels=['visits']), run_id='job-2', experiment_id='e', name='more', games=10, positions=400, seconds=20.0, created=3.0)
+    record.training('side/w1', recipe | dict(lr=[0.01], updates=200, trains='both'), {}, {'games': 1, 'more': 3})
+    db.close()
+    (proof,) = next(b for b in client.get('/api/tree').json()['branches'] if b['id'] == B)['evidence']
+    assert {c['what']: (c['before'], c['after']) for c in proof['changes']} == {'data': (None, 'more ×3'), 'trains': (None, None), 'lr': ('0.001', '0.01')}  # the number of updates follows from the data
+
+
+def test_models_are_compared_under_the_same_way_of_playing(client):
+    c = client.get('/api/compare', params={'model': [A[:16], B, C], 'base': A[:16]}).json()
+    assert [m['sha256'] for m in c['models']] == [A, B, C] and c['base'] == A
+    ways = {(p['search'], p['opponent']): p['cells'] for p in c['protocols']}
+    assert set(ways) == {(None, 'D2'), (None, 'D3'), ('puct', 'D2'), ('puct', 'D3')}
+    a, b, never = ways[None, 'D2']
+    assert a['difference'] is None and b['difference']['verdict'] == 'better' and b['difference']['difference'] == pytest.approx(0.5) and never['rate'] is None
+    assert [(s['opponent'], s['purpose'], s['value']['openings'], s['value']['played']) for s in b['sets']] == [('D2', 'daily', 60, 120)]
+    assert ways['puct', 'D2'][1]['rate'] and ways['puct', 'D2'][1]['difference'] is None  # the baseline never played with search
+    assert client.get('/api/compare', params={'model': [A, 'nobody']}).status_code == 404 and client.get('/api/compare', params={'model': [A] * 6}).status_code == 422
+
+
+def test_trainings_that_differ_only_in_the_seed_show_how_much_is_luck(lab2, client, monkeypatch):
+    monkeypatch.setattr(networks, 'describe', lambda model: dict(key='n', title='net', family='cnn', planes=11, inputs=None, parameters=1, layers=[]))
+    db = database.writer(lab2)
+    record = Recorder(db)
+    recipe = dict(method='distillation', start='random', trains='policy')
+    record.training('job-1', recipe | dict(seed=1), {}, {'games': 1})
+    record.training('side/w1', recipe | dict(seed=2), {}, {'games': 1})
+    db.close()
+    (group,) = client.get('/api/tree').json()['seeds']
+    assert [(m['model']['id'], m['seed'], m['rate']['rate']) for m in group['models']] == [(A, 1, 0.25), (B, 2, 0.75)]
 
 
 def test_points_know_what_they_can_be_drawn_against(lab2, client):

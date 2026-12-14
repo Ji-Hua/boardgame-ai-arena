@@ -36,8 +36,9 @@ def test_an_identical_game_counts_once_but_stays_in_its_evaluation(db):
     play(db, 'second', 3, 2, 1, 1, b'ab')  # the same position under another book, the same moves
     play(db, 'second', 3, 2, 1, 2, b'xy')  # the same position, another game
     rating.compute(db)
-    assert result(db, 2, 1) == (3, 1, 2, 0, 1, pytest.approx(2 / 3))
+    assert result(db, 2, 1) == (3, 1, 3, 0, 1, pytest.approx(2 / 3))  # three different games of four; the wins, draws and losses are of all four
     assert result(db, 2, 1, 'second') == (2, 1, 1, 0, 1, 0.5)
+    assert db.execute("SELECT scope, games, played FROM results WHERE (player, opponent) = (2, 1) ORDER BY scope").fetchall() == [('all', 3, 4), ('first', 2, 2), ('second', 2, 2), ('set:daily', 2, 2), ('set:retired', 2, 2)]
     assert db.execute('SELECT count(*) FROM games WHERE repeat_of IS NOT NULL').fetchone() == (1,)
 
 

@@ -84,28 +84,35 @@ def compute(db):
         FROM games g LEFT JOIN openings o ON o.id = g.opening_id) d WHERE d.id = games.id AND d.first < games.id''')
     for table in ('results', 'ratings', 'opening_scores'):
         db.execute(f'DELETE FROM {table}')
+    # A scope is one evaluation, one kind of openings ('set:daily', 'set:acceptance', 'set:retired'), or everything. An
+    # identical game counts once in each of them; how often the games were played is only remembered.
     scopes = defaultdict(lambda: defaultdict(list))  # (player, opponent, scope) -> opening -> scores
-    query = '''SELECT g.p1, g.p2, g.winner, g.evaluation_id, g.repeat_of, o.position FROM games g
-               JOIN openings o ON o.id = g.opening_id WHERE g.p1 != g.p2'''
-    for p1, p2, winner, evaluation, repeat, position in db.execute(query):
+    played, seen = defaultdict(lambda: [0, 0, 0]), defaultdict(set)  # (player, opponent, scope) -> wins, draws, losses
+    query = '''SELECT g.id, g.p1, g.p2, g.winner, g.evaluation_id, g.repeat_of, o.position, b.purpose FROM games g
+               JOIN openings o ON o.id = g.opening_id JOIN books b ON b.id = o.book_id WHERE g.p1 != g.p2'''
+    for id, p1, p2, winner, evaluation, repeat, position, purpose in db.execute(query):
         score = {0: 0.5, 1: 1.0, 2: 0.0}[winner]
-        for scope in (evaluation,) if repeat else (evaluation, 'all'):
-            scopes[p1, p2, scope][position].append(score)
-            scopes[p2, p1, scope][position].append(1 - score)
+        for scope in (evaluation, f'set:{purpose}', 'all'):
+            played[p1, p2, scope][round(2 - 2 * score)] += 1
+            played[p2, p1, scope][round(2 * score)] += 1
+            if (repeat or id) not in seen[scope]:
+                seen[scope].add(repeat or id)
+                scopes[p1, p2, scope][position].append(score)
+                scopes[p2, p1, scope][position].append(1 - score)
     first = {position: id for position, id in db.execute('SELECT position, min(id) FROM openings GROUP BY position')}
     fixed = set(fixed_opponents(db).values())
     rows, pairs, totals = [], {}, defaultdict(int)
     for (a, b, scope), openings in scopes.items():
         flat = [s for v in openings.values() for s in v]
         rate, error = summarize(openings)
-        rows.append((a, b, scope, len(flat), len(openings), flat.count(1.0), flat.count(0.5), flat.count(0.0), rate, error))
+        rows.append((a, b, scope, len(flat), len(openings), *played[a, b, scope], rate, error, sum(played[a, b, scope])))
         if scope == 'all':
             if b in fixed:
                 db.executemany('INSERT INTO opening_scores VALUES (?, ?, ?, ?)', [(a, b, first[k], sum(v) / len(v)) for k, v in openings.items()])
             totals[a] += len(flat)
             if a < b:
                 pairs[a, b] = (sum(flat), len(flat))
-    db.executemany('INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?)', rows)
+    db.executemany('INSERT INTO results (player, opponent, scope, games, openings, wins, draws, losses, rate, error, played) VALUES (?,?,?,?,?,?,?,?,?,?,?)', rows)
     anchor = db.execute("SELECT id FROM players WHERE kind = 'minimax' AND depth = 1 AND settings = '{}'").fetchone()
     if anchor:
         db.executemany('INSERT INTO ratings VALUES (?,?,?,?)',

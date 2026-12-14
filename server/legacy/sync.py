@@ -270,7 +270,8 @@ class Sync:
                 value, before = greedy
                 self.record.test(id, 'games against Greedy', {'greedy': (value / 100, before / 100 if before is not None else None)})
         for id, (baseline, verdict, conclusion) in BRANCHES.items():
-            self.record.branch(names.get(id, id), baseline=names.get(baseline), verdict=verdict, conclusion=conclusion)
+            run = self.db.execute('SELECT id FROM runs WHERE name = ? AND id IN (SELECT id FROM cards)', (id,)).fetchone()  # a card without a model
+            self.record.branch(names.get(id) or (run and run[0]) or id, baseline=names.get(baseline), verdict=verdict, conclusion=conclusion)
         for id, texts in EXPERIMENTS.items():
             self.record.describe_experiment(id, *texts)
         for row in self.db.execute('SELECT sha256, name FROM models').fetchall():

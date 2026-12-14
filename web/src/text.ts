@@ -1,6 +1,8 @@
 /** How values are written everywhere on the website. */
 export const percent = (x: number) => (100 * x).toFixed(1)
 export const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(100 * x).toFixed(1)}`
+/** A difference as its 95 % interval, in points. */
+export const interval = (d: { difference: number; error: number }) => `[${signed(d.difference - d.error)}, ${signed(d.difference + d.error)}]`
 export const count = (n: number) => n.toLocaleString('zh-CN')
 export const millions = (n: number) => (n >= 1e4 ? `${count(Math.round(n / 1e4))} 万` : count(n))
 /** A number with its unit: 570 万参数, 4,128 参数. */
@@ -40,8 +42,19 @@ export function how(s: { search: string | null; simulations: number | null; sett
 }
 
 const METRICS: Record<string, string> = {
-  kl: 'KL 散度', loss: '训练损失', cross_entropy: '交叉熵', top1: 'Top-1 一致率', top1_agreement: 'Top-1 一致率', sym_top1_agreement: 'Top-1 一致率 · 镜像集成', mse: '价值 MSE', vmse: '价值 MSE', win_rate: '胜率',
+  kl: 'KL 散度', loss: '损失', cross_entropy: '交叉熵', top1: 'Top-1 一致率', top1_agreement: 'Top-1 一致率', top3_agreement: 'Top-3 命中率', top5_agreement: 'Top-5 命中率', sym_top1_agreement: 'Top-1 一致率 · 镜像集成', mse: '价值 MSE', vmse: '价值 MSE', win_rate: '胜率',
+  min: '训练耗时（分钟）', wall_top1_agreement: 'Top-1 一致率 · 放墙', avg_loss: '平均损失', policy_loss: '策略损失', value_loss: '价值损失', entropy: '策略熵', policy_cross_entropy: '策略交叉熵', training_batch_accuracy: '教师动作一致率', validation_expert_accuracy: '教师动作一致率',
 }
+/** R3.kl: measured on the part of the data set R3 that was held out; train_kl: on the training data. */
+const parts = (m: string) => { const [, set, train, name] = /^(?:([A-Z]\d+)\.)?(train_)?(.+)$/.exec(m)!; return { set, train: !!train, name } }
 /** A recorded metric in words, and with the name it has in the record. */
-export const metricName = (m: string) => METRICS[m] ?? m
-export const metricTitle = (m: string) => (METRICS[m] ? `${METRICS[m]}（${m}）` : m)
+export const metricName = (m: string) => { const { set, name } = parts(m); return METRICS[name] ? `${METRICS[name]}${set ? ` · ${set}` : ''}` : m }
+export const metricTitle = (m: string) => (metricName(m) === m ? m : `${metricName(m)}（${m}）`)
+/** What a curve was measured on, as the training programs write it. */
+export function split(metric: string, axis: string) {
+  const { set, train, name } = parts(metric)
+  if (name === 'min' || name === 'seconds') return ''
+  if (axis === 'episode') return name === 'win_rate' || name === 'game_length' ? '训练期间对弈评测' : '训练过程统计'
+  if (axis === 'update') return name.startsWith('validation_') ? '验证集' : '训练批次'
+  return train || name === 'loss' ? '训练集' : set ? `验证集：${set} 留出对局` : '验证集：留出对局'
+}

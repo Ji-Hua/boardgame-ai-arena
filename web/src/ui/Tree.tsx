@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEven
 import { Link, useNavigate, useRevalidator } from 'react-router-dom'
 import { patch, type Branch, type CardEdit, type Tree as TreeData, type TreeCard } from '../api'
 import { count, how, many, percent, time } from '../text'
-import { basis, colourOf, VERDICTS, VerdictTag } from './branches'
+import { colourOf, DecisionTag, Findings, VERDICTS, VerdictTag } from './branches'
 import { around, CARD, HEAD, layout, type Layout } from './layout'
 import { experimentPath, modelPath, RateText, runPath } from './parts'
 
@@ -78,7 +78,7 @@ function Detail({ c, tree, by, onChoose, onClose }: { c: TreeCard; tree: TreeDat
       {c.greedy && <p>对 Greedy 胜率 {percent(c.greedy.value)}%{c.greedy.before !== null && `（初始化模型 ${percent(c.greedy.before)}%）`}<small> 来源：历史报告，原始对局未保存</small></p>}
       {c.sources.length > 0 && <><h3>来源模型</h3><ul>{c.sources.map(s => <li key={s.card}><button className="plain" onClick={() => onChoose(s.card)}>{by.get(s.card)?.title ?? s.name}</button> <small>{RELATION[s.relation]}</small></li>)}</ul></>}
       {children.length > 0 && <><h3>衍生模型</h3><ul>{children.map(x => <li key={x.id}><button className="plain" onClick={() => onChoose(x.id)}>{x.title}</button> <small>{RELATION[x.sources.find(s => s.card === c.id)!.relation]}</small></li>)}</ul></>}
-      {branch && <><h3>所属树枝</h3><p className="line"><b>{branch.title}</b><VerdictTag verdict={branch.verdict} /></p>{branch.cards.length > 1 && branch.conclusion && <p>{branch.conclusion}</p>}<small>{basis(branch, tree)}</small></>}
+      {branch && <><h3>所属树枝</h3><p className="line"><b>{branch.title}</b><VerdictTag verdict={branch.verdict} /><DecisionTag b={branch} /></p>{branch.cards.length > 1 && branch.conclusion && <p>{branch.conclusion}</p>}<Findings b={branch} tree={tree} /></>}
       {branch && branch.experiments.length > 0 && <><h3>相关实验</h3><ul>{branch.experiments.map(e => <li key={e.id}><Link to={experimentPath(e.id)}>{e.name}</Link></li>)}</ul></>}
       {c.also.length > 0 && <details><summary>同组变体 {c.also.length} 个</summary><ul>{c.also.map(m => <li key={m.id} className="code"><Link to={modelPath(m.id)}>{m.name}</Link></li>)}</ul></details>}
       <p className="bar">{c.run && <Link to={runPath(c.run.id)}>训练记录</Link>}{!editing && <button onClick={() => setEditing(true)}>编辑</button>}</p>
@@ -191,7 +191,7 @@ export function Tree({ tree, mode, chosen, experiment, onChoose, hideDropped }: 
         {chosen && by.has(chosen) && <Detail c={by.get(chosen)!} tree={tree} by={by} onChoose={pick} onClose={() => onChoose(null)} />}
       </div>
       <ul className="legend key"><li><svg width="34" height="10"><path className="edge main" d="M0 5H34" /></svg>主干：当前无搜索最优模型的谱系</li><li><svg width="34" height="10"><path className="edge weights" d="M0 5H34" /></svg>权重继承</li>
-        <li><svg width="34" height="10"><path className="edge teacher" d="M0 5H34" /></svg>知识蒸馏（随机初始化）</li><li><b className="cross">✕</b> 已淘汰</li><li><b>?</b> 未评测</li><li><span className="sample" />树枝：同组对照，点击标题打开相关实验（✓ 有效，✕ 无显著提升，? 待评测）</li></ul>
+        <li><svg width="34" height="10"><path className="edge teacher" d="M0 5H34" /></svg>知识蒸馏（随机初始化）</li><li><b className="cross">✕</b> 已淘汰（研究决策）</li><li><b>?</b> 未评测</li><li><span className="sample" />树枝：同组对照，点击标题打开相关实验（统计结论：▲ 显著提升，▼ 显著退化，＝ 基本等效，～ 证据不足，? 未对照评测）</li></ul>
       <p className="muted">共 {count(tree.cards.reduce((n, c) => n + 1 + c.also.length, 0))} 个模型；同一训练的检查点、学习率与随机种子变体合并为一张卡片。仅展示有记录的继承关系。淘汰判定依据相同开局下的胜率差；不同批次评测的 Elo 可能存在数十分的系统偏差。</p>
     </div>
   )

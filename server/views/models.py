@@ -5,7 +5,7 @@ from collections import defaultdict
 import json
 
 from .. import compare
-from ..shapes import Change, Difference, Link, ModelDetail, ModelLine, RankedPlayer, Ranking, Rate, ResultLine, SeatRate, Strength, TrainedModel
+from ..shapes import Change, Difference, Link, ModelDetail, ModelLine, RankedPlayer, Ranking, Rate, ResultLine, SeatRate, SetRate, Strength, TrainedModel
 from . import origins, runs
 
 MODEL = '''SELECT m.*, e.title experiment_title FROM models m LEFT JOIN experiments e ON e.id = m.experiment_id'''
@@ -16,19 +16,32 @@ def line(row):
                 experiment=Link(id=row['experiment_id'], name=row['experiment_title']) if row['experiment_id'] else None)
 
 
+def rate(value, error, games, openings, played):
+    return Rate(rate=value, error=error, games=games, openings=openings, played=played) if games else None
+
+
 def strengths(db, shas=None):
     """{model: [Strength]}, playing directly first, then by number of simulations."""
     sticks = compare.fixed_opponents(db)
     where, args = ('', []) if shas is None else (f"AND p.model IN ({','.join('?' * len(shas))})", list(shas))
-    out = defaultdict(list)
-    for r in db.execute(f'''SELECT p.*, t.elo, d2.rate r2, d2.error e2, d2.games g2, d3.rate r3, d3.error e3, d3.games g3 FROM players p
+    out, sets = defaultdict(list), by_set(db)
+    for r in db.execute(f'''SELECT p.*, t.elo, d2.rate r2, d2.error e2, d2.games g2, d2.openings o2, d2.played p2, d3.rate r3, d3.error e3, d3.games g3, d3.openings o3, d3.played p3 FROM players p
             LEFT JOIN ratings t ON t.player = p.id
             LEFT JOIN results d2 ON (d2.player, d2.opponent, d2.scope) = (p.id, ?, 'all')
             LEFT JOIN results d3 ON (d3.player, d3.opponent, d3.scope) = (p.id, ?, 'all')
             WHERE p.kind = 'model' {where} ORDER BY p.settings != '{{}}', p.search IS NOT NULL, p.search, p.simulations''', [sticks.get('D2'), sticks.get('D3'), *args]):
         out[r['model']].append(Strength(
             player=r['id'], name=r['name'], search=r['search'], simulations=r['simulations'], settings=json.loads(r['settings']), elo=r['elo'],
-            d2=Rate(rate=r['r2'], error=r['e2'], games=r['g2']) if r['g2'] else None, d3=Rate(rate=r['r3'], error=r['e3'], games=r['g3']) if r['g3'] else None))
+            d2=rate(*(r[f'{k}2'] for k in 'regop')), d3=rate(*(r[f'{k}3'] for k in 'regop')), sets=sets.get(r['id'], [])))
+    return out
+
+
+def by_set(db):
+    """{player: [SetRate]}: the results against the fixed opponents on each kind of openings."""
+    sticks, out = {id: d for d, id in compare.fixed_opponents(db).items()}, defaultdict(list)
+    for r in db.execute("SELECT * FROM results WHERE scope IN ('set:daily', 'set:acceptance', 'set:retired') ORDER BY scope = 'set:daily' DESC, scope"):
+        if r['opponent'] in sticks:
+            out[r['player']].append(SetRate(opponent=sticks[r['opponent']], purpose=r['scope'][4:], value=rate(*(r[k] for k in ('rate', 'error', 'games', 'openings', 'played')))))
     return out
 
 
@@ -42,15 +55,17 @@ def ranking(db):
             groups['search' if s.search else 'direct'].append((models[sha], s))
     out = {}
     for group, stick in (('direct', 'D2'), ('search', 'D3')):
-        rate = lambda s: s.d2 if stick == 'D2' else s.d3
-        rated = sorted((x for x in groups[group] if rate(x[1])), key=lambda x: -rate(x[1]).rate)
-        enough = {s.player for _, s in rated if rate(s).error is not None and rate(s).error <= compare.ENOUGH}
+        against = lambda s: s.d2 if stick == 'D2' else s.d3
+        rated = sorted((x for x in groups[group] if against(x[1])), key=lambda x: -against(x[1]).rate)
+        enough = {s.player for _, s in rated if against(s).error is not None and against(s).error <= compare.ENOUGH}
         best = next((s for _, s in rated if s.player in enough), None)
         scores = compare.opening_scores(db, [s.player for _, s in rated], sticks[stick]) if best else {}
-        leading = {p for p in enough if p == best.player or compare.difference(scores[best.player], scores[p])['verdict'] == 'unclear'} if best else set()
-        rest = [x for x in groups[group] if not rate(x[1])]
+        leading = {p for p in enough if p == best.player or compare.difference(scores[best.player], scores[p])['verdict'] in ('unclear', 'equivalent')} if best else set()
+        rest = [x for x in groups[group] if not against(x[1])]
         out[group] = [RankedPlayer(**s.model_dump(), model=m, leading=s.player in leading, enough=s.player in enough) for m, s in rated + rest]
-    return Ranking(**out, untested=sorted((m for sha, m in models.items() if sha not in played), key=lambda m: -(m.trained or 0)))
+    overlap = db.execute('''SELECT count(DISTINCT o.position) FROM openings o JOIN books b ON b.id = o.book_id WHERE b.purpose = 'daily'
+                            AND o.position IN (SELECT a.position FROM openings a JOIN books c ON c.id = a.book_id WHERE c.purpose = 'acceptance')''').fetchone()[0]
+    return Ranking(**out, overlap=overlap, untested=sorted((m for sha, m in models.items() if sha not in played), key=lambda m: -(m.trained or 0)))
 
 
 def changes(db, pairs):
@@ -112,7 +127,7 @@ def detail(db, sha):
 def results(db, where, args):
     """The results of single evaluations, each with the kind of openings it was played on."""
     return [ResultLine(player=r['player_name'], opponent=r['opponent_name'], evaluation=Link(id=r['scope'], name=r['title']), purpose=r['purpose'] or '',
-                       result=Rate(rate=r['rate'], error=r['error'], games=r['games']))
+                       result=rate(*(r[k] for k in ('rate', 'error', 'games', 'openings', 'played'))))
             for r in db.execute(f'''SELECT r.*, p.name player_name, o.name opponent_name, e.title, b.purpose FROM results r JOIN players p ON p.id = r.player
                 JOIN players o ON o.id = r.opponent JOIN evaluations e ON e.id = r.scope LEFT JOIN books b ON b.id = e.book_id
                 WHERE {where} ORDER BY e.finished DESC, p.name, r.rate DESC''', args)]

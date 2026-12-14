@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
 import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { curvesOf, get, type RunDetail, type RunLine, type Series } from '../api'
-import { ACTIVE, count, duration, KIND, metricName, PURPOSE, time } from '../text'
+import { ACTIVE, duration, KIND, metricName, PURPOSE, time } from '../text'
 import { changes, flatten } from '../ui/config'
 import { Curves } from '../ui/Curves'
 import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
-import { experimentPath, Page, RateText, runPath, RunStatus, Sections, useLive } from '../ui/parts'
+import { Counts, experimentPath, Page, RateText, runPath, RunStatus, Sections, useLive } from '../ui/parts'
 
 export async function loader({ params, request: { signal, url } }: LoaderFunctionArgs) {
   const id = params['*']!, run = await get<RunDetail>(`runs/${id}`, signal)
@@ -32,8 +32,9 @@ export function Component() {
   // What the first loss did, for the line on top.
   const main = curves.find(c => c.metric === metrics[0] && c.points.length > 1), short = (v: number) => String(Number(v.toPrecision(3)))
   const trend = main && ['kl', 'loss', 'cross_entropy'].includes(main.metric) ? `${metricName(main.metric)} ${short(main.points[0][1])} → ${short(main.points.at(-1)![1])}` : ''
+  const parts = [...new Set(curves.map(c => c.part))] // a part has one colour in all charts
   const charts = metrics.length > 0 ? <><div className="grid">{(all ? metrics : metrics.slice(0, 4)).map(m =>
-    <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][] }))} />)}</div>
+    <Curves key={m} metric={m} lines={curves.filter(c => c.metric === m).map(c => ({ name: c.part, axis: c.axis, points: c.points as [number, number][], colour: parts.indexOf(c.part) % 8 + 1 }))} />)}</div>
     {metrics.length > 4 && <button className="more" onClick={() => set('all', all ? null : '1')}>{all ? '仅显示主要指标' : `展开全部 ${metrics.length} 项指标`}</button>}</> : <p className="muted">无曲线记录。</p>
   const settings = config.size > 0 && <>
     <h3>配置对照<small>仅列出与对照运行不同的参数</small></h3>
@@ -63,7 +64,7 @@ export function Component() {
         ...(active.length ? [{ id: 'status', title: '运行状态', detail: <Running runs={active} /> }] : []),
         ...(run.evaluation ? [{ id: 'results', title: '评测结果', detail: <><p className="muted">{PURPOSE[run.evaluation.purpose ?? '']}（{run.evaluation.book}） · <Link to={`/games?evaluation=${encodeURIComponent(run.evaluation.id)}`}>查看对局与复盘</Link></p>
           <table><thead><tr><th>模型</th><th>对手</th><th>胜率</th><th>对局数</th></tr></thead>
-            <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure">{count(r.result.games)}</td></tr>)}</tbody></table></> }] : []),
+            <tbody>{run.evaluation.results.map((r, i) => <tr key={i}><td>{r.player}</td><td>{r.opponent}</td><td><RateText value={r.result} /></td><td className="figure"><Counts r={r.result} /></td></tr>)}</tbody></table></> }] : []),
         ...(metrics.length ? [{ id: 'progress', title: '指标曲线', detail: charts }] : []),
         { id: 'record', title: '运行记录', detail: <>{settings}{record}</> },
       ]} />}

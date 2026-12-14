@@ -115,7 +115,7 @@ class Recorder:
             self._replace('branches', ['id'], id=id, **row)
 
     def edit_branch(self, id, **changes):
-        if set(changes) - {'verdict', 'conclusion'}:
+        if set(changes) - {'verdict', 'decision', 'conclusion'}:
             raise ValueError(f'cannot change {sorted(changes)}')
         self._replace('branches', ['id'], id=id, edited=1, **changes)
 

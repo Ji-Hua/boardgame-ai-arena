@@ -55,7 +55,7 @@ def main(database=DATABASE):
                 if cell and cell['games'] and keys[a] != keys[b]:  # 0 games: the pairing was not scheduled
                     for i, k in enumerate(('games', 'wins', 'draws', 'losses')):
                         expected[keys[a], keys[b]][i] += cell[k]
-        found = {(a, b): list(v) for a, b, *v in db.execute('SELECT player, opponent, games, wins, draws, losses FROM results WHERE scope = ?', (folder.name,))}
+        found = {(a, b): list(v) for a, b, *v in db.execute('SELECT player, opponent, played, wins, draws, losses FROM results WHERE scope = ?', (folder.name,))}
         cells += len(expected)
         wrong = [k for k in set(expected) | set(found) if list(expected[k]) != found.get(k)]
         if wrong:
@@ -67,7 +67,7 @@ def main(database=DATABASE):
     ladder = api('ladder')
     seasons = ladder['seasons']
     pairs = {}
-    for a, b, g, w, d in db.execute(f"""SELECT player, opponent, sum(games), sum(wins), sum(draws) FROM results
+    for a, b, g, w, d in db.execute(f"""SELECT player, opponent, sum(played), sum(wins), sum(draws) FROM results
             WHERE scope IN ({','.join('?' * len(seasons))}) AND player < opponent GROUP BY 1, 2""", seasons):
         pairs[a, b] = (w + d / 2, g)
     anchor = one("SELECT id FROM players WHERE kind = 'minimax' AND depth = 1 AND settings = '{}'")
