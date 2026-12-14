@@ -15,6 +15,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import db as database, machine
+from .lang import LANG, localize
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
@@ -65,6 +66,12 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     app.add_middleware(GZipMiddleware, minimum_size=2000)
 
     @app.middleware('http')
+    async def language(request: Request, call_next):
+        """The website says which language it shows; everything computed for this request uses it."""
+        LANG.set('en' if request.headers.get('x-lang') == 'en' else 'zh')
+        return await call_next(request)
+
+    @app.middleware('http')
     async def same_site_only(request: Request, call_next):
         """There is no login inside the home network, so another website must not be able to change anything through a visitor's browser."""
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
@@ -74,7 +81,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
         return await call_next(request)
 
     def read():
-        db = database.reader(path)
+        db = localize(database.reader(path))
         try:
             yield db
         finally:
@@ -108,7 +115,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
                 if not (record.has('models', 'sha256', card) or record.has('cards', 'id', card)):
                     raise HTTPException(404, 'not found')
                 record.edit_card(card, **{k: v or None for k, v in edit.model_dump(exclude_unset=True).items()})
-            return tree.tree(db)
+            return tree.tree(localize(db))
         finally:
             db.close()
 
@@ -120,7 +127,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
                 if all(b.id != branch for b in tree.tree(db).branches):
                     raise HTTPException(404, 'not found')
                 Recorder(db).edit_branch(branch, **{k: v or None for k, v in edit.model_dump(exclude_unset=True).items()})
-            return tree.tree(db)
+            return tree.tree(localize(db))
         finally:
             db.close()
 
@@ -162,7 +169,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
                 if changes.get('baseline') and not record.has('models', 'sha256', changes['baseline']):
                     raise HTTPException(422, 'the baseline is not a known model')
                 record.edit_experiment(experiment, **{k: v or None for k, v in changes.items()})
-            return found(experiments.detail(db, experiment))
+            return found(experiments.detail(localize(db), experiment))
         finally:
             db.close()
 
@@ -223,7 +230,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.post('/api/play')
     def start_match(start: MatchStart) -> Match:
         id = playing(lambda: matches.start(path, work, start.opponent, start.seat))
-        db = database.reader(path)
+        db = localize(database.reader(path))
         try:
             return matches.show(db, id)
         finally:

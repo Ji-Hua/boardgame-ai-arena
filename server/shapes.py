@@ -301,6 +301,7 @@ class ExperimentRun(RunLine):
 
 class ExperimentDetail(ExperimentLine):
     baseline: Link | None
+    texts: dict[str, str | None]     # title, question and conclusion as stored, each also with _en: what an edit starts from
     training: list[ExperimentRun]
     other: list[RunLine]
     networks: list[NetworkUse]
@@ -308,10 +309,14 @@ class ExperimentDetail(ExperimentLine):
 
 
 class ExperimentEdit(BaseModel):
+    """Texts in Chinese and, with _en, in English."""
     title: str | None = None
     question: str | None = None
     conclusion: str | None = None
     baseline: str | None = None
+    title_en: str | None = None
+    question_en: str | None = None
+    conclusion_en: str | None = None
 
 
 class Evaluation(BaseModel):
@@ -377,7 +382,8 @@ class TreeCard(BaseModel):
     parent: str | None
     relation: Literal['weights', 'teacher'] | None
     sources: list[Source]
-    comparison: str | None
+    comparison: str | None           # the key of the comparison the card belongs to
+    comparison_title: str | None     # its name in the language of the answer
     trains: str | None
     results: list[TreeResult]
     greedy: Test | None
@@ -386,13 +392,18 @@ class TreeCard(BaseModel):
     marks: list[Literal['best-direct', 'best-search', 'first-d3', 'biggest-step']]
     mark: str | None
     note: str | None
+    texts: dict[str, str | None]     # title, note and mark as stored, each also with _en: what an edit starts from
     also: list[Link]
 
 
 class CardEdit(BaseModel):
+    """Texts in Chinese and, with _en, in English."""
     title: str | None = None
     note: str | None = None
     mark: str | None = None
+    title_en: str | None = None
+    note_en: str | None = None
+    mark_en: str | None = None
     fate: Literal['kept', 'dropped'] | None = None
 
 
@@ -430,12 +441,14 @@ class Branch(BaseModel):
     decided: bool                    # said by a person; otherwise it follows from what was trained afterwards
     evidence: list[Evidence]         # every model that could be compared, the best first
     conclusion: str | None
+    texts: dict[str, str | None]     # the conclusion as stored, also with _en: what an edit starts from
 
 
 class BranchEdit(BaseModel):
     verdict: Literal['improved', 'degraded', 'equivalent', 'unclear', 'untested'] | None = None
     decision: Literal['adopted', 'stopped', 'open'] | None = None
     conclusion: str | None = None
+    conclusion_en: str | None = None
 
 
 class Cell(BaseModel):

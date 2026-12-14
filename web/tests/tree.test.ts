@@ -3,7 +3,7 @@ import type { Tree, TreeCard } from '../src/api'
 import { around, CARD, layout } from '../src/ui/layout'
 
 const day = (d: number) => new Date(2026, 9, d, 12).getTime() / 1000
-const card = (id: string, when: number, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: id, model: null, run: null, route: 'one', when: day(when), parent: null, relation: null, sources: [], comparison: null, trains: null, results: [], greedy: null, fate: 'open', reason: null, marks: [], mark: null, note: null, also: [], ...extra })
+const card = (id: string, when: number, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: id, model: null, run: null, route: 'one', when: day(when), parent: null, relation: null, sources: [], comparison: null, texts: {}, trains: null, results: [], greedy: null, fate: 'open', reason: null, marks: [], mark: null, note: null, also: [], ...extra, comparison_title: extra.comparison_title ?? extra.comparison ?? null })
 const from = (parent: string, relation: 'weights' | 'teacher' = 'weights') => ({ parent, relation })
 const tree = (cards: TreeCard[], main: string[] = []): Tree => ({ routes: [...new Set(cards.map(c => c.route))].map(id => ({ id, title: id, about: '' })), cards, main, branches: [], seeds: [], opponents: [] })
 const place = (t: ReturnType<typeof layout>) => new Map(t.cards.map(c => [c.card.id, c]))

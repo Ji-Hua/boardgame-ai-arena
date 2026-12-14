@@ -1,4 +1,5 @@
 import type { Tree, TreeCard } from '../api'
+import { t } from '../lang'
 
 /** Where every box and line of the model tree goes. Pure: the same cards always give the same picture. */
 export const CARD = { width: 180, height: 54 }
@@ -17,7 +18,7 @@ export interface Layout {
   days: { x: number; label: string }[]; months: { x: number; width: number; label: string }[]; breaks: { x: number; days: number }[]
 }
 
-interface Unit { route: string; title: string | null; day: string; cells: Map<string, [number, number]>; width: number; height: number; first: number }
+interface Unit { route: string; key: string | null; title: string | null; day: string; cells: Map<string, [number, number]>; width: number; height: number; first: number }
 interface Spot { route: string; column: number; row: number }
 
 /** The cards of some branches with the models they came from and the models that came from them. */
@@ -42,7 +43,7 @@ function unit(cards: TreeCard[], main: Set<string>): Unit {
     ordered.forEach((c, i) => cells.set(c.id, [column + Math.floor(i / ROWS), i % ROWS]))
     height = Math.max(height, Math.min(ROWS, ordered.length)); column += Math.ceil(ordered.length / ROWS)
   }
-  return { route: cards[0].route, title: ids.size > 1 ? cards[0].comparison : null, day: dayOf(cards[0].when), cells, width: column, height, first: Math.min(...cards.map(c => c.when)) }
+  return { route: cards[0].route, key: ids.size > 1 ? cards[0].comparison : null, title: ids.size > 1 ? cards[0].comparison_title ?? cards[0].comparison : null, day: dayOf(cards[0].when), cells, width: column, height, first: Math.min(...cards.map(c => c.when)) }
 }
 
 /** only: a part of the tree. Its cards keep their order and neighbours; the empty columns and rows between them go. */
@@ -130,10 +131,10 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>, only?: Set
   const rowY = (route: string, row: number) => top[band.get(route)!] + TITLE + GAP.y / 2 + row * (CARD.height + GAP.y)
   const cards = tree.cards.filter(c => spots.has(c.id)).map(card => { const s = spots.get(card.id)!; return { card, x: left[s.column], y: rowY(s.route, s.row) } })
   const regions = [...span].map(([id, s]) => ({ id, x: left[s.from] - PAD, y: top[band.get(id)!], width: left[s.to] + CARD.width + PAD - (left[s.from] - PAD), height: TITLE + s.rows * (CARD.height + GAP.y) }))
-  const frames = units.filter(u => u.title && [...u.cells.keys()].some(id => spots.has(id))).map((u): Frame => {
+  const frames = units.filter(u => u.key && [...u.cells.keys()].some(id => spots.has(id))).map((u): Frame => {
     const inside = [...u.cells.keys()].flatMap(id => spots.get(id) ?? []), xs = inside.map(s => left[s.column]), ys = inside.map(s => rowY(u.route, s.row))
     const x = Math.min(...xs) - 7, y = Math.min(...ys) - 9
-    return { id: u.title!, title: u.title!, x, y, width: Math.max(...xs) + CARD.width + 7 - x, height: Math.max(...ys) + CARD.height + 8 - y }
+    return { id: u.key!, title: u.title!, x, y, width: Math.max(...xs) + CARD.width + 7 - x, height: Math.max(...ys) + CARD.height + 8 - y }
   })
 
   // 4. Lines run in the gaps between cards and never through one.
@@ -169,11 +170,11 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>, only?: Set
 
   const months: Layout['months'] = []
   days.forEach((day, i) => {
-    const label = `${Number(day.slice(5, 7))} 月`, from = left[dayStart.get(day)!], end = (i + 1 < days.length ? dayStart.get(days[i + 1])! : columns) - 1
+    const label = t(`${Number(day.slice(5, 7))} 月`, ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(day.slice(5, 7)) - 1]), from = left[dayStart.get(day)!], end = (i + 1 < days.length ? dayStart.get(days[i + 1])! : columns) - 1
     const last = months.at(-1), to = left[end] + CARD.width
     if (last && days[i - 1]?.slice(0, 7) === day.slice(0, 7)) last.width = to - last.x; else months.push({ x: from, width: to - from, label })
   })
-  return { width, height: y, cards, regions, frames, edges, months, breaks, days: days.map(d => ({ x: left[dayStart.get(d)!], label: `${Number(d.slice(8))} 日` })) }
+  return { width, height: y, cards, regions, frames, edges, months, breaks, days: days.map(d => ({ x: left[dayStart.get(d)!], label: t(`${Number(d.slice(8))} 日`, `${Number(d.slice(8))}`) })) }
 }
 
 /** A line through right-angled corners, each rounded a little. */

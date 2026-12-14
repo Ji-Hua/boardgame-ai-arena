@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from ..lang import originals
 from ..shapes import ExperimentDetail, ExperimentLine, ExperimentRun, Link
 from . import models, origins, runs
 
@@ -43,6 +44,6 @@ def detail(db, id):
     how = origins.trainings(db, [r.id for r in everything if r.kind == 'training'])
     baseline = db.execute('SELECT sha256, name FROM models WHERE sha256 = ?', (row['baseline'],)).fetchone()
     return ExperimentDetail(
-        **_line(row, _best(db)), baseline=Link(id=baseline['sha256'], name=baseline['name']) if baseline else None,
+        **_line(row, _best(db)), baseline=Link(id=baseline['sha256'], name=baseline['name']) if baseline else None, texts=originals(db, 'experiments', ('title', 'question', 'conclusion'))[id],
         training=[ExperimentRun(**r.model_dump(), models=by_run.get(r.id, []), training=how.get(r.id)) for r in everything if r.kind == 'training'],
         other=[r for r in everything if r.kind != 'training'], networks=origins.networks_of(db, shas), tests=origins.tests(db, shas))

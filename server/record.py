@@ -44,15 +44,16 @@ class Recorder:
         return id
 
     def edit_experiment(self, id, **changes):
-        allowed = {'title', 'question', 'conclusion', 'baseline'}
+        allowed = {'title', 'question', 'conclusion', 'baseline', 'title_en', 'question_en', 'conclusion_en'}
         if set(changes) - allowed:
             raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
         for column, value in changes.items():
             self.db.execute(f'UPDATE experiments SET {column} = ?, edited = 1 WHERE id = ?', (value, id))
 
-    def describe_experiment(self, id, title, question=None, conclusion=None):
-        """The texts of the import. Never changes an experiment that a person has edited."""
-        self.db.execute('UPDATE experiments SET title = ?, question = ?, conclusion = ? WHERE id = ? AND NOT edited', (title, question, conclusion, id))
+    def describe_experiment(self, id, title, question=None, conclusion=None, english=(None, None, None)):
+        """The texts of the import, in Chinese and English. Never changes an experiment that a person has edited."""
+        self.db.execute('UPDATE experiments SET title = ?, question = ?, conclusion = ?, title_en = ?, question_en = ?, conclusion_en = ? WHERE id = ? AND NOT edited',
+                        (title, question, conclusion, *english, id))
 
     def run(self, id, **row):
         """Add a run, or bring an existing one up to date (status, times, error)."""
@@ -104,7 +105,7 @@ class Recorder:
             self._replace('cards', ['id'], id=id, **row)
 
     def edit_card(self, id, **changes):
-        allowed = {'title', 'route', 'comparison', 'note', 'mark', 'fate', 'hidden'}
+        allowed = {'title', 'route', 'comparison', 'note', 'mark', 'fate', 'hidden', 'title_en', 'note_en', 'mark_en', 'comparison_en'}
         if set(changes) - allowed:
             raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
         self._replace('cards', ['id'], id=id, edited=1, **changes)
@@ -115,7 +116,7 @@ class Recorder:
             self._replace('branches', ['id'], id=id, **row)
 
     def edit_branch(self, id, **changes):
-        if set(changes) - {'verdict', 'decision', 'conclusion'}:
+        if set(changes) - {'verdict', 'decision', 'conclusion', 'conclusion_en'}:
             raise ValueError(f'cannot change {sorted(changes)}')
         self._replace('branches', ['id'], id=id, edited=1, **changes)
 

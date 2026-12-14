@@ -1,4 +1,5 @@
 import type { components } from './api-types'
+import { lang } from './lang'
 
 /** The shapes the service answers with. Generated: change server/shapes.py, never these. */
 type S = components['schemas']
@@ -61,7 +62,8 @@ export class ApiError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const answer = await fetch(`/api/${path}`, init)
+  // The service answers with the texts of the records in the language of the page.
+  const answer = await fetch(`/api/${path}`, { ...init, headers: { ...(init?.headers as Record<string, string>), 'X-Lang': lang } })
   if (!answer.ok) {
     const detail = await answer.json().then(b => b?.detail, () => null)
     throw new ApiError(answer.status, typeof detail === 'string' ? detail : answer.statusText)

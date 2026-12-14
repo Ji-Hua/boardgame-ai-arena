@@ -61,6 +61,20 @@
       "title": "Stated",
       "type": "boolean"
      },
+     "texts": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Texts",
+      "type": "object"
+     },
      "title": {
       "title": "Title",
       "type": "string"
@@ -88,7 +102,8 @@
      "decision",
      "decided",
      "evidence",
-     "conclusion"
+     "conclusion",
+     "texts"
     ],
     "title": "Branch",
     "type": "object"
@@ -105,6 +120,17 @@
        }
       ],
       "title": "Conclusion"
+     },
+     "conclusion_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion En"
      },
      "decision": {
       "anyOf": [
@@ -200,6 +226,7 @@
     "type": "object"
    },
    "CardEdit": {
+    "description": "Texts in Chinese and, with _en, in English.",
     "properties": {
      "fate": {
       "anyOf": [
@@ -227,6 +254,17 @@
       ],
       "title": "Mark"
      },
+     "mark_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mark En"
+     },
      "note": {
       "anyOf": [
        {
@@ -238,6 +276,17 @@
       ],
       "title": "Note"
      },
+     "note_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note En"
+     },
      "title": {
       "anyOf": [
        {
@@ -248,6 +297,17 @@
        }
       ],
       "title": "Title"
+     },
+     "title_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title En"
      }
     },
     "title": "CardEdit",
@@ -1008,6 +1068,20 @@
       "title": "Tests",
       "type": "array"
      },
+     "texts": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Texts",
+      "type": "object"
+     },
      "title": {
       "title": "Title",
       "type": "string"
@@ -1033,6 +1107,7 @@
      "latest",
      "best",
      "baseline",
+     "texts",
      "training",
      "other",
      "networks",
@@ -1042,6 +1117,7 @@
     "type": "object"
    },
    "ExperimentEdit": {
+    "description": "Texts in Chinese and, with _en, in English.",
     "properties": {
      "baseline": {
       "anyOf": [
@@ -1065,6 +1141,17 @@
       ],
       "title": "Conclusion"
      },
+     "conclusion_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conclusion En"
+     },
      "question": {
       "anyOf": [
        {
@@ -1076,6 +1163,17 @@
       ],
       "title": "Question"
      },
+     "question_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question En"
+     },
      "title": {
       "anyOf": [
        {
@@ -1086,6 +1184,17 @@
        }
       ],
       "title": "Title"
+     },
+     "title_en": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title En"
      }
     },
     "title": "ExperimentEdit",
@@ -4559,6 +4668,17 @@
       ],
       "title": "Comparison"
      },
+     "comparison_title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comparison Title"
+     },
      "fate": {
       "enum": [
        "kept",
@@ -4692,6 +4812,20 @@
       "title": "Sources",
       "type": "array"
      },
+     "texts": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Texts",
+      "type": "object"
+     },
      "title": {
       "title": "Title",
       "type": "string"
@@ -4723,6 +4857,7 @@
      "relation",
      "sources",
      "comparison",
+     "comparison_title",
      "trains",
      "results",
      "greedy",
@@ -4731,6 +4866,7 @@
      "marks",
      "mark",
      "note",
+     "texts",
      "also"
     ],
     "title": "TreeCard",

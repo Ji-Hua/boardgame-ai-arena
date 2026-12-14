@@ -477,6 +477,10 @@ export interface components {
             route: string;
             /** Stated */
             stated: boolean;
+            /** Texts */
+            texts: {
+                [key: string]: string | null;
+            };
             /** Title */
             title: string;
             /**
@@ -489,6 +493,8 @@ export interface components {
         BranchEdit: {
             /** Conclusion */
             conclusion?: string | null;
+            /** Conclusion En */
+            conclusion_en?: string | null;
             /** Decision */
             decision?: ("adopted" | "stopped" | "open") | null;
             /** Verdict */
@@ -510,16 +516,25 @@ export interface components {
             /** Win */
             win: number | null;
         };
-        /** CardEdit */
+        /**
+         * CardEdit
+         * @description Texts in Chinese and, with _en, in English.
+         */
         CardEdit: {
             /** Fate */
             fate?: ("kept" | "dropped") | null;
             /** Mark */
             mark?: string | null;
+            /** Mark En */
+            mark_en?: string | null;
             /** Note */
             note?: string | null;
+            /** Note En */
+            note_en?: string | null;
             /** Title */
             title?: string | null;
+            /** Title En */
+            title_en?: string | null;
         };
         /**
          * Cell
@@ -754,21 +769,34 @@ export interface components {
             runs: number;
             /** Tests */
             tests: components["schemas"]["Test"][];
+            /** Texts */
+            texts: {
+                [key: string]: string | null;
+            };
             /** Title */
             title: string;
             /** Training */
             training: components["schemas"]["ExperimentRun"][];
         };
-        /** ExperimentEdit */
+        /**
+         * ExperimentEdit
+         * @description Texts in Chinese and, with _en, in English.
+         */
         ExperimentEdit: {
             /** Baseline */
             baseline?: string | null;
             /** Conclusion */
             conclusion?: string | null;
+            /** Conclusion En */
+            conclusion_en?: string | null;
             /** Question */
             question?: string | null;
+            /** Question En */
+            question_en?: string | null;
             /** Title */
             title?: string | null;
+            /** Title En */
+            title_en?: string | null;
         };
         /** ExperimentLine */
         ExperimentLine: {
@@ -1744,6 +1772,8 @@ export interface components {
             also: components["schemas"]["Link"][];
             /** Comparison */
             comparison: string | null;
+            /** Comparison Title */
+            comparison_title: string | null;
             /**
              * Fate
              * @enum {string}
@@ -1771,6 +1801,10 @@ export interface components {
             run: components["schemas"]["Link"] | null;
             /** Sources */
             sources: components["schemas"]["Source"][];
+            /** Texts */
+            texts: {
+                [key: string]: string | null;
+            };
             /** Title */
             title: string;
             /** Trains */

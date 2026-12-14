@@ -55,8 +55,13 @@ and after that has proved itself the result returns to GitHub as one pull reques
   playing, seeds and cost, all against a baseline that can be changed.
 - In the curves a run keeps its colour until it is taken out. Every curve says what it was measured on (`split` in
   `text.ts`, after the training programs).
+- The website is in Chinese and in English, switched at the top right; both say exactly the same. Every text of the website
+  is written as a pair, `t('首页', 'Home')` (`web/src/lang.ts`); the choice is kept in the browser and the page is loaded
+  again. The service answers in the language of the header `X-Lang` (`server/lang.py`): texts in the database have an English
+  column next to the Chinese one (`title_en`, ...; English empty: the Chinese is shown), and the import takes the English of
+  its own texts from `legacy/english.py`. A person edits both languages at once.
 - The website uses the technical terms of the field (行为克隆, 监督目标, 访问次数分布, Top-1 一致率), never a paraphrase in
-  everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`.
+  everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`, with their English terms (behavior cloning, supervised target, visit-count distribution, top-1 agreement).
 - A network is described layer by layer only if its layers add up to the recorded number of parameters.
 - A game is reviewed by one fixed strong player, the *judge* (`server/play/review.py`): PUCT 400 on every position, then PUCT
   1600 wherever the chance to win jumps, until no jump is left that was not searched deeply. Without the second look a model

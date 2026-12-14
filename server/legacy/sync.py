@@ -20,6 +20,7 @@ from ..paths import DATABASE, IMPORTS, OLD
 from ..record import Recorder
 from . import origins, read
 from .cards import BRANCHES, CARDS, EXPERIMENTS, HIDDEN
+from .english import english
 
 OLD_API = 'http://192.168.68.102:8790/api/v1'
 ACCEPTANCE = ('gate-v4-d2d3', 'calib-v1')
@@ -262,7 +263,8 @@ class Sync:
             id = names.get(model) if model else (self.db.execute('SELECT id FROM runs WHERE name = ?', (run,)).fetchone() or [None])[0]
             if id is None:
                 continue
-            self.record.card(id, **dict.fromkeys(('title', 'route', 'comparison', 'note', 'mark', 'fate')) | card)
+            texts = dict.fromkeys(('title', 'route', 'comparison', 'note', 'mark', 'fate')) | card
+            self.record.card(id, **texts, **{f'{k}_en': english(texts[k]) for k in ('title', 'note', 'mark', 'comparison')})
             for name, sha in names.items():
                 if sha != id and any(fnmatchcase(name, pattern) for pattern in also or ()):
                     self.db.execute('UPDATE models SET card = ? WHERE sha256 = ?', (id, sha))
@@ -271,9 +273,9 @@ class Sync:
                 self.record.test(id, 'games against Greedy', {'greedy': (value / 100, before / 100 if before is not None else None)})
         for id, (baseline, verdict, conclusion) in BRANCHES.items():
             run = self.db.execute('SELECT id FROM runs WHERE name = ? AND id IN (SELECT id FROM cards)', (id,)).fetchone()  # a card without a model
-            self.record.branch(names.get(id) or (run and run[0]) or id, baseline=names.get(baseline), verdict=verdict, conclusion=conclusion)
+            self.record.branch(names.get(id) or (run and run[0]) or id, baseline=names.get(baseline), verdict=verdict, conclusion=conclusion, conclusion_en=english(conclusion))
         for id, texts in EXPERIMENTS.items():
-            self.record.describe_experiment(id, *texts)
+            self.record.describe_experiment(id, *texts, english=tuple(map(english, texts)))
         for row in self.db.execute('SELECT sha256, name FROM models').fetchall():
             if any(fnmatchcase(row['name'], pattern) for pattern in HIDDEN):
                 self.record.card(row['sha256'], hidden=1)

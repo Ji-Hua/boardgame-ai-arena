@@ -1,82 +1,84 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { get, type DataRecipe, type Dataset, type Machine, type Network, type NetworkUse, type Progress, type RunLine, type Search, type Strength, type Test, type TrainedModel, type Training, type Who } from '../api'
+import { t } from '../lang'
 import { count, how, many, millions, percent, seconds, STATUS, time } from '../text'
 import { mainStrengths, modelPath, RateText, runPath, RunStatus, Verdict, type Section } from './parts'
 
 // The terms for the recorded words. A word that is missing here is shown as it was recorded.
-const METHOD: Record<string, string> = { dqn: 'DQN 强化学习', ppo: 'PPO 强化学习', imitation: '行为克隆', dagger: 'DAgger', value: '价值头回归', distillation: '搜索策略蒸馏', 'self-play': 'AlphaZero 自博弈' }
-const TRAINS: Record<string, string> = { policy: '策略头', value: '价值头', both: '策略头 + 价值头', q: 'Q 网络' }
-const TARGET: Record<string, string> = { move: '教师动作（硬标签）', visits: '访问次数分布', gumbel: 'Gumbel 改进策略', 'search value': '搜索根节点价值', outcome: '终局胜负', td: 'TD 目标' }
-const LOSS: Record<string, string> = { 'cross-entropy': '交叉熵', 'mean squared error': 'MSE', 'cross-entropy and squared error': '策略交叉熵 + 价值 MSE', 'clipped policy gradient': 'PPO 截断策略梯度', 'clipped policy gradient and 0.3 × cross-entropy': 'PPO 截断策略梯度 + 0.3 × 示范交叉熵', 'double DQN': 'Double DQN TD 误差', DQN: 'DQN TD 误差' }
-const REWARD: Record<string, string> = { 'win or loss': '终局胜负', 'win or loss, and the change of both shortest paths': '终局胜负 + 双方最短路变化塑形', 'win or loss, and a path potential': '终局胜负 + 最短路势函数塑形' }
-const SCHEDULE: Record<string, string> = { constant: '恒定', 'warm-up, then cosine': '预热 + 余弦退火' }
-const KEPT: Record<string, string> = { 'last epoch': '末轮权重', 'lowest held-out error': '验证误差最低', 'lowest held-out loss': '验证损失最低', 'highest held-out agreement': '验证一致率最高', 'highest held-out agreement over four reflections': '镜像集成验证一致率最高' }
-const OTHER: Record<string, string> = { 'positions where the search changed the move are drawn more often': '对搜索修正动作的局面过采样', 'openings used for evaluation; most positions that were already decided': '剔除评测开局与多数胜负已定局面', 'recorded evaluation games': '评测对局中盘', 'the learner': '训练中的模型', itself: '自博弈', 'its own earlier versions': '历史版本', mixed: '混合对手池', Random: '随机策略' }
-const CHANGE: Record<string, string> = { lr: '学习率', target: '监督目标', input: '输入', select: '模型选择', target_temperature: '目标温度' }
-const METRIC: Record<string, [string, 'share' | 'number']> = { top1: ['Top-1 一致率 ↑', 'share'], reflected: ['Top-1 一致率（镜像集成）↑', 'share'], top5: ['Top-5 命中率 ↑', 'share'], walls: ['Top-1 一致率（放墙）↑', 'share'], optimal: ['等价最优动作率 ↑', 'share'], kl: ['KL 散度 ↓', 'number'], mse: ['价值 MSE ↓', 'number'], sign: ['胜负预测准确率 ↑', 'share'], greedy: ['对 Greedy 胜率 ↑', 'share'] }
-const SET: Record<string, string> = { 'held-out games': '留出对局', 'new Minimax D2 games': '独立生成的 Minimax D2 对局', 'games against Greedy': '对 Greedy 对弈' }
-const UNIT: Record<string, string> = { games: '局', epochs: '轮', updates: '步', positions: '局面' }
-const LAYER: Record<string, string> = { conv: '卷积层', blocks: '残差块', block: '残差块', conv2: '双层卷积', pool: '全局池化', squeeze: '降维卷积', dense: '全连接层', moves: '策略头', kind: '动作类型头', value: '价值头' }
+const METHOD: Record<string, string> = t({ dqn: 'DQN 强化学习', ppo: 'PPO 强化学习', imitation: '行为克隆', dagger: 'DAgger', value: '价值头回归', distillation: '搜索策略蒸馏', 'self-play': 'AlphaZero 自博弈' }, { dqn: 'DQN reinforcement learning', ppo: 'PPO reinforcement learning', imitation: 'behavior cloning', dagger: 'DAgger', value: 'value-head regression', distillation: 'search policy distillation', 'self-play': 'AlphaZero self-play' })
+const TRAINS: Record<string, string> = t({ policy: '策略头', value: '价值头', both: '策略头 + 价值头', q: 'Q 网络' }, { policy: 'policy head', value: 'value head', both: 'policy head + value head', q: 'Q network' })
+const TARGET: Record<string, string> = t({ move: '教师动作（硬标签）', visits: '访问次数分布', gumbel: 'Gumbel 改进策略', 'search value': '搜索根节点价值', outcome: '终局胜负', td: 'TD 目标' }, { move: 'teacher move (hard label)', visits: 'visit-count distribution', gumbel: 'Gumbel improved policy', 'search value': 'search root value', outcome: 'game outcome', td: 'TD target' })
+const LOSS: Record<string, string> = t({ 'cross-entropy': '交叉熵', 'mean squared error': 'MSE', 'cross-entropy and squared error': '策略交叉熵 + 价值 MSE', 'clipped policy gradient': 'PPO 截断策略梯度', 'clipped policy gradient and 0.3 × cross-entropy': 'PPO 截断策略梯度 + 0.3 × 示范交叉熵', 'double DQN': 'Double DQN TD 误差', DQN: 'DQN TD 误差' }, { 'cross-entropy': 'cross-entropy', 'mean squared error': 'MSE', 'cross-entropy and squared error': 'policy cross-entropy + value MSE', 'clipped policy gradient': 'PPO clipped policy gradient', 'clipped policy gradient and 0.3 × cross-entropy': 'PPO clipped policy gradient + 0.3 × demonstration cross-entropy', 'double DQN': 'Double DQN TD error', DQN: 'DQN TD error' })
+const REWARD: Record<string, string> = t({ 'win or loss': '终局胜负', 'win or loss, and the change of both shortest paths': '终局胜负 + 双方最短路变化塑形', 'win or loss, and a path potential': '终局胜负 + 最短路势函数塑形' }, { 'win or loss': 'game outcome', 'win or loss, and the change of both shortest paths': 'game outcome + shaping by the change of both shortest paths', 'win or loss, and a path potential': 'game outcome + shortest-path potential shaping' })
+const SCHEDULE: Record<string, string> = t({ constant: '恒定', 'warm-up, then cosine': '预热 + 余弦退火' }, { constant: 'constant', 'warm-up, then cosine': 'warm-up + cosine annealing' })
+const KEPT: Record<string, string> = t({ 'last epoch': '末轮权重', 'lowest held-out error': '验证误差最低', 'lowest held-out loss': '验证损失最低', 'highest held-out agreement': '验证一致率最高', 'highest held-out agreement over four reflections': '镜像集成验证一致率最高' }, { 'last epoch': 'weights of the last epoch', 'lowest held-out error': 'lowest validation error', 'lowest held-out loss': 'lowest validation loss', 'highest held-out agreement': 'highest validation agreement', 'highest held-out agreement over four reflections': 'highest validation agreement with mirror ensemble' })
+const OTHER: Record<string, string> = t({ 'positions where the search changed the move are drawn more often': '对搜索修正动作的局面过采样', 'openings used for evaluation; most positions that were already decided': '剔除评测开局与多数胜负已定局面', 'recorded evaluation games': '评测对局中盘', 'the learner': '训练中的模型', itself: '自博弈', 'its own earlier versions': '历史版本', mixed: '混合对手池', Random: '随机策略' }, { 'positions where the search changed the move are drawn more often': 'oversampling positions where the search corrected the move', 'openings used for evaluation; most positions that were already decided': 'evaluation openings and most already-decided positions excluded', 'recorded evaluation games': 'middlegames of evaluation games', 'the learner': 'the model being trained', itself: 'self-play', 'its own earlier versions': 'earlier versions', mixed: 'mixed opponent pool', Random: 'random policy' })
+const CHANGE: Record<string, string> = t({ lr: '学习率', target: '监督目标', input: '输入', select: '模型选择', target_temperature: '目标温度' }, { lr: 'learning rate', target: 'supervised target', input: 'input', select: 'model selection', target_temperature: 'target temperature' })
+const METRIC: Record<string, [string, 'share' | 'number']> = t({ top1: ['Top-1 一致率 ↑', 'share'], reflected: ['Top-1 一致率（镜像集成）↑', 'share'], top5: ['Top-5 命中率 ↑', 'share'], walls: ['Top-1 一致率（放墙）↑', 'share'], optimal: ['等价最优动作率 ↑', 'share'], kl: ['KL 散度 ↓', 'number'], mse: ['价值 MSE ↓', 'number'], sign: ['胜负预测准确率 ↑', 'share'], greedy: ['对 Greedy 胜率 ↑', 'share'] }, { top1: ['top-1 agreement ↑', 'share'], reflected: ['top-1 agreement (mirror ensemble) ↑', 'share'], top5: ['top-5 accuracy ↑', 'share'], walls: ['top-1 agreement (walls) ↑', 'share'], optimal: ['equally optimal move rate ↑', 'share'], kl: ['KL divergence ↓', 'number'], mse: ['value MSE ↓', 'number'], sign: ['outcome prediction accuracy ↑', 'share'], greedy: ['win rate vs Greedy ↑', 'share'] })
+const SET: Record<string, string> = t({ 'held-out games': '留出对局', 'new Minimax D2 games': '独立生成的 Minimax D2 对局', 'games against Greedy': '对 Greedy 对弈' }, { 'held-out games': 'held-out games', 'new Minimax D2 games': 'independently generated Minimax D2 games', 'games against Greedy': 'games against Greedy' })
+const UNIT: Record<string, string> = t({ games: '局', epochs: '轮', updates: '步', positions: '局面' }, { games: 'games', epochs: 'epochs', updates: 'updates', positions: 'positions' })
+const LAYER: Record<string, string> = t({ conv: '卷积层', blocks: '残差块', block: '残差块', conv2: '双层卷积', pool: '全局池化', squeeze: '降维卷积', dense: '全连接层', moves: '策略头', kind: '动作类型头', value: '价值头' }, { conv: 'convolution', blocks: 'residual blocks', block: 'residual block', conv2: 'double convolution', pool: 'global pooling', squeeze: 'reducing convolution', dense: 'fully connected', moves: 'policy head', kind: 'move-type head', value: 'value head' })
 const say = (words: Record<string, string>, w: string) => words[w] ?? w
-const list = (items: ReactNode[], between = '，') => items.filter(x => x || x === 0).map((x, i) => <Fragment key={i}>{i > 0 && between}{x}</Fragment>)
+const list = (items: ReactNode[], between = t('，', ', ')) => items.filter(x => x || x === 0).map((x, i) => <Fragment key={i}>{i > 0 && between}{x}</Fragment>)
 const share = (x: number) => `${percent(x).replace('.0', '')}%`
 /** The first few of many, and a button for the rest. */
 function useFirst<T>(items: T[], most: number): [T[], ReactNode] {
   const [all, setAll] = useState(false)
-  return items.length <= most + 2 ? [items, null] : [all ? items : items.slice(0, most), <button className="more" onClick={() => setAll(!all)}>{all ? '收起' : `展开全部 ${items.length} 项`}</button>]
+  return items.length <= most + 2 ? [items, null] : [all ? items : items.slice(0, most), <button className="more" onClick={() => setAll(!all)}>{all ? t('收起', 'Show fewer') : t(`展开全部 ${items.length} 项`, `Show all ${items.length}`)}</button>]
 }
 const unique = <T,>(items: T[], key: (t: T) => string) => [...new Map(items.map(i => [key(i), i])).values()]
 
 export const searchName = (s: Search) => `${s.algorithm === 'puct' ? 'PUCT' : 'Gumbel'} ${s.simulations}`
-const searchDetail = (s: Search) => [s.c_puct && `c_puct ${s.c_puct}`, s.considered && `根节点候选 ${s.considered}`, s.max_depth && `最大深度 ${s.max_depth}`, s.root_noise !== null && s.root_noise !== undefined && `根节点噪声 ${s.root_noise}`, s.mirror && '镜像集成'].filter(Boolean).join(' · ')
+const searchDetail = (s: Search) => [s.c_puct && `c_puct ${s.c_puct}`, s.considered && t(`根节点候选 ${s.considered}`, `root candidates ${s.considered}`), s.max_depth && t(`最大深度 ${s.max_depth}`, `max depth ${s.max_depth}`), s.root_noise !== null && s.root_noise !== undefined && t(`根节点噪声 ${s.root_noise}`, `root noise ${s.root_noise}`), s.mirror && t('镜像集成', 'mirror ensemble')].filter(Boolean).join(' · ')
 
 export function WhoName({ who, plain = false }: { who: Who; plain?: boolean }) {
   return <>{who.model ? <Link to={modelPath(who.model.id)}>{who.model.name}</Link> : say(OTHER, who.name ?? 'the learner')}
-    {who.searches!.length > 0 && <span title={who.searches!.map(searchDetail).join('；')}> + {who.searches!.map(searchName).join(' / ')}</span>}
-    {!plain && who.value && <>（价值网络 <Link to={modelPath(who.value.id)}>{who.value.name}</Link>）</>}{who.share && who.share < 0.999 && `（${share(who.share)}）`}</>
+    {who.searches!.length > 0 && <span title={who.searches!.map(searchDetail).join(t('；', '; '))}> + {who.searches!.map(searchName).join(' / ')}</span>}
+    {!plain && who.value && <>{t('（价值网络 ', ' (value network ')}<Link to={modelPath(who.value.id)}>{who.value.name}</Link>{t('）', ')')}</>}{who.share && who.share < 0.999 && t(`（${share(who.share)}）`, ` (${share(who.share)})`)}</>
 }
-const people = (who: Who[] | undefined, plain = false) => list((who ?? []).map(w => <WhoName who={w} plain={plain} />), '、')
+const people = (who: Who[] | undefined, plain = false) => list((who ?? []).map(w => <WhoName who={w} plain={plain} />), t('、', ', '))
 type Tile = Pick<Section, 'value' | 'note'>
-const none = (note: string): Tile => ({ value: <span className="muted">无记录</span>, note })
+const none = (note: string): Tile => ({ value: <span className="muted">{t('无记录', 'Not recorded')}</span>, note })
 
 // ---- 1 the data
 
 /** Who made the games, in one phrase. */
 function Played({ r }: { r: DataRecipe }) {
-  if (r.kind === 'while learning') return <>在线采样，对手：{people(r.opponents, true)}{r.schedule && '（课程调度）'}</>
+  if (r.kind === 'while learning') return <>{t('在线采样，对手：', 'Sampled while learning; opponents: ')}{people(r.opponents, true)}{r.schedule && t('（课程调度）', ' (curriculum)')}</>
   const self = !r.opponents?.length || r.opponents.every(o => o.name === 'itself')
-  return <>{people(r.players, true)}{self ? '，自博弈' : <> 对 {people(r.opponents, true)}</>}</>
+  return <>{people(r.players, true)}{self ? t('，自博弈', ', self-play') : <> {t('对', 'vs')} {people(r.opponents, true)}</>}</>
 }
 const setsOf = (trainings: Training[]) => unique(trainings.flatMap(t => t.data), d => d.id)
 const total = (sets: Dataset[], of: 'games' | 'positions' | 'seconds') => sets.reduce((n, d) => n + (d[of] ?? 0), 0)
 
 export function dataTile(trainings: Training[]): Tile {
   const sets = setsOf(trainings)
-  if (!sets.length) return none('旧系统未记录训练数据')
+  if (!sets.length) return none(t('旧系统未记录训练数据', 'The old system did not record the training data'))
   const ways = unique(sets, d => JSON.stringify([d.recipe.kind, d.recipe.players, d.recipe.opponents])), games = total(sets, 'games'), positions = total(sets, 'positions')
   const against = unique(sets.flatMap(d => (d.recipe.opponents?.length ? d.recipe.opponents : [{ name: 'itself' } as Who])), o => o.model?.id ?? o.name ?? '')
   return {
-    value: positions ? many(positions, '局面') : games ? `${count(games)} 局` : `${sets.length} 个数据集`,
-    note: list([sets.length > 1 && `${sets.length} 个数据集`, positions > 0 && games > 0 && `${count(games)} 局`, ways.length === 1 ? <Played r={ways[0].recipe} /> : <>对手：{list(against.map(o => o.model?.name ?? say(OTHER, o.name ?? 'itself')), '、')}</>], ' · '),
+    value: positions ? many(positions, t('局面', 'positions')) : games ? t(`${count(games)} 局`, `${count(games)} games`) : t(`${sets.length} 个数据集`, `${sets.length} data sets`),
+    note: list([sets.length > 1 && t(`${sets.length} 个数据集`, `${sets.length} data sets`), positions > 0 && games > 0 && t(`${count(games)} 局`, `${count(games)} games`), ways.length === 1 ? <Played r={ways[0].recipe} /> : <>{t('对手：', 'Opponents: ')}{list(against.map(o => o.model?.name ?? say(OTHER, o.name ?? 'itself')), t('、', ', '))}</>], ' · '),
   }
 }
 
 export function DataDetail({ trainings }: { trainings: Training[] }) {
   const sets = setsOf(trainings), [shown, more] = useFirst(sets, 5)
-  if (!sets.length) return <p className="muted">旧系统未记录该训练使用的数据。</p>
-  const weights = (d: Dataset) => [...new Set(trainings.flatMap(t => t.data.filter(x => x.id === d.id).map(x => x.weight)))].filter(w => w !== 1)
+  if (!sets.length) return <p className="muted">{t('旧系统未记录该训练使用的数据。', 'The old system did not record the data this training used.')}</p>
+  const weights = (d: Dataset) => [...new Set(trainings.flatMap(x => x.data.filter(y => y.id === d.id).map(y => y.weight)))].filter(w => w !== 1)
   const sampling = (r: DataRecipe) => [
-    r.random_start && `随机开局 ≤ ${r.random_start} 步`, r.start_from && `起始局面：${say(OTHER, r.start_from)}${r.start_share && r.start_share < 1 ? `（${share(r.start_share)}）` : ''}`, r.sampled_moves && `前 ${r.sampled_moves} 步按访问次数采样`,
-    r.random_moves !== null && r.random_moves !== undefined && (r.random_moves_end !== null && r.random_moves_end !== undefined ? `ε ${r.random_moves} → ${r.random_moves_end}` : `随机动作率 ${share(r.random_moves)}`), r.max_moves && `最大步数 ${r.max_moves}`, r.excluded && say(OTHER, r.excluded)].filter(Boolean)
+    r.random_start && t(`随机开局 ≤ ${r.random_start} 步`, `random opening ≤ ${r.random_start} moves`), r.start_from && t(`起始局面：${say(OTHER, r.start_from)}${r.start_share && r.start_share < 1 ? `（${share(r.start_share)}）` : ''}`, `starting positions: ${say(OTHER, r.start_from)}${r.start_share && r.start_share < 1 ? ` (${share(r.start_share)})` : ''}`),
+    r.sampled_moves && t(`前 ${r.sampled_moves} 步按访问次数采样`, `first ${r.sampled_moves} moves sampled by visit counts`),
+    r.random_moves !== null && r.random_moves !== undefined && (r.random_moves_end !== null && r.random_moves_end !== undefined ? `ε ${r.random_moves} → ${r.random_moves_end}` : t(`随机动作率 ${share(r.random_moves)}`, `random move rate ${share(r.random_moves)}`)), r.max_moves && t(`最大步数 ${r.max_moves}`, `max moves ${r.max_moves}`), r.excluded && say(OTHER, r.excluded)].filter(Boolean)
   return (
-    <><table className="text"><thead><tr><th>数据集</th><th>对局策略</th><th>标注来源</th><th>监督目标</th><th>采样配置</th><th>规模</th><th>生成耗时</th></tr></thead>
+    <><table className="text"><thead><tr><th>{t('数据集', 'Data set')}</th><th>{t('对局策略', 'Players')}</th><th>{t('标注来源', 'Labelled by')}</th><th>{t('监督目标', 'Supervised targets')}</th><th>{t('采样配置', 'Sampling')}</th><th>{t('规模', 'Size')}</th><th>{t('生成耗时', 'Generation time')}</th></tr></thead>
       <tbody>{shown.map(d => { const r = d.recipe; return (
-        <tr key={d.id}><td>{d.run ? <Link to={runPath(d.run.id)}>{d.name}</Link> : <b>{d.name}</b>}<small>{time(d.created)}{weights(d).length > 0 && ` · 采样权重 ×${weights(d).join('、×')}`}</small></td>
-          <td><Played r={r} />{r.players?.some(p => p.value) && <small>价值网络：{list(r.players.filter(p => p.value).map(p => p.value!.name), '、')}</small>}</td>
-          <td>{r.teachers?.length ? people(r.teachers) : '对局结果'}{r.teachers?.some(t => t.searches!.length) && <small>{[...new Set(r.teachers.flatMap(t => t.searches!.map(searchDetail)))].join('；')}</small>}</td>
+        <tr key={d.id}><td>{d.run ? <Link to={runPath(d.run.id)}>{d.name}</Link> : <b>{d.name}</b>}<small>{time(d.created)}{weights(d).length > 0 && t(` · 采样权重 ×${weights(d).join('、×')}`, ` · sampling weight ×${weights(d).join(', ×')}`)}</small></td>
+          <td><Played r={r} />{r.players?.some(p => p.value) && <small>{t('价值网络：', 'Value network: ')}{list(r.players.filter(p => p.value).map(p => p.value!.name), t('、', ', '))}</small>}</td>
+          <td>{r.teachers?.length ? people(r.teachers) : t('对局结果', 'game outcomes')}{r.teachers?.some(w => w.searches!.length) && <small>{[...new Set(r.teachers.flatMap(w => w.searches!.map(searchDetail)))].join(t('；', '; '))}</small>}</td>
           <td>{(r.labels ?? []).map(l => <div key={l} className="whole">{say(TARGET, l)}</div>)}</td><td>{sampling(r).map((x, i) => <div key={i}>{x}</div>)}</td>
-          <td className="figure">{d.games ? `${count(d.games)} 局` : '—'}{d.positions ? <small>{many(d.positions, '局面')}</small> : null}</td><td className="figure">{d.seconds ? seconds(d.seconds) : '—'}{d.seconds && d.games ? <small>{Number((d.games / d.seconds).toPrecision(2))} 局/秒</small> : null}</td></tr>) })}</tbody></table>{more}</>
+          <td className="figure">{d.games ? t(`${count(d.games)} 局`, `${count(d.games)} games`) : '—'}{d.positions ? <small>{many(d.positions, t('局面', 'positions'))}</small> : null}</td><td className="figure">{d.seconds ? seconds(d.seconds) : '—'}{d.seconds && d.games ? <small>{Number((d.games / d.seconds).toPrecision(2))} {t('局/秒', 'games/s')}</small> : null}</td></tr>) })}</tbody></table>{more}</>
   )
 }
 
@@ -88,14 +90,15 @@ function searches(trainings: Training[], strengths: Strength[]) {
   const rated = unique(strengths.filter(s => s.search), s => how(s)).sort((a, b) => a.search!.localeCompare(b.search!) * -1 || a.simulations! - b.simulations!)
   return { data, rated }
 }
-const brief = (s: { search: string | null; simulations: number | null }[]) => [['puct', 'PUCT'], ['gumbel', 'Gumbel']].map(([id, name]) => { const n = [...new Set(s.filter(x => x.search === id).map(x => x.simulations!))].sort((a, b) => a - b); return n.length ? `${name} ${n.join('/')}` : '' }).filter(Boolean).join('、')
+const brief = (s: { search: string | null; simulations: number | null }[]) => [['puct', 'PUCT'], ['gumbel', 'Gumbel']].map(([id, name]) => { const n = [...new Set(s.filter(x => x.search === id).map(x => x.simulations!))].sort((a, b) => a - b); return n.length ? `${name} ${n.join('/')}` : '' }).filter(Boolean).join(t('、', ', '))
 
 export function modelTile(networks: Network[], trainings: Training[], strengths: Strength[]): Tile {
   const { data, rated } = searches(trainings, strengths), names = [...new Set(networks.map(n => n.title))]
   const sizes = networks.map(n => n.parameters), [low, high] = [millions(Math.min(...sizes)), millions(Math.max(...sizes))]
   return {
-    value: names.length ? <>{names[0]}{names.length > 1 && <small> 等 {names.length} 种架构</small>}</> : <span className="muted">未保存模型</span>,
-    note: list([names.length > 0 && `参数量 ${low === high ? low : `${low} – ${high}`}`, data.length > 0 && `数据搜索 ${brief(data.map(s => ({ search: s.algorithm, simulations: s.simulations })))}`, strengths.length > 0 && `评测 ${[strengths.some(s => !s.search) && '无搜索', brief(rated)].filter(Boolean).join('、')}`], ' · '),
+    value: names.length ? <>{names[0]}{names.length > 1 && <small>{t(` 等 ${names.length} 种架构`, ` and others (${names.length} architectures)`)}</small>}</> : <span className="muted">{t('未保存模型', 'No model kept')}</span>,
+    note: list([names.length > 0 && t(`参数量 ${low === high ? low : `${low} – ${high}`}`, `${low === high ? low : `${low} – ${high}`} parameters`), data.length > 0 && t(`数据搜索 ${brief(data.map(s => ({ search: s.algorithm, simulations: s.simulations })))}`, `data search ${brief(data.map(s => ({ search: s.algorithm, simulations: s.simulations })))}`),
+      strengths.length > 0 && `${t('评测', 'evaluated')} ${[strengths.some(s => !s.search) && t('无搜索', 'no search'), brief(rated)].filter(Boolean).join(t('、', ', '))}`], ' · '),
   }
 }
 
@@ -103,12 +106,12 @@ export function modelTile(networks: Network[], trainings: Training[], strengths:
 export function NetworkView({ n }: { n: Network | NetworkUse }) {
   const heads = n.layers.filter(l => ['moves', 'kind', 'value'].includes(l.kind)), body = n.layers.filter(l => !heads.includes(l))
   return (
-    <figure className="network"><figcaption>{n.title}<small>{count(n.parameters)} 参数</small></figcaption>
-      <ol><li className="end"><b>输入</b><span>{n.planes ? `${n.planes} × 9 × 9` : `${n.inputs} 维向量`}</span><small>{n.planes === 11 ? '棋盘 + 距离平面' : n.planes ? '棋盘平面' : '棋盘特征'}</small></li>
-        {body.map((l, i) => <li key={i}><b>{say(LAYER, l.kind)}</b><span>{l.text}</span><small>{many(l.parameters, '参数')}</small></li>)}
-        <li className="heads">{heads.map((l, i) => <div key={i}><b>{say(LAYER, l.kind)}</b><span>{l.text}</span><small>{many(l.parameters, '参数')}</small></div>)}</li></ol>
-      {n.timings.length > 0 && <p><small>单步推理耗时（Dev · CPU 单线程）：{n.timings.map(t => `${t.search ? `${t.search === 'puct' ? 'PUCT' : 'Gumbel'} ${t.simulations}` : '无搜索'} ${seconds(t.ms / 1000)}`).join(' · ')}</small></p>}
-      {'models' in n && n.models.length > 0 && <p><small>对应模型：{list(n.models.slice(0, 6).map(m => <Link to={modelPath(m.id)}>{m.name}</Link>), '、')}{n.models.length > 6 && ` 等 ${n.models.length} 个`}</small></p>}
+    <figure className="network"><figcaption>{n.title}<small>{count(n.parameters)} {t('参数', 'parameters')}</small></figcaption>
+      <ol><li className="end"><b>{t('输入', 'Input')}</b><span>{n.planes ? `${n.planes} × 9 × 9` : t(`${n.inputs} 维向量`, `vector of ${n.inputs}`)}</span><small>{n.planes === 11 ? t('棋盘 + 距离平面', 'board + distance planes') : n.planes ? t('棋盘平面', 'board planes') : t('棋盘特征', 'board features')}</small></li>
+        {body.map((l, i) => <li key={i}><b>{say(LAYER, l.kind)}</b><span>{l.text}</span><small>{many(l.parameters, t('参数', 'parameters'))}</small></li>)}
+        <li className="heads">{heads.map((l, i) => <div key={i}><b>{say(LAYER, l.kind)}</b><span>{l.text}</span><small>{many(l.parameters, t('参数', 'parameters'))}</small></div>)}</li></ol>
+      {n.timings.length > 0 && <p><small>{t('单步推理耗时（Dev · CPU 单线程）：', 'Time per move (Dev · one CPU thread): ')}{n.timings.map(x => `${x.search ? `${x.search === 'puct' ? 'PUCT' : 'Gumbel'} ${x.simulations}` : t('无搜索', 'no search')} ${seconds(x.ms / 1000)}`).join(' · ')}</small></p>}
+      {'models' in n && n.models.length > 0 && <p><small>{t('对应模型：', 'Models: ')}{list(n.models.slice(0, 6).map(m => <Link to={modelPath(m.id)}>{m.name}</Link>), t('、', ', '))}{n.models.length > 6 && t(` 等 ${n.models.length} 个`, ` and others (${n.models.length} in all)`)}</small></p>}
     </figure>
   )
 }
@@ -116,14 +119,14 @@ export function NetworkView({ n }: { n: Network | NetworkUse }) {
 export function ModelDetail({ networks, trainings, strengths }: { networks: NetworkUse[]; trainings: Training[]; strengths: Strength[] }) {
   const { data, rated } = searches(trainings, strengths)
   return <>
-    <h3>网络结构</h3>
+    <h3>{t('网络结构', 'Network architecture')}</h3>
     {networks.slice(0, 2).map(n => <NetworkView key={n.key} n={n} />)}
-    {networks.length > 2 && <details><summary>其余 {networks.length - 2} 种架构</summary>{networks.slice(2).map(n => <NetworkView key={n.key} n={n} />)}</details>}
-    {!networks.length && <p className="muted">该训练未保存模型，无法还原网络结构。</p>}
-    <h3>MCTS 搜索配置</h3>
-    {data.length + rated.length > 0 || strengths.length > 0 ? <table><thead><tr><th>阶段</th><th>算法</th><th>参数</th></tr></thead><tbody>
-      {data.map((s, i) => <tr key={i}><td>{i === 0 && '数据生成'}</td><td>{searchName(s)}</td><td><small>{searchDetail(s) || '—'}</small></td></tr>)}
-      {strengths.length > 0 && <tr><td>对弈评测</td><td colSpan={2}>{[...(strengths.some(s => !s.search) ? ['无搜索'] : []), ...rated.map(how)].join('、')}</td></tr>}</tbody></table> : <p className="muted">未使用搜索。</p>}
+    {networks.length > 2 && <details><summary>{t(`其余 ${networks.length - 2} 种架构`, `${networks.length - 2} more architectures`)}</summary>{networks.slice(2).map(n => <NetworkView key={n.key} n={n} />)}</details>}
+    {!networks.length && <p className="muted">{t('该训练未保存模型，无法还原网络结构。', 'This training kept no model, so its network architecture cannot be reconstructed.')}</p>}
+    <h3>{t('MCTS 搜索配置', 'MCTS search settings')}</h3>
+    {data.length + rated.length > 0 || strengths.length > 0 ? <table><thead><tr><th>{t('阶段', 'Stage')}</th><th>{t('算法', 'Algorithm')}</th><th>{t('参数', 'Settings')}</th></tr></thead><tbody>
+      {data.map((s, i) => <tr key={i}><td>{i === 0 && t('数据生成', 'Data generation')}</td><td>{searchName(s)}</td><td><small>{searchDetail(s) || '—'}</small></td></tr>)}
+      {strengths.length > 0 && <tr><td>{t('对弈评测', 'Evaluation games')}</td><td colSpan={2}>{[...(strengths.some(s => !s.search) ? [t('无搜索', 'no search')] : []), ...rated.map(how)].join(t('、', ', '))}</td></tr>}</tbody></table> : <p className="muted">{t('未使用搜索。', 'No search was used.')}</p>}
   </>
 }
 
@@ -135,55 +138,55 @@ const number = (x: number) => (x < 0.001 ? x.toExponential().replace('e-', '×10
 /** A training as a list of facts, so that several trainings can be compared fact by fact. */
 export function facts({ recipe: r, data }: Training): Fact[] {
   const out: Fact[] = [], add = (label: string, key: unknown, value: ReactNode) => { if (key !== null && key !== undefined && key !== '' && !(Array.isArray(key) && !key.length)) out.push({ label, key: JSON.stringify(key), value }) }
-  add('训练范式', r.method, say(METHOD, r.method))
-  add('训练模块', r.trains, say(TRAINS, r.trains))
-  add('初始化', [r.start, r.parent?.id], r.start === 'random' ? '随机初始化' : <>{r.start === 'convolutions' ? '仅迁移卷积层：' : '继承权重：'}{r.parent ? <Link to={modelPath(r.parent.id)}>{r.parent.name}</Link> : '未记录'}</>)
-  add('教师', r.teacher, r.teacher && <WhoName who={r.teacher} />)
-  add('监督目标', r.targets, (r.targets ?? []).map(t => say(TARGET, t)).join('、'))
-  add('损失函数', r.loss && [r.loss, r.value_weight], r.loss && `${say(LOSS, r.loss)}${r.value_weight ? `（λ = ${r.value_weight}）` : ''}`)
-  add('奖励函数', r.reward && [r.reward, r.discount], r.reward && `${say(REWARD, r.reward)}${r.discount ? `，γ = ${r.discount}` : ''}`)
-  add('优化器', r.optimizer && [r.optimizer, r.weight_decay], r.optimizer && `${r.optimizer}${r.weight_decay ? `，权重衰减 ${number(r.weight_decay)}` : ''}`)
-  add('学习率', r.lr, (r.lr ?? []).map(number).join(' / '))
-  add('学习率调度', r.schedule, r.schedule && say(SCHEDULE, r.schedule))
-  add('批大小', r.batch, r.batch && count(r.batch))
-  add('训练步数', [r.epochs, r.updates].filter(Boolean), [r.epochs && `${r.epochs} 轮`, r.updates && `${count(r.updates)} 步`].filter(Boolean).join(' / '))
-  add('数据增强', r.reflections, '水平镜像')
-  add('权重 EMA', r.average, r.average)
-  add('采样策略', r.focus, r.focus && say(OTHER, r.focus))
-  add('模型选择', r.kept, r.kept && say(KEPT, r.kept))
-  add('随机种子', r.seed, r.seed)
-  add('训练数据集', data.map(d => [d.id, d.weight]), data.map(d => `${d.name}${d.weight !== 1 ? ` ×${d.weight}` : ''}`).join('、'))
+  add(t('训练范式', 'Training method'), r.method, say(METHOD, r.method))
+  add(t('训练模块', 'Trained part'), r.trains, say(TRAINS, r.trains))
+  add(t('初始化', 'Initialization'), [r.start, r.parent?.id], r.start === 'random' ? t('随机初始化', 'random initialization') : <>{r.start === 'convolutions' ? t('仅迁移卷积层：', 'convolutions only, from: ') : t('继承权重：', 'weights inherited from: ')}{r.parent ? <Link to={modelPath(r.parent.id)}>{r.parent.name}</Link> : t('未记录', 'not recorded')}</>)
+  add(t('教师', 'Teacher'), r.teacher, r.teacher && <WhoName who={r.teacher} />)
+  add(t('监督目标', 'Supervised targets'), r.targets, (r.targets ?? []).map(x => say(TARGET, x)).join(t('、', ', ')))
+  add(t('损失函数', 'Loss function'), r.loss && [r.loss, r.value_weight], r.loss && `${say(LOSS, r.loss)}${r.value_weight ? t(`（λ = ${r.value_weight}）`, ` (λ = ${r.value_weight})`) : ''}`)
+  add(t('奖励函数', 'Reward function'), r.reward && [r.reward, r.discount], r.reward && `${say(REWARD, r.reward)}${r.discount ? t(`，γ = ${r.discount}`, `, γ = ${r.discount}`) : ''}`)
+  add(t('优化器', 'Optimizer'), r.optimizer && [r.optimizer, r.weight_decay], r.optimizer && `${r.optimizer}${r.weight_decay ? t(`，权重衰减 ${number(r.weight_decay)}`, `, weight decay ${number(r.weight_decay)}`) : ''}`)
+  add(t('学习率', 'Learning rate'), r.lr, (r.lr ?? []).map(number).join(' / '))
+  add(t('学习率调度', 'Learning-rate schedule'), r.schedule, r.schedule && say(SCHEDULE, r.schedule))
+  add(t('批大小', 'Batch size'), r.batch, r.batch && count(r.batch))
+  add(t('训练步数', 'Training length'), [r.epochs, r.updates].filter(Boolean), [r.epochs && t(`${r.epochs} 轮`, `${r.epochs} epochs`), r.updates && t(`${count(r.updates)} 步`, `${count(r.updates)} updates`)].filter(Boolean).join(' / '))
+  add(t('数据增强', 'Data augmentation'), r.reflections, t('水平镜像', 'horizontal mirror'))
+  add(t('权重 EMA', 'Weight EMA'), r.average, r.average)
+  add(t('采样策略', 'Sampling strategy'), r.focus, r.focus && say(OTHER, r.focus))
+  add(t('模型选择', 'Model selection'), r.kept, r.kept && say(KEPT, r.kept))
+  add(t('随机种子', 'Random seed'), r.seed, r.seed)
+  add(t('训练数据集', 'Training data sets'), data.map(d => [d.id, d.weight]), data.map(d => `${d.name}${d.weight !== 1 ? ` ×${d.weight}` : ''}`).join(t('、', ', ')))
   return out
 }
 
 export function methodTile(trainings: Training[]): Tile {
-  if (!trainings.length) return none('旧系统未记录训练配置')
-  const methods = [...new Set(trainings.map(t => t.recipe.method))], times = (m: string) => trainings.filter(t => t.recipe.method === m).length
+  if (!trainings.length) return none(t('旧系统未记录训练配置', 'The old system did not record the training configuration'))
+  const methods = [...new Set(trainings.map(x => x.recipe.method))], times = (m: string) => trainings.filter(x => x.recipe.method === m).length
   // Whom the models copy: only a training that learns from somebody's moves or searches has a teacher.
   const teachers = unique(trainings.flatMap(t => (t.recipe.teacher ? [t.recipe.teacher] : t.recipe.method === 'distillation' ? setsOf([t]).flatMap(d => d.recipe.teachers ?? []) : [])), w => w.model?.id ?? w.name ?? '')
   const parents = unique(trainings.flatMap(t => (t.recipe.parent ? [t.recipe.parent] : [])), p => p.id), random = trainings.some(t => t.recipe.start === 'random')
   return {
-    value: <>{say(METHOD, methods[0])}{methods.length > 1 && <small> 等 {methods.length} 种范式</small>}</>,
-    note: list([methods.length > 1 && methods.map(m => `${say(METHOD, m)} ×${times(m)}`).join('、'), teachers.length > 0 && <>教师 <WhoName who={{ ...teachers[0], share: null }} plain />{teachers.length > 1 && ` 等 ${teachers.length} 个`}</>,
-      list([random && '随机初始化', parents.length > 0 && <>继承 <Link to={modelPath(parents[0].id)}>{parents[0].name}</Link>{parents.length > 1 && ` 等 ${parents.length} 个模型`}</>], ' / ')], ' · '),
+    value: <>{say(METHOD, methods[0])}{methods.length > 1 && <small>{t(` 等 ${methods.length} 种范式`, ` and others (${methods.length} methods)`)}</small>}</>,
+    note: list([methods.length > 1 && methods.map(m => `${say(METHOD, m)} ×${times(m)}`).join(t('、', ', ')), teachers.length > 0 && <>{t('教师', 'teacher')} <WhoName who={{ ...teachers[0], share: null }} plain />{teachers.length > 1 && t(` 等 ${teachers.length} 个`, ` and others (${teachers.length} in all)`)}</>,
+      list([random && t('随机初始化', 'random initialization'), parents.length > 0 && <>{t('继承', 'inherits')} <Link to={modelPath(parents[0].id)}>{parents[0].name}</Link>{parents.length > 1 && t(` 等 ${parents.length} 个模型`, ` and others (${parents.length} models)`)}</>], ' / ')], ' · '),
   }
 }
 
 export function MethodDetail({ trainings }: { trainings: { run: RunLine; training: Training }[] }) {
   const [shown, more] = useFirst(trainings, 6)
-  if (!trainings.length) return <p className="muted">旧系统未记录训练配置。</p>
-  const all = trainings.map(t => new Map(facts(t.training).map(f => [f.label, f]))), labels = [...new Set(all.flatMap(f => [...f.keys()]))]
+  if (!trainings.length) return <p className="muted">{t('旧系统未记录训练配置。', 'The old system did not record the training configuration.')}</p>
+  const all = trainings.map(x => new Map(facts(x.training).map(f => [f.label, f]))), labels = [...new Set(all.flatMap(f => [...f.keys()]))]
   const same = labels.filter(l => new Set(all.map(f => f.get(l)?.key)).size === 1), differ = labels.filter(l => !same.includes(l))
   // The setting that most of the trainings have is written softly, so that the exceptions stand out.
   const usual = new Map(differ.map(l => { const keys = all.map(f => f.get(l)?.key), most = keys.reduce((a, b) => (keys.filter(k => k === b).length > keys.filter(k => k === a).length ? b : a)); return [l, keys.filter(k => k === most).length * 2 > keys.length ? most : null] }))
-  const variants = trainings.flatMap(t => (t.training.recipe.variants ?? []).map(v => ({ ...v, run: t.run })))
+  const variants = trainings.flatMap(x => (x.training.recipe.variants ?? []).map(v => ({ ...v, run: x.run })))
   return <>
-    {trainings.length > 1 && <h3>公共配置<small>{trainings.length} 次训练一致</small></h3>}
+    {trainings.length > 1 && <h3>{t('公共配置', 'Shared settings')}<small>{t(`${trainings.length} 次训练一致`, `the same in all ${trainings.length} trainings`)}</small></h3>}
     <dl className="facts">{same.map(l => <div key={l}><dt>{l}</dt><dd>{all[0].get(l)!.value}</dd></div>)}</dl>
-    {differ.length > 0 && <><h3>差异配置{[...usual.values()].some(u => u !== null) && <small>灰色为多数训练采用的取值</small>}</h3><table className="text"><thead><tr><th>训练</th>{differ.map(l => <th key={l}>{l}</th>)}</tr></thead>
-      <tbody>{shown.map((t, i) => <tr key={t.run.id}><td><Link to={runPath(t.run.id)}>{t.run.name}</Link></td>{differ.map(l => <td key={l} className={all[i].get(l)?.key === usual.get(l) ? 'muted' : ''}>{all[i].get(l)?.value ?? '—'}</td>)}</tr>)}</tbody></table>{more}</>}
-    {variants.length > 1 && <details><summary>并行变体 {variants.length} 组</summary><table><thead><tr><th>训练</th><th>变体</th><th>变更参数</th></tr></thead>
-      <tbody>{variants.map((v, i) => <tr key={i}><td>{v.run.name}</td><td className="code">{v.name}</td><td>{Object.entries(v.changes).map(([k, x]) => `${say(CHANGE, k)} = ${typeof x === 'number' ? number(x) : typeof x === 'object' ? JSON.stringify(x) : x}`).join('，')}</td></tr>)}</tbody></table></details>}
+    {differ.length > 0 && <><h3>{t('差异配置', 'Different settings')}{[...usual.values()].some(u => u !== null) && <small>{t('灰色为多数训练采用的取值', 'grey: the value most trainings use')}</small>}</h3><table className="text"><thead><tr><th>{t('训练', 'Training')}</th>{differ.map(l => <th key={l}>{l}</th>)}</tr></thead>
+      <tbody>{shown.map((x, i) => <tr key={x.run.id}><td><Link to={runPath(x.run.id)}>{x.run.name}</Link></td>{differ.map(l => <td key={l} className={all[i].get(l)?.key === usual.get(l) ? 'muted' : ''}>{all[i].get(l)?.value ?? '—'}</td>)}</tr>)}</tbody></table>{more}</>}
+    {variants.length > 1 && <details><summary>{t(`并行变体 ${variants.length} 组`, `${variants.length} parallel variants`)}</summary><table><thead><tr><th>{t('训练', 'Training')}</th><th>{t('变体', 'Variant')}</th><th>{t('变更参数', 'Changed settings')}</th></tr></thead>
+      <tbody>{variants.map((v, i) => <tr key={i}><td>{v.run.name}</td><td className="code">{v.name}</td><td>{Object.entries(v.changes).map(([k, x]) => `${say(CHANGE, k)} = ${typeof x === 'number' ? number(x) : typeof x === 'object' ? JSON.stringify(x) : x}`).join(t('，', ', '))}</td></tr>)}</tbody></table></details>}
   </>
 }
 
@@ -193,21 +196,22 @@ const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((n, x) => n
 
 /** trend: what the main loss did, if its curve is known. */
 export function costTile(trainings: Training[], trend?: string): Tile {
-  const learning = sum(trainings.map(t => t.cost.seconds)), playing = total(setsOf(trainings), 'seconds'), speed = trainings.map(t => t.cost.positions_per_second).filter((x): x is number => !!x)
+  const learning = sum(trainings.map(x => x.cost.seconds)), playing = total(setsOf(trainings), 'seconds'), speed = trainings.map(x => x.cost.positions_per_second).filter((x): x is number => !!x)
   const [low, high] = [Math.min(...speed), Math.max(...speed)].map(x => count(Math.round(x)))
-  if (!learning && !playing && !speed.length) return { value: <span className="muted">无耗时记录</span>, note: trend }
-  return { value: learning ? <>{seconds(learning)}<small> 训练耗时</small></> : <>{seconds(playing)}<small> 数据生成</small></>, note: list([speed.length > 0 && `吞吐量 ${low === high ? low : `${low}–${high}`} 局面/秒`, trend, learning > 0 && playing > 0 && `数据生成 ${seconds(playing)}`], ' · ') }
+  if (!learning && !playing && !speed.length) return { value: <span className="muted">{t('无耗时记录', 'No time recorded')}</span>, note: trend }
+  return { value: learning ? <>{seconds(learning)}<small>{t(' 训练耗时', ' training')}</small></> : <>{seconds(playing)}<small>{t(' 数据生成', ' data generation')}</small></>,
+    note: list([speed.length > 0 && t(`吞吐量 ${low === high ? low : `${low}–${high}`} 局面/秒`, `throughput ${low === high ? low : `${low}–${high}`} positions/s`), trend, learning > 0 && playing > 0 && t(`数据生成 ${seconds(playing)}`, `data generation ${seconds(playing)}`)], ' · ') }
 }
 
 export function CostDetail({ trainings }: { trainings: { run: RunLine; training: Training }[] }) {
-  const rows = trainings.filter(t => Object.values(t.training.cost).some(v => v !== null)), [shown, more] = useFirst(rows, 6)
-  if (!rows.length) return <p className="muted">未记录训练耗时与吞吐量。</p>
+  const rows = trainings.filter(x => Object.values(x.training.cost).some(v => v !== null)), [shown, more] = useFirst(rows, 6)
+  if (!rows.length) return <p className="muted">{t('未记录训练耗时与吞吐量。', 'Training time and throughput were not recorded.')}</p>
   const columns: [string, (t: Training) => ReactNode][] = [
-    ['训练耗时', t => t.cost.seconds && seconds(t.cost.seconds)], ['单轮耗时', t => t.cost.seconds_per_epoch && seconds(t.cost.seconds_per_epoch)], ['吞吐量（局面/秒）', t => t.cost.positions_per_second && count(Math.round(t.cost.positions_per_second))],
-    ['GPU 训练', t => t.cost.gpu_seconds && seconds(t.cost.gpu_seconds)], ['GPU 搜索', t => t.cost.gpu_search_seconds && seconds(t.cost.gpu_search_seconds)], ['并行模型数', t => t.cost.students],
+    [t('训练耗时', 'Training time'), x => x.cost.seconds && seconds(x.cost.seconds)], [t('单轮耗时', 'Time per epoch'), x => x.cost.seconds_per_epoch && seconds(x.cost.seconds_per_epoch)], [t('吞吐量（局面/秒）', 'Throughput (positions/s)'), x => x.cost.positions_per_second && count(Math.round(x.cost.positions_per_second))],
+    [t('GPU 训练', 'GPU training'), x => x.cost.gpu_seconds && seconds(x.cost.gpu_seconds)], [t('GPU 搜索', 'GPU search'), x => x.cost.gpu_search_seconds && seconds(x.cost.gpu_search_seconds)], [t('并行模型数', 'Models in parallel'), x => x.cost.students],
   ]
   const used = columns.filter(([, of]) => rows.some(r => of(r.training)))
-  return <><table><thead><tr>{rows.length > 1 && <th>训练</th>}{used.map(([name]) => <th key={name}>{name}</th>)}</tr></thead>
+  return <><table><thead><tr>{rows.length > 1 && <th>{t('训练', 'Training')}</th>}{used.map(([name]) => <th key={name}>{name}</th>)}</tr></thead>
     <tbody>{shown.map(r => <tr key={r.run.id}>{rows.length > 1 && <td><Link to={runPath(r.run.id)}>{r.run.name}</Link></td>}{used.map(([name, of]) => <td key={name} className="figure">{of(r.training) || '—'}</td>)}</tr>)}</tbody></table>{more}</>
 }
 
@@ -216,12 +220,13 @@ export function CostDetail({ trainings }: { trainings: { run: RunLine; training:
 const direct = (m: TrainedModel) => m.strengths.find(s => !s.search && !Object.keys(s.settings).length)
 export function resultTile(models: TrainedModel[], tests: Test[], named = true): Tile {
   const rated = models.flatMap(m => m.strengths.filter(s => s.elo !== null).map(s => ({ m, s }))), top = (xs: typeof rated) => xs.reduce<(typeof rated)[0] | null>((a, b) => (a && a.s.elo! >= b.s.elo! ? a : b), null)
-  const plain = top(rated.filter(x => !x.s.search)), search = top(rated.filter(x => x.s.search)), greedy = tests.filter(t => t.metric === 'greedy').sort((a, b) => b.value - a.value)[0]
+  const plain = top(rated.filter(x => !x.s.search)), search = top(rated.filter(x => x.s.search)), greedy = tests.filter(x => x.metric === 'greedy').sort((a, b) => b.value - a.value)[0]
   const first = plain ?? search
-  if (!first) return greedy ? { value: <>{percent(greedy.value)}%<small> 对 Greedy 胜率</small></>, note: '无 Minimax 对弈评测' } : { value: <span className="muted">未评测</span>, note: models.length ? `${models.length} 个模型待评测` : '未保存模型' }
+  if (!first) return greedy ? { value: <>{percent(greedy.value)}%<small>{t(' 对 Greedy 胜率', ' win rate vs Greedy')}</small></>, note: t('无 Minimax 对弈评测', 'No games against Minimax') }
+    : { value: <span className="muted">{t('未评测', 'Not evaluated')}</span>, note: models.length ? t(`${models.length} 个模型待评测`, `${models.length} models to be evaluated`) : t('未保存模型', 'No model kept') }
   return {
     value: <>Elo {Math.round(first.s.elo!)}<small> {how(first.s)}</small></>,
-    note: list([named && <Link to={modelPath(first.m.sha256)}>{first.m.name}</Link>, first.s.d2 && <>对 D2 <RateText value={first.s.d2} /></>, plain && search && <>{how(search.s)} Elo {Math.round(search.s.elo!)}{search.m.sha256 !== plain.m.sha256 && <>（<Link to={modelPath(search.m.sha256)}>{search.m.name}</Link>）</>}</>], ' · '),
+    note: list([named && <Link to={modelPath(first.m.sha256)}>{first.m.name}</Link>, first.s.d2 && <>{t('对 D2', 'vs D2')} <RateText value={first.s.d2} /></>, plain && search && <>{how(search.s)} Elo {Math.round(search.s.elo!)}{search.m.sha256 !== plain.m.sha256 && <>{t('（', ' (')}<Link to={modelPath(search.m.sha256)}>{search.m.name}</Link>{t('）', ')')}</>}</>], ' · '),
   }
 }
 
@@ -229,12 +234,12 @@ export function ResultDetail({ models, tests }: { models: TrainedModel[]; tests:
   const before = unique(models.flatMap(m => (m.change ? [m.change.baseline] : [])), b => b.id)
   const rated = models.filter(m => m.strengths.length).sort((a, b) => (direct(b)?.elo ?? 0) - (direct(a)?.elo ?? 0)), rest = models.filter(m => !m.strengths.length), [shown, more] = useFirst(rated, 10)
   return <>
-    <h3>对弈评测<small>{before.length > 0 && <>基线：{before.length === 1 ? <Link to={modelPath(before[0].id)}>{before[0].name}</Link> : '各模型的初始化来源'}；差值单位为胜率百分点</>}</small></h3>
-    {rated.length > 0 ? <><table><thead><tr><th>模型</th><th>推理方式</th><th>Elo</th><th>对 Minimax D2 胜率</th><th>对 Minimax D3 胜率</th><th>相对基线（百分点）</th></tr></thead>
+    <h3>{t('对弈评测', 'Evaluation games')}<small>{before.length > 0 && <>{t('基线：', 'Baseline: ')}{before.length === 1 ? <Link to={modelPath(before[0].id)}>{before[0].name}</Link> : t('各模型的初始化来源', 'the model each started from')}{t('；差值单位为胜率百分点', '; differences in points of win rate')}</>}</small></h3>
+    {rated.length > 0 ? <><table><thead><tr><th>{t('模型', 'Model')}</th><th>{t('推理方式', 'Way of playing')}</th><th>Elo</th><th>{t('对 Minimax D2 胜率', 'Win rate vs Minimax D2')}</th><th>{t('对 Minimax D3 胜率', 'Win rate vs Minimax D3')}</th><th>{t('相对基线（百分点）', 'vs baseline (points)')}</th></tr></thead>
       <tbody>{shown.map(m => (models.length > 1 ? mainStrengths(m.strengths) : m.strengths).map((s, i) => { const d = difference(m, s); return (
         <tr key={s.player} className={i ? 'same' : ''}><td>{i === 0 && <Link to={modelPath(m.sha256)}>{m.name}</Link>}</td><td>{how(s)}</td><td className="figure">{s.elo === null ? '—' : Math.round(s.elo)}</td><td><RateText value={s.d2} /></td><td><RateText value={s.d3} /></td><td>{d ? <Verdict d={d} /> : <span className="muted">—</span>}</td></tr>) }))}</tbody></table>{more}</>
-      : <p className="muted">{models.length ? '暂无 Minimax 对弈评测。' : '未保存模型，无对弈评测。'}</p>}
-    {rated.length > 0 && rest.length > 0 && <details><summary>未评测模型 {rest.length} 个</summary><p>{list(rest.map(m => <Link to={modelPath(m.sha256)}>{m.name}</Link>), '、')}</p></details>}
+      : <p className="muted">{models.length ? t('暂无 Minimax 对弈评测。', 'No games against Minimax yet.') : t('未保存模型，无对弈评测。', 'No model kept, so no evaluation games.')}</p>}
+    {rated.length > 0 && rest.length > 0 && <details><summary>{t(`未评测模型 ${rest.length} 个`, `${rest.length} models not evaluated`)}</summary><p>{list(rest.map(m => <Link to={modelPath(m.sha256)}>{m.name}</Link>), t('、', ', '))}</p></details>}
     <TestTable tests={tests} />
   </>
 }
@@ -245,22 +250,22 @@ const difference = (m: TrainedModel, s: Strength) => {
 
 /** What the models score on positions they never learned from. In brackets: the model they started from. */
 export function TestTable({ tests }: { tests: Test[] }) {
-  const columns = Object.keys(METRIC).flatMap(metric => unique(tests.filter(t => t.metric === metric), t => t.dataset).map(t => ({ metric, dataset: t.dataset }))), models = unique(tests.map(t => t.model), m => m.id), [shown, more] = useFirst(models, 10)
-  if (!tests.length) return <><h3>测试集指标</h3><p className="muted">无测试集记录。</p></>
+  const columns = Object.keys(METRIC).flatMap(metric => unique(tests.filter(x => x.metric === metric), x => x.dataset).map(x => ({ metric, dataset: x.dataset }))), models = unique(tests.map(x => x.model), m => m.id), [shown, more] = useFirst(models, 10)
+  if (!tests.length) return <><h3>{t('测试集指标', 'Test-set metrics')}</h3><p className="muted">{t('无测试集记录。', 'No test-set records.')}</p></>
   const write = (metric: string, v: number) => (METRIC[metric][1] === 'share' ? `${percent(v)}%` : v.toPrecision(3)), sets = [...new Set(columns.map(c => c.dataset))]
-  return <><h3>测试集指标<small>{[sets.length === 1 && say(SET, sets[0]), tests.some(t => t.before !== null) && '括号内为初始化模型', '各训练的测试集不完全相同，跨训练比较以对弈评测为准'].filter(Boolean).join('；')}</small></h3>
-    <table><thead><tr><th>模型</th>{columns.map(c => <th key={c.metric + c.dataset}>{METRIC[c.metric][0]}{sets.length > 1 && <small>{say(SET, c.dataset)}</small>}</th>)}</tr></thead>
-      <tbody>{shown.map(m => <tr key={m.id}><td><Link to={modelPath(m.id)}>{m.name}</Link></td>{columns.map(c => { const t = tests.find(x => x.model.id === m.id && x.metric === c.metric && x.dataset === c.dataset); return <td key={c.metric + c.dataset} className="figure">{t ? <>{write(c.metric, t.value)}{t.before !== null && <span className="muted"> ({write(c.metric, t.before)})</span>}</> : '—'}</td> })}</tr>)}</tbody></table>{more}</>
+  return <><h3>{t('测试集指标', 'Test-set metrics')}<small>{[sets.length === 1 && say(SET, sets[0]), tests.some(x => x.before !== null) && t('括号内为初始化模型', 'in brackets: the initial model'), t('各训练的测试集不完全相同，跨训练比较以对弈评测为准', 'the test sets of the trainings are not all the same; compare across trainings by the evaluation games')].filter(Boolean).join(t('；', '; '))}</small></h3>
+    <table><thead><tr><th>{t('模型', 'Model')}</th>{columns.map(c => <th key={c.metric + c.dataset}>{METRIC[c.metric][0]}{sets.length > 1 && <small>{say(SET, c.dataset)}</small>}</th>)}</tr></thead>
+      <tbody>{shown.map(m => <tr key={m.id}><td><Link to={modelPath(m.id)}>{m.name}</Link></td>{columns.map(c => { const found = tests.find(x => x.model.id === m.id && x.metric === c.metric && x.dataset === c.dataset); return <td key={c.metric + c.dataset} className="figure">{found ? <>{write(c.metric, found.value)}{found.before !== null && <span className="muted"> ({write(c.metric, found.before)})</span>}</> : '—'}</td> })}</tr>)}</tbody></table>{more}</>
 }
 
 // ---- 6 what is happening now
 
 /** How far a run is, and when it should be done at the speed it has now. */
 export function ProgressLine({ p }: { p: Progress | null }) {
-  if (!p) return <span className="muted">暂无进度数据</span>
+  if (!p) return <span className="muted">{t('暂无进度数据', 'No progress data yet')}</span>
   const unit = say(UNIT, p.unit), left = p.total && p.per_second ? (p.total - p.done) / p.per_second : null, old = Date.now() / 1000 - p.updated
-  return <span className="progress">{p.total ? <><progress max={p.total} value={p.done} aria-label="进度" /> {count(p.done)} / {count(p.total)} {unit}（{Math.floor((100 * p.done) / p.total)}%）</> : `${count(p.done)} ${unit}`}
-    {left !== null && left > 0 && ` · 预计剩余 ${seconds(left)}`}<small>{old < 90 ? '刚刚更新' : `${seconds(old)}前更新`}</small></span>
+  return <span className="progress">{p.total ? <><progress max={p.total} value={p.done} aria-label={t('进度', 'Progress')} /> {count(p.done)} / {count(p.total)} {unit}{t('（', ' (')}{Math.floor((100 * p.done) / p.total)}%{t('）', ')')}</> : `${count(p.done)} ${unit}`}
+    {left !== null && left > 0 && t(` · 预计剩余 ${seconds(left)}`, ` · about ${seconds(left)} left`)}<small>{old < 90 ? t('刚刚更新', 'updated just now') : t(`${seconds(old)}前更新`, `updated ${seconds(old)} ago`)}</small></span>
 }
 
 export function Running({ runs }: { runs: RunLine[] }) {
@@ -272,14 +277,14 @@ export function Running({ runs }: { runs: RunLine[] }) {
     load(); const timer = setInterval(load, 15_000)
     return () => clearInterval(timer)
   }, [busy])
-  if (!busy) return <p className="muted">当前无运行中任务。</p>
-  const parts = machine ? ([['GPU 利用率', machine.gpu], ['显存', machine.gpu_memory], ['CPU', machine.cpu], ['内存', machine.memory]] as const).filter(x => x[1] !== null) : []
-  return <><ul className="runs">{runs.map(r => <li key={r.id} className="run"><div className="line"><RunStatus run={r} /><Link to={runPath(r.id)}>{r.name}</Link>{r.started && <small>启动于 {time(r.started)}</small>}</div><ProgressLine p={r.progress} /></li>)}</ul>
-    {parts.length > 0 && <p>训练服务器负载：{parts.map(([name, v]) => `${name} ${Math.round(v!)}%`).join(' · ')}</p>}</>
+  if (!busy) return <p className="muted">{t('当前无运行中任务。', 'No runs are going on now.')}</p>
+  const parts = machine ? ([[t('GPU 利用率', 'GPU use'), machine.gpu], [t('显存', 'GPU memory'), machine.gpu_memory], ['CPU', machine.cpu], [t('内存', 'memory'), machine.memory]] as const).filter(x => x[1] !== null) : []
+  return <><ul className="runs">{runs.map(r => <li key={r.id} className="run"><div className="line"><RunStatus run={r} /><Link to={runPath(r.id)}>{r.name}</Link>{r.started && <small>{t('启动于 ', 'started ')}{time(r.started)}</small>}</div><ProgressLine p={r.progress} /></li>)}</ul>
+    {parts.length > 0 && <p>{t('训练服务器负载：', 'Load of the training machine: ')}{parts.map(([name, v]) => `${name} ${Math.round(v!)}%`).join(' · ')}</p>}</>
 }
 export function statusTile(active: RunLine[], all: RunLine[]): Tile {
   const by = Object.entries(STATUS).map(([id, name]) => [name, all.filter(r => r.status === id).length] as const).filter(x => x[1]), counts = by.map(([name, n]) => `${n} ${name}`).join(' · ')
   if (active.length === 1) return { value: <RunStatus run={active[0]} />, note: <><ProgressLine p={active[0].progress} />{all.length > 1 && <div>{counts}</div>}</> }
-  if (active.length) return { value: `${active.length} 个任务运行中`, note: counts }
-  return all.length === 1 ? { value: by[0]?.[0] ?? '—', note: all[0].finished ? `结束于 ${time(all[0].finished)}` : undefined } : { value: '无运行中任务', note: counts }
+  if (active.length) return { value: t(`${active.length} 个任务运行中`, `${active.length} runs going on`), note: counts }
+  return all.length === 1 ? { value: by[0]?.[0] ?? '—', note: all[0].finished ? t(`结束于 ${time(all[0].finished)}`, `ended ${time(all[0].finished)}`) : undefined } : { value: t('无运行中任务', 'Nothing running'), note: counts }
 }
