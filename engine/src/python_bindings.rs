@@ -14,6 +14,7 @@ use crate::model::{
 use crate::rule::RuleEngine as RustRuleEngine;
 use crate::topology::Topology as RustTopology;
 use crate::calculation;
+use crate::minimax;
 use crate::search;
 use crate::error::RuleError as RustRuleError;
 
@@ -446,7 +447,7 @@ impl PySearchBatch {
     }
 
     /// Root statistics: ids, prior (float64 bytes, empty if terminal), visits, value_sum (float64 bytes),
-    /// value, terminal, gumbel (float64 bytes), node_count and the per-root counters.
+    /// value, terminal, gumbel (float64 bytes), weight (float64 bytes) and order of the actions, node_count and the per-root counters.
     fn root<'py>(&self, py: Python<'py>, index: usize) -> PyResult<Bound<'py, PyDict>> {
         let tree = self.inner.trees.get(index).ok_or_else(|| PyValueError::new_err("Root index out of range"))?;
         let r = tree.root();
@@ -458,6 +459,9 @@ impl PySearchBatch {
         d.set_item("value", if r.terminal || r.expanded { Some(r.value) } else { None })?;
         d.set_item("terminal", r.terminal)?;
         d.set_item("gumbel", PyBytes::new(py, &f64_bytes(&tree.gumbel)))?;
+        let (weight, order) = self.inner.decision(index);
+        d.set_item("weight", PyBytes::new(py, &f64_bytes(&weight)))?;
+        d.set_item("order", order)?;
         d.set_item("node_count", tree.nodes.len())?;
         let c = &tree.counts;
         let stats = PyDict::new(py);
@@ -488,6 +492,12 @@ fn search_inputs<'py>(py: Python<'py>, state: &PyRawState) -> PyResult<Bound<'py
     d.set_item("path_raw", search::path_raw(&state.inner, &engine).ok().map(|r| (r[0], r[1], r[2], r[3])))?;
     d.set_item("ids", ids)?;
     Ok(d)
+}
+
+/// Minimax: every legal move (action id) with its exact value for the player to move, in the engine's order.
+#[pyfunction]
+fn minimax_values(py: Python<'_>, state: &PyRawState, depth: u32) -> Vec<(usize, f64)> {
+    py.allow_threads(|| minimax::move_values(&state.inner, depth, &RustRuleEngine::standard()))
 }
 
 /// numpy-compatible pairwise float64 sum used by the search (exposed for equivalence tests).
@@ -524,6 +534,7 @@ pub fn quoridor_engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRuleEngine>()?;
     m.add_class::<PySearchBatch>()?;
     m.add_function(wrap_pyfunction!(search_inputs, m)?)?;
+    m.add_function(wrap_pyfunction!(minimax_values, m)?)?;
     m.add_function(wrap_pyfunction!(pairwise_sum, m)?)?;
     m.add_function(wrap_pyfunction!(considered_visits, m)?)?;
 

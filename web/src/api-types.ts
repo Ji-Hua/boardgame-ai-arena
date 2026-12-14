@@ -73,6 +73,74 @@ export interface paths {
         patch: operations["edit_experiment_api_experiments__experiment__patch"];
         trace?: never;
     };
+    "/api/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game List */
+        get: operations["game_list_api_games_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/games/{game}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game Detail */
+        get: operations["game_detail_api_games__game__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/games/{game}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game Review */
+        get: operations["game_review_api_games__game__review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/games/{game}/thoughts/{ply}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game Thoughts */
+        get: operations["game_thoughts_api_games__game__thoughts__ply__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/machine": {
         parameters: {
             query?: never;
@@ -116,6 +184,23 @@ export interface paths {
         };
         /** Model Detail */
         get: operations["model_detail_api_models__model__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Player List */
+        get: operations["player_list_api_players_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -263,6 +348,22 @@ export interface components {
             /** Verdict */
             verdict?: ("effective" | "ineffective" | "pending") | null;
         };
+        /**
+         * Candidate
+         * @description rank: from 1 in the order of preference. See Thought in server/play/think.py.
+         */
+        Candidate: {
+            /** Move */
+            move: number;
+            /** Rank */
+            rank: number;
+            /** Score */
+            score: number | null;
+            /** Share */
+            share: number | null;
+            /** Win */
+            win: number | null;
+        };
         /** CardEdit */
         CardEdit: {
             /** Fate */
@@ -347,6 +448,24 @@ export interface components {
             seconds: number | null;
             /** Weight */
             weight: number;
+        };
+        /**
+         * Defeat
+         * @description Where the loser lost the game. worst: the ply of its biggest mistake, None if no single move was one. behind: after so many
+         *     moves its chance was below one half for good, None if it always was. start: its chance after the opening.
+         */
+        Defeat: {
+            /** Behind */
+            behind: number | null;
+            /**
+             * Player
+             * @enum {integer}
+             */
+            player: 1 | 2;
+            /** Start */
+            start: number;
+            /** Worst */
+            worst: number | null;
         };
         /**
          * Difference
@@ -520,10 +639,126 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** GameDetail */
+        GameDetail: {
+            /** Blunder */
+            blunder: number;
+            /** Book */
+            book: string | null;
+            /** Ending */
+            ending: string;
+            evaluation: components["schemas"]["Link"] | null;
+            /** Id */
+            id: string;
+            judge: components["schemas"]["Judge"];
+            /** Mistake */
+            mistake: number;
+            /** Moves */
+            moves: number[];
+            /** Opening */
+            opening: number;
+            /** Played */
+            played: number | null;
+            /** Players */
+            players: components["schemas"]["GamePlayer"][];
+            /** Positions */
+            positions: components["schemas"]["Position"][];
+            /** References */
+            references: components["schemas"]["GamePlayer"][];
+            /** Winner */
+            winner: number;
+        };
+        /**
+         * GameLine
+         * @description outcome: from the side of the model or player the list is about. worst: the ply of the loser's biggest mistake, once the game is reviewed.
+         */
+        GameLine: {
+            /** Ending */
+            ending: string;
+            evaluation: components["schemas"]["Link"] | null;
+            /** Id */
+            id: string;
+            /** Opening */
+            opening: number | null;
+            /** Outcome */
+            outcome: ("win" | "draw" | "loss") | null;
+            /** Played */
+            played: number | null;
+            /** Players */
+            players: components["schemas"]["GamePlayer"][];
+            /** Plies */
+            plies: number;
+            /** Reviewed */
+            reviewed: boolean;
+            /** Winner */
+            winner: number;
+            /** Worst */
+            worst: number | null;
+        };
+        /** GameList */
+        GameList: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Games */
+            games: components["schemas"]["GameLine"][];
+            /** Page */
+            page: number;
+            /** Pages */
+            pages: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * GamePlayer
+         * @description id None: a person, or a player without any other game.
+         */
+        GamePlayer: {
+            /** Id */
+            id: number | null;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Judge
+         * @description Who reviews the games: PUCT with this many simulations, and more (deep) where the chance to win fell.
+         */
+        Judge: {
+            /** Deep */
+            deep: number;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Simulations */
+            simulations: number;
+        };
+        /**
+         * Judged
+         * @description chance: player 1's chance to win. rank and loss belong to the move that was played here; loss: the chance after the best
+         *     other move minus the chance after this one.
+         */
+        Judged: {
+            /** Chance */
+            chance: number;
+            /** Loss */
+            loss: number | null;
+            /** Moves */
+            moves: components["schemas"]["Candidate"][];
+            /** Ply */
+            ply: number;
+            /** Rank */
+            rank: number | null;
+            /** Simulations */
+            simulations: number;
         };
         /** Layer */
         Layer: {
@@ -653,6 +888,44 @@ export interface components {
             title: string;
         };
         /**
+         * Play
+         * @description How well one side played, by the judge. loss: chance lost per move; agreement: share of moves the judge would play too.
+         */
+        Play: {
+            /** Agreement */
+            agreement: number;
+            /** Blunders */
+            blunders: number;
+            /** Loss */
+            loss: number;
+            /** Mistakes */
+            mistakes: number;
+            /** Moves */
+            moves: number;
+        };
+        /** PlayerLine */
+        PlayerLine: {
+            /** Elo */
+            elo: number | null;
+            /** Games */
+            games: number;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "minimax" | "greedy" | "random";
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Search */
+            search: string | null;
+            /** Simulations */
+            simulations: number | null;
+        };
+        /**
          * Point
          * @description One rated way of playing one model, with everything it can be drawn against.
          */
@@ -689,6 +962,25 @@ export interface components {
             points: components["schemas"]["Point"][];
             /** Setup */
             setup: string | null;
+        };
+        /**
+         * Position
+         * @description Squares and walls are the numbers of the moves that lead there (server/play/rules.py).
+         */
+        Position: {
+            /** Paths */
+            paths: (number | null)[];
+            /** Pawns */
+            pawns: number[];
+            /** Stock */
+            stock: number[];
+            /**
+             * Turn
+             * @enum {integer}
+             */
+            turn: 1 | 2;
+            /** Walls */
+            walls: number[];
         };
         /** Progress */
         Progress: {
@@ -773,6 +1065,16 @@ export interface components {
             /** Purpose */
             purpose: string;
             result: components["schemas"]["Rate"];
+        };
+        /** Review */
+        Review: {
+            /** Complete */
+            complete: boolean;
+            defeat: components["schemas"]["Defeat"] | null;
+            /** Positions */
+            positions: components["schemas"]["Judged"][];
+            /** Sides */
+            sides: components["schemas"]["Play"][];
         };
         /** Route */
         Route: {
@@ -961,6 +1263,24 @@ export interface components {
             positions: number | null;
             /** Value */
             value: number;
+        };
+        /**
+         * Thoughts
+         * @description kind: what the numbers are. policy: share only; puct, gumbel: share and win; q, steps: score.
+         */
+        Thoughts: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "policy" | "puct" | "gumbel" | "q" | "steps";
+            /** Moves */
+            moves: components["schemas"]["Candidate"][];
+            player: components["schemas"]["Link"];
+            /** Rank */
+            rank: number | null;
+            /** Value */
+            value: number | null;
         };
         /** Timing */
         Timing: {
@@ -1349,6 +1669,141 @@ export interface operations {
             };
         };
     };
+    game_list_api_games_get: {
+        parameters: {
+            query?: {
+                people?: boolean;
+                model?: string | null;
+                player?: number | null;
+                opponent?: number | null;
+                evaluation?: string | null;
+                result?: ("win" | "draw" | "loss") | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    game_detail_api_games__game__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    game_review_api_games__game__review_get: {
+        parameters: {
+            query?: {
+                quick?: boolean;
+            };
+            header?: never;
+            path: {
+                game: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    game_thoughts_api_games__game__thoughts__ply__get: {
+        parameters: {
+            query: {
+                player: number;
+            };
+            header?: never;
+            path: {
+                game: string;
+                ply: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thoughts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     training_machine_api_machine_get: {
         parameters: {
             query?: never;
@@ -1416,6 +1871,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    player_list_api_players_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLine"][];
                 };
             };
         };

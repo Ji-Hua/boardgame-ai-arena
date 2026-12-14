@@ -1,6 +1,7 @@
 pub mod rule_engine;
 pub mod game_manager;
 pub mod search;
+pub mod minimax;
 
 // Re-export rule_engine submodules at crate root for backward compatibility.
 pub use rule_engine::topology;

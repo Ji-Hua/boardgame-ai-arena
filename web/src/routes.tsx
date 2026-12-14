@@ -2,12 +2,14 @@ import { isRouteErrorResponse, Link, NavLink, Outlet, useNavigation, useRouteErr
 import { ApiError } from './api'
 import * as experiment from './pages/Experiment'
 import * as experiments from './pages/Experiments'
+import * as game from './pages/Game'
+import * as games from './pages/Games'
 import * as home from './pages/Home'
 import * as model from './pages/Model'
 import * as models from './pages/Models'
 import * as run from './pages/Run'
 
-/** Until their replacements exist, these two open the old website. */
+/** Until its replacement exists, playing opens the old website. */
 const OLD = 'http://192.168.68.102:8790'
 
 function Frame() {
@@ -16,7 +18,7 @@ function Frame() {
     <>
       <nav className="site" aria-label="主导航">
         <Link className="brand" to="/">QUORIDOR<i>LAB</i></Link><NavLink to="/" end>首页</NavLink><NavLink to="/experiments">实验</NavLink><NavLink to="/models">模型</NavLink>
-        <a href={`${OLD}/matches`} target="_blank" rel="noreferrer">复盘（旧站）</a><a href={`${OLD}/play`} target="_blank" rel="noreferrer">对战（旧站）</a>
+        <NavLink to="/games">复盘</NavLink><a href={`${OLD}/play`} target="_blank" rel="noreferrer">对战（旧站）</a>
         <span className={busy ? 'busy on' : 'busy'} role="status">{busy ? '加载中…' : ''}</span>
       </nav>
       <Outlet />
@@ -42,6 +44,7 @@ export const routes: RouteObject[] = [{
     children: [
       { index: true, ...home }, { path: 'models', ...models }, { path: 'models/:sha', ...model },
       { path: 'experiments', ...experiments }, { path: 'experiments/:id', ...experiment }, { path: 'runs/*', ...run },
+      { path: 'games', ...games }, { path: 'games/:id', ...game },
       { path: '*', loader: () => { throw new Response('', { status: 404 }) } },
     ],
   }],

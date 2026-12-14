@@ -112,8 +112,9 @@ CARDS = [
     dict(model='w5big', title='N2 · ResNet 20×192', route='big', comparison=N2, note='参数量为 15×128 的 2.6 倍，数据相同，无进一步提升：当前瓶颈为数据量。数据集 N4 由其对弈生成。'),
     dict(model='w6a', title='N3 · ResNet 15×128', route='big', comparison=N3, note='N3 由 w4a 标注。'),
     dict(model='w6b', title='仅用 N1–N3', route='big', comparison=N3, note='仅使用 N1、N2、N3，剔除小网络时期数据。数据量减半，强度不变。'),
-    dict(model='w7big', title='N4 · ResNet 20×192', route='big', comparison=N4, note='训练已完成，尚无对弈评测。'),
-    dict(model='w8a', title='N4 · ResNet 15×128', route='big', comparison=N4, note='训练已完成，尚无对弈评测。'),
+    dict(model='w7big', title='N3 · ResNet 20×192', route='big', comparison=N3, note='数据集 R3、R4、N1–N3，网络规模 20×192。训练已完成；据实验报告，无搜索强度与 15×128 相当。'),
+    dict(model='w8a', title='N4 · ResNet 15×128', route='big', comparison=N4, note='导入的是第 12 个 epoch 的中间权重，无对弈评测。据实验报告，最终权重无搜索对 D2 胜率 78.2%。'),
+    dict(model='w8big', title='N4 · ResNet 20×192', route='big', comparison=N4, note='全部数据集 R3、R4、N1–N4，ResNet 20×192。据实验报告，gate-v4 验收（各 600 局）无搜索对 D2 胜率 76.8%，对 D3 65.2%。'),
 ]
 
 # Checks of the old platform, not attempts to get stronger.
@@ -146,7 +147,7 @@ BRANCHES = {
     N1: ('w1b-val-best', None, '加入由 518e + PUCT 400 标注的大网络对局后，强度显著提升。'),
     N2: ('w3a', None, '单轮提升未达到显著水平；加权采样与更大的网络无额外收益。'),
     N3: ('w4a', None, '由 w4a 标注的数据带来显著提升；剔除小网络时期数据后强度不变。'),
-    N4: ('w6a', None, None),
+    N4: ('w6a', 'effective', '加入 w5big 对弈、w4a 标注的 11.5 万个局面后，无搜索对 D2 胜率由 73.9% 升至 78.6%（15×128）与 81.8%（20×192）：开发开局 1,400 局，误差约 ±2.5，数据取自实验报告，棋局未导入。'),
 }
 
 # experiment -> title, question, conclusion

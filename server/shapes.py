@@ -469,3 +469,135 @@ class Status(BaseModel):
     active: list[RunLine]
     synced: float | None
     sync_error: str | None
+
+class PlayerLine(BaseModel):
+    id: int
+    name: str
+    kind: Literal['model', 'minimax', 'greedy', 'random']
+    model: str | None
+    search: str | None
+    simulations: int | None
+    elo: float | None
+    games: int
+
+
+class GamePlayer(BaseModel):
+    """id None: a person, or a player without any other game."""
+    id: int | None
+    name: str
+    model: str | None
+
+
+class GameLine(BaseModel):
+    """outcome: from the side of the model or player the list is about. worst: the ply of the loser's biggest mistake, once the game is reviewed."""
+    id: str
+    players: list[GamePlayer]
+    winner: int
+    ending: str
+    plies: int
+    opening: int | None
+    evaluation: Link | None
+    played: float | None
+    outcome: Literal['win', 'draw', 'loss'] | None
+    reviewed: bool
+    worst: int | None
+
+
+class GameList(BaseModel):
+    games: list[GameLine]
+    total: int
+    counts: dict[str, int]
+    page: int
+    pages: int
+
+
+class Position(BaseModel):
+    """Squares and walls are the numbers of the moves that lead there (server/play/rules.py)."""
+    turn: Literal[1, 2]
+    pawns: list[int]
+    walls: list[int]
+    stock: list[int]
+    paths: list[int | None]
+
+
+class Game(BaseModel):
+    """opening: how many of the moves the opening book prescribed."""
+    id: str
+    players: list[GamePlayer]
+    winner: int
+    ending: str
+    opening: int
+    book: str | None
+    evaluation: Link | None
+    played: float | None
+    moves: list[int]
+
+
+class Judge(BaseModel):
+    """Who reviews the games: PUCT with this many simulations, and more (deep) where the chance to win fell."""
+    model: str
+    name: str
+    simulations: int
+    deep: int
+
+
+class GameDetail(Game):
+    positions: list[Position]        # before the first move and after every move
+    judge: Judge
+    references: list[GamePlayer]     # fixed programs that can be asked about a position as well
+    mistake: float
+    blunder: float
+
+
+class Candidate(BaseModel):
+    """rank: from 1 in the order of preference. See Thought in server/play/think.py."""
+    move: int
+    rank: int
+    share: float | None
+    win: float | None
+    score: float | None
+
+
+class Judged(BaseModel):
+    """chance: player 1's chance to win. rank and loss belong to the move that was played here; loss: the chance after the best
+    other move minus the chance after this one."""
+    ply: int
+    chance: float
+    simulations: int
+    moves: list[Candidate]
+    rank: int | None
+    loss: float | None
+
+
+class Play(BaseModel):
+    """How well one side played, by the judge. loss: chance lost per move; agreement: share of moves the judge would play too."""
+    moves: int
+    loss: float
+    agreement: float
+    mistakes: int
+    blunders: int
+
+
+class Defeat(BaseModel):
+    """Where the loser lost the game. worst: the ply of its biggest mistake, None if no single move was one. behind: after so many
+    moves its chance was below one half for good, None if it always was. start: its chance after the opening."""
+    player: Literal[1, 2]
+    worst: int | None
+    behind: int | None
+    start: float
+
+
+class Review(BaseModel):
+    complete: bool                   # False: only the first look, the doubtful positions are not searched deeper yet
+    positions: list[Judged]
+    sides: list[Play]
+    defeat: Defeat | None            # None: a draw
+
+
+class Thoughts(BaseModel):
+    """kind: what the numbers are. policy: share only; puct, gumbel: share and win; q, steps: score."""
+    player: Link
+    kind: Literal['policy', 'puct', 'gumbel', 'q', 'steps']
+    value: float | None
+    moves: list[Candidate]
+    rank: int | None

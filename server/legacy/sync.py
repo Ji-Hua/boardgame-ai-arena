@@ -29,6 +29,8 @@ KINDS = {'train_dqn': 'training', 'train_cnn_experiment': 'training', 'run_arena
 OLD_STATUS = {'FINISHED': 'succeeded', 'FAILED': 'failed', None: 'unknown'}
 ACTIVE = ('queued', 'preparing', 'running')
 
+UNKNOWN = 'played in an evaluation but is in no old catalogue'
+
 
 class Sync:
     def __init__(self, db, old=OLD, imports=IMPORTS):
@@ -109,7 +111,7 @@ class Sync:
 
     def models(self):
         for sha, m in self.model_records().items():
-            if self.record.has('models', 'sha256', sha):
+            if self.db.execute("SELECT 1 FROM models WHERE sha256 = ? AND path != ''", (sha,)).fetchone():
                 continue
             paths = ' '.join(str(r.get(k) or '') for r in m['records'] for k in ('training_run', 'source_path'))
             jobs = [r['training_job'] for r in m['records'] if r.get('training_job')] + re.findall(r'/jobs/runs/([^/ ]+)', paths)
@@ -134,20 +136,32 @@ class Sync:
                               architecture=m['architecture'], parameters=meta.get('model_config.param_count'), input=meta.get('observation_version'),
                               output=m['output'], trained=read.timestamp(meta.get('created_at')), details=json.dumps(meta, sort_keys=True), source='old')
 
+    def side_weights(self):
+        """The weights of the side experiments. w8big was finished after they were copied and came through the platform, in its
+        format; the report (quoridor-bignet-20261213.md) gives its command: that of w8a with the larger network."""
+        files, catalogue = read.load(self.imports / 'side-weights.json'), self.old / f'catalog-{read.BIG}.json'
+        like = next((w for w in files if w['file'] == 'bignet/models/w8a.pt'), None)
+        for m in read.load(catalogue)['models'] if like and catalogue.is_file() else []:
+            if m['id'] == 'bignet-w8big':
+                path, c = Path(m['checkpoint']), m['metadata']['model_config']
+                files.append(like | dict(file='bignet/models/w8big.pt', path=str(path), sha256=m['sha256'], bytes=path.stat().st_size if path.exists() else None, arch='res20x192',
+                                         parameters=c['param_count'], config=like['config'] | dict(arch='res20x192'), epoch=20, modified=read.timestamp(m['metadata']['created_at'])))
+        return files
+
     def side(self):
         """The capacity study and the big-network experiments -> {the name their files use: SHA-256}."""
         self.record.experiment(read.STUDY, source='side')
         self.record.experiment(read.BIG, source='side')
         names = dict(read.KNOWN)
         # The final weights come before '-best', so that where both are one file the plain name is the main one.
-        for w in sorted(read.load(self.imports / 'side-weights.json'), key=lambda w: (w['file'].removesuffix('.pt').removesuffix('-best'), w['file'].endswith('-best.pt'))):
+        for w in sorted(self.side_weights(), key=lambda w: (w['file'].removesuffix('.pt').removesuffix('-best'), w['file'].endswith('-best.pt'))):
             stem, big = Path(w['file']).stem, w['file'].startswith('bignet/')
             experiment, base = (read.BIG, stem.removesuffix('-best')) if big else (read.STUDY, stem)
             run = f'{experiment}/{base}'
             if not self.record.has('runs', 'id', run):
                 self.record.run(run, experiment_id=experiment, name=base, kind='training', status='succeeded', finished=w['modified'],
                                 config=json.dumps(w['config']) if w['config'] else None, source='side')
-            self.record.model(w['sha256'], [stem if big else 'capacity ' + stem], run_id=run, experiment_id=experiment, path=str(self.imports / w['file']),
+            self.record.model(w['sha256'], [stem if big else 'capacity ' + stem], run_id=run, experiment_id=experiment, path=w.get('path') or str(self.imports / w['file']),
                               bytes=w['bytes'], architecture=w['arch'] or re.sub('-pool$', '', stem), parameters=w['parameters'],
                               input='dqn_obs_cnn_v2', output='policy_logits', trained=w['modified'],
                               details=json.dumps({k: w[k] for k in ('config', 'epoch') if w[k] is not None}), source='side')
@@ -202,12 +216,12 @@ class Sync:
             if record:
                 found[run['id']] = record
         logs = self.imports / 'bignet/logs'
-        files = [*logs.glob('*.log'), self.imports / 'capacity/run.log', self.imports / 'side-weights.json'] if logs.is_dir() else []
+        files = [*logs.glob('*.log'), self.imports / 'capacity/run.log', self.imports / 'side-weights.json', self.old / f'catalog-{read.BIG}.json'] if logs.is_dir() else []
         if files and not self.unchanged('side origins', f'{origins.VERSION} {max(p.stat().st_mtime_ns for p in files if p.exists())}'):
             for d in origins.generated(logs, weights):
                 self.record.dataset(d.pop('id'), d.pop('recipe'), experiment_id=read.BIG, **d)
             trained = origins.big_logs(logs)
-            for w in read.load(self.imports / 'side-weights.json'):
+            for w in self.side_weights():
                 name = Path(w['file']).stem.removesuffix('-best')
                 if w['file'].startswith('bignet/') and w['config']:
                     found[f'{read.BIG}/{name}'] = origins.big(name, w['config'], trained.get(name))
@@ -305,7 +319,7 @@ class Sync:
             for a in m['roster']['agents']:
                 player = read.arena_player(a)
                 if player['model'] and not self.record.has('models', 'sha256', player['model']):
-                    self.note('model', player['model'], 'played in an evaluation but is in no old catalogue')
+                    self.note('model', player['model'], UNKNOWN)
                     self.record.model(player['model'], [player['model'][:8]], path='', source='old')
                 ids[a['id']] = self.record.player(player)
             with ProcessPoolExecutor(workers) as pool:
@@ -384,6 +398,7 @@ def run(db, old=OLD, imports=IMPORTS, workers=3):
         weights = sync.side()
         sync.origins(weights)
         sync.active_evaluations()
+        db.execute("DELETE FROM import_notes WHERE kind = 'model' AND detail = ? AND item IN (SELECT sha256 FROM models WHERE path != '')", (UNKNOWN,))
         sync.parameters()
         sync.cards()
         sync.timings()

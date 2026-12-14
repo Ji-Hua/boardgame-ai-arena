@@ -112,6 +112,61 @@
     "title": "BranchEdit",
     "type": "object"
    },
+   "Candidate": {
+    "description": "rank: from 1 in the order of preference. See Thought in server/play/think.py.",
+    "properties": {
+     "move": {
+      "title": "Move",
+      "type": "integer"
+     },
+     "rank": {
+      "title": "Rank",
+      "type": "integer"
+     },
+     "score": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Score"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "win": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Win"
+     }
+    },
+    "required": [
+     "move",
+     "rank",
+     "share",
+     "win",
+     "score"
+    ],
+    "title": "Candidate",
+    "type": "object"
+   },
    "CardEdit": {
     "properties": {
      "fate": {
@@ -421,6 +476,53 @@
      "recipe"
     ],
     "title": "Dataset",
+    "type": "object"
+   },
+   "Defeat": {
+    "description": "Where the loser lost the game. worst: the ply of its biggest mistake, None if no single move was one. behind: after so many\nmoves its chance was below one half for good, None if it always was. start: its chance after the opening.",
+    "properties": {
+     "behind": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Behind"
+     },
+     "player": {
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Player",
+      "type": "integer"
+     },
+     "start": {
+      "title": "Start",
+      "type": "number"
+     },
+     "worst": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Worst"
+     }
+    },
+    "required": [
+     "player",
+     "worst",
+     "behind",
+     "start"
+    ],
+    "title": "Defeat",
     "type": "object"
    },
    "Difference": {
@@ -1049,6 +1151,298 @@
     "title": "FixedPoint",
     "type": "object"
    },
+   "GameDetail": {
+    "properties": {
+     "blunder": {
+      "title": "Blunder",
+      "type": "number"
+     },
+     "book": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Book"
+     },
+     "ending": {
+      "title": "Ending",
+      "type": "string"
+     },
+     "evaluation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "judge": {
+      "$ref": "#/components/schemas/Judge"
+     },
+     "mistake": {
+      "title": "Mistake",
+      "type": "number"
+     },
+     "moves": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Moves",
+      "type": "array"
+     },
+     "opening": {
+      "title": "Opening",
+      "type": "integer"
+     },
+     "played": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Played"
+     },
+     "players": {
+      "items": {
+       "$ref": "#/components/schemas/GamePlayer"
+      },
+      "title": "Players",
+      "type": "array"
+     },
+     "positions": {
+      "items": {
+       "$ref": "#/components/schemas/Position"
+      },
+      "title": "Positions",
+      "type": "array"
+     },
+     "references": {
+      "items": {
+       "$ref": "#/components/schemas/GamePlayer"
+      },
+      "title": "References",
+      "type": "array"
+     },
+     "winner": {
+      "title": "Winner",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "players",
+     "winner",
+     "ending",
+     "opening",
+     "book",
+     "evaluation",
+     "played",
+     "moves",
+     "positions",
+     "judge",
+     "references",
+     "mistake",
+     "blunder"
+    ],
+    "title": "GameDetail",
+    "type": "object"
+   },
+   "GameLine": {
+    "description": "outcome: from the side of the model or player the list is about. worst: the ply of the loser's biggest mistake, once the game is reviewed.",
+    "properties": {
+     "ending": {
+      "title": "Ending",
+      "type": "string"
+     },
+     "evaluation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "opening": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Opening"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "enum": [
+         "win",
+         "draw",
+         "loss"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Outcome"
+     },
+     "played": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Played"
+     },
+     "players": {
+      "items": {
+       "$ref": "#/components/schemas/GamePlayer"
+      },
+      "title": "Players",
+      "type": "array"
+     },
+     "plies": {
+      "title": "Plies",
+      "type": "integer"
+     },
+     "reviewed": {
+      "title": "Reviewed",
+      "type": "boolean"
+     },
+     "winner": {
+      "title": "Winner",
+      "type": "integer"
+     },
+     "worst": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Worst"
+     }
+    },
+    "required": [
+     "id",
+     "players",
+     "winner",
+     "ending",
+     "plies",
+     "opening",
+     "evaluation",
+     "played",
+     "outcome",
+     "reviewed",
+     "worst"
+    ],
+    "title": "GameLine",
+    "type": "object"
+   },
+   "GameList": {
+    "properties": {
+     "counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Counts",
+      "type": "object"
+     },
+     "games": {
+      "items": {
+       "$ref": "#/components/schemas/GameLine"
+      },
+      "title": "Games",
+      "type": "array"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "pages": {
+      "title": "Pages",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "games",
+     "total",
+     "counts",
+     "page",
+     "pages"
+    ],
+    "title": "GameList",
+    "type": "object"
+   },
+   "GamePlayer": {
+    "description": "id None: a person, or a player without any other game.",
+    "properties": {
+     "id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "model"
+    ],
+    "title": "GamePlayer",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -1060,6 +1454,91 @@
      }
     },
     "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "Judge": {
+    "description": "Who reviews the games: PUCT with this many simulations, and more (deep) where the chance to win fell.",
+    "properties": {
+     "deep": {
+      "title": "Deep",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "simulations": {
+      "title": "Simulations",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "model",
+     "name",
+     "simulations",
+     "deep"
+    ],
+    "title": "Judge",
+    "type": "object"
+   },
+   "Judged": {
+    "description": "chance: player 1's chance to win. rank and loss belong to the move that was played here; loss: the chance after the best\nother move minus the chance after this one.",
+    "properties": {
+     "chance": {
+      "title": "Chance",
+      "type": "number"
+     },
+     "loss": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Loss"
+     },
+     "moves": {
+      "items": {
+       "$ref": "#/components/schemas/Candidate"
+      },
+      "title": "Moves",
+      "type": "array"
+     },
+     "ply": {
+      "title": "Ply",
+      "type": "integer"
+     },
+     "rank": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rank"
+     },
+     "simulations": {
+      "title": "Simulations",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ply",
+     "chance",
+     "simulations",
+     "moves",
+     "rank",
+     "loss"
+    ],
+    "title": "Judged",
     "type": "object"
    },
    "Layer": {
@@ -1576,6 +2055,122 @@
     "title": "NetworkUse",
     "type": "object"
    },
+   "Play": {
+    "description": "How well one side played, by the judge. loss: chance lost per move; agreement: share of moves the judge would play too.",
+    "properties": {
+     "agreement": {
+      "title": "Agreement",
+      "type": "number"
+     },
+     "blunders": {
+      "title": "Blunders",
+      "type": "integer"
+     },
+     "loss": {
+      "title": "Loss",
+      "type": "number"
+     },
+     "mistakes": {
+      "title": "Mistakes",
+      "type": "integer"
+     },
+     "moves": {
+      "title": "Moves",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "moves",
+     "loss",
+     "agreement",
+     "mistakes",
+     "blunders"
+    ],
+    "title": "Play",
+    "type": "object"
+   },
+   "PlayerLine": {
+    "properties": {
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "games": {
+      "title": "Games",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "model",
+       "minimax",
+       "greedy",
+       "random"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "model",
+     "search",
+     "simulations",
+     "elo",
+     "games"
+    ],
+    "title": "PlayerLine",
+    "type": "object"
+   },
    "Point": {
     "description": "One rated way of playing one model, with everything it can be drawn against.",
     "properties": {
@@ -1734,6 +2329,63 @@
      "setup"
     ],
     "title": "Points",
+    "type": "object"
+   },
+   "Position": {
+    "description": "Squares and walls are the numbers of the moves that lead there (server/play/rules.py).",
+    "properties": {
+     "paths": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Paths",
+      "type": "array"
+     },
+     "pawns": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Pawns",
+      "type": "array"
+     },
+     "stock": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Stock",
+      "type": "array"
+     },
+     "turn": {
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Turn",
+      "type": "integer"
+     },
+     "walls": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Walls",
+      "type": "array"
+     }
+    },
+    "required": [
+     "turn",
+     "pawns",
+     "walls",
+     "stock",
+     "paths"
+    ],
+    "title": "Position",
     "type": "object"
    },
    "Progress": {
@@ -1999,6 +2651,46 @@
      "result"
     ],
     "title": "ResultLine",
+    "type": "object"
+   },
+   "Review": {
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "defeat": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Defeat"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "positions": {
+      "items": {
+       "$ref": "#/components/schemas/Judged"
+      },
+      "title": "Positions",
+      "type": "array"
+     },
+     "sides": {
+      "items": {
+       "$ref": "#/components/schemas/Play"
+      },
+      "title": "Sides",
+      "type": "array"
+     }
+    },
+    "required": [
+     "complete",
+     "positions",
+     "sides",
+     "defeat"
+    ],
+    "title": "Review",
     "type": "object"
    },
    "Route": {
@@ -2702,6 +3394,63 @@
      "positions"
     ],
     "title": "Test",
+    "type": "object"
+   },
+   "Thoughts": {
+    "description": "kind: what the numbers are. policy: share only; puct, gumbel: share and win; q, steps: score.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "policy",
+       "puct",
+       "gumbel",
+       "q",
+       "steps"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "moves": {
+      "items": {
+       "$ref": "#/components/schemas/Candidate"
+      },
+      "title": "Moves",
+      "type": "array"
+     },
+     "player": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "rank": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rank"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "player",
+     "kind",
+     "value",
+     "moves",
+     "rank"
+    ],
+    "title": "Thoughts",
     "type": "object"
    },
    "Timing": {
@@ -3839,6 +4588,286 @@
     "summary": "Edit Experiment"
    }
   },
+  "/api/games": {
+   "get": {
+    "operationId": "game_list_api_games_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "people",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "People",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model"
+      }
+     },
+     {
+      "in": "query",
+      "name": "player",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Player"
+      }
+     },
+     {
+      "in": "query",
+      "name": "opponent",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Opponent"
+      }
+     },
+     {
+      "in": "query",
+      "name": "evaluation",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Evaluation"
+      }
+     },
+     {
+      "in": "query",
+      "name": "result",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "win",
+          "draw",
+          "loss"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Result"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "title": "Page",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GameList"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Game List"
+   }
+  },
+  "/api/games/{game}": {
+   "get": {
+    "operationId": "game_detail_api_games__game__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "game",
+      "required": true,
+      "schema": {
+       "title": "Game",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GameDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Game Detail"
+   }
+  },
+  "/api/games/{game}/review": {
+   "get": {
+    "operationId": "game_review_api_games__game__review_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "game",
+      "required": true,
+      "schema": {
+       "title": "Game",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "quick",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Quick",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Review"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Game Review"
+   }
+  },
+  "/api/games/{game}/thoughts/{ply}": {
+   "get": {
+    "operationId": "game_thoughts_api_games__game__thoughts__ply__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "game",
+      "required": true,
+      "schema": {
+       "title": "Game",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "ply",
+      "required": true,
+      "schema": {
+       "title": "Ply",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "player",
+      "required": true,
+      "schema": {
+       "title": "Player",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Thoughts"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Game Thoughts"
+   }
+  },
   "/api/machine": {
    "get": {
     "operationId": "training_machine_api_machine_get",
@@ -3912,6 +4941,28 @@
      }
     },
     "summary": "Model Detail"
+   }
+  },
+  "/api/players": {
+   "get": {
+    "operationId": "player_list_api_players_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PlayerLine"
+         },
+         "title": "Response Player List Api Players Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Player List"
    }
   },
   "/api/points": {

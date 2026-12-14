@@ -42,6 +42,13 @@ and after that has proved itself the result returns to GitHub as one pull reques
 - The website uses the technical terms of the field (行为克隆, 监督目标, 访问次数分布, Top-1 一致率), never a paraphrase in
   everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`.
 - A network is described layer by layer only if its layers add up to the recorded number of parameters.
+- A game is reviewed by one fixed strong player, the *judge* (`server/play/review.py`): PUCT 400 on every position, then PUCT
+  1600 wherever the chance to win jumps, until no jump is left that was not searched deeply. Without the second look a model
+  that is its own judge would never make a mistake. What a move lost is the chance after the best other move minus the chance
+  after the move itself, the latter from the search of the next position; from 10 points on it is a mistake, from 20 a
+  serious one. The page names the loser's biggest mistake and the move after which its chance stayed below one half.
+- The judge is not perfect: against a player that is stronger than it, its verdict is only a hint, and the page says so.
+- Any recorded player can be asked what it thinks of a position. It answers as it plays, with its own network and search.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
 ### Where things are
@@ -52,16 +59,30 @@ and after that has proved itself the result returns to GitHub as one pull reques
 | `server/db.py` | opening the database, migrations, transactions, one snapshot a day (7 kept) |
 | `server/record.py` | the only code that writes records: the import, the website and later the training worker use it |
 | `server/networks.py` | the layers of a network, worked out from what is kept with a model |
+| `server/play/` | playing strength: `rules.py` positions and moves by the Rust engine, `nets.py` every network from its file alone, `think.py` what a player thinks of a position, `review.py` the judge, `worker.py` the processes that compute |
 | `server/machine.py` | how busy the training machine is, from the monitoring |
 | `server/rating.py` | everything computed from games: results, ratings, scores per opening |
 | `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer |
 | `server/app.py` | the web addresses; serves the built website too |
 | `server/legacy/` | everything that knows the old system; removed as a whole after the switch |
-| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go, for the whole or a part of it; `branches.tsx`: branches, their routes and verdicts |
+| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go, for the whole or a part of it; `branches.tsx`: branches, their routes and verdicts; `Board.tsx`, `Track.tsx`, `moves.ts`: the board, the charts over the moves of a game and the names of moves |
 | `deploy/lab/` | the container on Dev, port 8890 |
 
 A changed answer shape: edit `server/shapes.py`, run `python -m server.openapi` and `npm run api-types --workspace web`;
 the website then no longer compiles where it does not fit.
+
+The server needs the engine and PyTorch in its environment as well:
+
+```sh
+uv pip install --python .venv/bin/python maturin==1.9.6
+uv pip install --python .venv/bin/python torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+(cd engine && VIRTUAL_ENV=$PWD/../.venv ../.venv/bin/maturin develop --uv --release)   # again after a change in engine/
+```
+
+`server/play` was compared with the old code on 2026-12-13: all 213 models gave the same outputs on 12 positions (relative
+difference at most 4e-6), 77 the same PUCT trees, Minimax and Greedy the same moves; and every player without search or with
+PUCT that was checked chose the moves it had really played. Gumbel players agreed in about three of four moves, because
+their evaluations added random noise to the root.
 
 ### Release
 
@@ -93,13 +114,13 @@ The final PR follows after a week of use without going back to the old site.
 | 2 | experiments and runs with curves and settings | projects, experiments, training, arena pages | done |
 | 2b | six questions per experiment and run; models as list, tree and scatter plot | | done |
 | 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
-| 3 | review page | replay, lab | next |
-| 4 | play (home is done) | old website and its services | |
+| 3 | review page: games, the judge, what any player thinks | | done |
+| 4 | play (home is done) | old website and its services, with replay and lab | next |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
 
-Not carried over: the promotion panel. It was used once, for a drill (`promotions.jsonl`); which model is strongest now
-follows from the results.
+Not carried over: the lab's pictures of activations, weights and gradients, and the promotion panel. The latter was used
+once, for a drill (`promotions.jsonl`); which model is strongest now follows from the results.
 
 For step 5: changes are accepted only from the website's own address, which is enough for text; starting jobs needs a
 fixed list of allowed host names as well.

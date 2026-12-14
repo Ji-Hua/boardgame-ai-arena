@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -15,9 +16,10 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from . import db as database, machine
 from .paths import DATABASE
+from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, Machine, ModelDetail, Points, Ranking, RunDetail, RunLine, Series, Status, Tree
-from .views import experiments, models, runs, tree
+from .shapes import BranchEdit, CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, ModelDetail, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
+from .views import experiments, games, models, runs, tree
 
 log = logging.getLogger('lab')
 WEB = Path(__file__).resolve().parents[1] / 'web/dist'
@@ -49,7 +51,7 @@ class OldSystem:
 
 def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS', '0')), web=WEB):
     database.writer(path).close()  # creates or upgrades the database before the first request
-    old = OldSystem(path, sync_every)
+    old, work = OldSystem(path, sync_every), Worker()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -57,6 +59,7 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
             threading.Thread(target=old.loop, daemon=True, name='old-system').start()
         yield
         old.stop.set()
+        work.close()
 
     app = FastAPI(title='Quoridor lab', lifespan=lifespan, docs_url='/api/docs', openapi_url='/api/openapi.json', redoc_url=None)
     app.add_middleware(GZipMiddleware, minimum_size=2000)
@@ -170,6 +173,30 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/runs/{run:path}')  # the side experiments' ids contain a slash
     def run_detail(run: str, db=Depends(read)) -> RunDetail:
         return found(runs.detail(db, run))
+
+    @app.get('/api/players')
+    def player_list(db=Depends(read)) -> list[PlayerLine]:
+        return games.players(db)
+
+    @app.get('/api/games')
+    def game_list(people: bool = False, model: str | None = None, player: int | None = None, opponent: int | None = None, evaluation: str | None = None,
+                  result: Literal['win', 'draw', 'loss'] | None = None, page: int = 1, db=Depends(read)) -> GameList:
+        return games.with_people(db) if people else games.listing(db, model, player, opponent, evaluation, result, page)
+
+    @app.get('/api/games/{game}')
+    def game_detail(game: str, db=Depends(read)) -> GameDetail:
+        return found(games.detail(db, game))
+
+    @app.get('/api/games/{game}/review')
+    def game_review(game: str, quick: bool = False, db=Depends(read)) -> Review:
+        return found(games.reviewed(db, path, work, game, quick))
+
+    @app.get('/api/games/{game}/thoughts/{ply}')
+    def game_thoughts(game: str, ply: int, player: int, db=Depends(read)) -> Thoughts:
+        try:
+            return games.thoughts(db, work, game, ply, player)
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
 
     @app.get('/api/{rest:path}', include_in_schema=False)
     def unknown(rest: str):
