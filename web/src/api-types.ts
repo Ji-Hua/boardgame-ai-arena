@@ -379,6 +379,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roadmap/directions/{direction}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Roadmap Direction */
+        get: operations["roadmap_direction_api_roadmap_directions__direction__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roadmap/models/{model}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Roadmap Model */
+        get: operations["roadmap_model_api_roadmap_models__model__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -764,6 +798,21 @@ export interface components {
              */
             verdict: "better" | "worse" | "equivalent" | "unclear";
         };
+        /**
+         * DirectionDetail
+         * @description Everything about one direction, the same for every direction.
+         */
+        DirectionDetail: {
+            /** Charts */
+            charts: components["schemas"]["Chart"][];
+            direction: components["schemas"]["MapDirection"];
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+            /** Runs */
+            runs: components["schemas"]["RunFact"][];
+            source: components["schemas"]["Link"] | null;
+            target: components["schemas"]["Link"] | null;
+        };
         /** Evaluation */
         Evaluation: {
             /** Book */
@@ -924,6 +973,8 @@ export interface components {
         Fact: {
             /** Label */
             label: string;
+            /** Link */
+            link?: string | null;
             /** Value */
             value: string;
         };
@@ -1147,6 +1198,45 @@ export interface components {
             memory: number | null;
         };
         /**
+         * MapDirection
+         * @description A branch of the roadmap: a direction of experiment from one model, to the model it led to.
+         */
+        MapDirection: {
+            /** Id */
+            id: string;
+            /** Source */
+            source: string | null;
+            /** Summary */
+            summary: string;
+            /** Target */
+            target: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "works" | "dead" | "open";
+        };
+        /**
+         * MapModel
+         * @description A node of the roadmap. replaced: a direction from it led to a better model.
+         */
+        MapModel: {
+            /** Elo */
+            elo: number | null;
+            /** Family */
+            family: string | null;
+            /** Name */
+            name: string;
+            /** Replaced */
+            replaced: boolean;
+            /** Sha256 */
+            sha256: string;
+            /** Stage */
+            stage: number;
+        };
+        /**
          * Match
          * @description A game of a person on this website. legal: the person's moves now, empty while the opponent is to move or the game is over.
          *     before: the position before the last move. value: the opponent's own chance to win after its last move. ending None: still going.
@@ -1244,6 +1334,24 @@ export interface components {
             sha256: string;
             /** Trained */
             trained: number | null;
+        };
+        /**
+         * ModelSheet
+         * @description Everything about one model, the same for every model.
+         */
+        ModelSheet: {
+            came: components["schemas"]["MapDirection"] | null;
+            /** Charts */
+            charts: components["schemas"]["Chart"][];
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+            /** Games */
+            games: components["schemas"]["GameLine"][];
+            model: components["schemas"]["Link"];
+            /** Summary */
+            summary: string;
+            /** Total */
+            total: number;
         };
         /** Network */
         Network: {
@@ -1529,45 +1637,14 @@ export interface components {
             /** Sides */
             sides: components["schemas"]["Play"][];
         };
-        /**
-         * RoadModel
-         * @description A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced.
-         */
-        RoadModel: {
-            against: components["schemas"]["Link"] | null;
-            /** Charts */
-            charts: components["schemas"]["Chart"][];
-            /** Facts */
-            facts: components["schemas"]["Fact"][];
-            model: components["schemas"]["Link"];
-        };
-        /**
-         * RoadNode
-         * @description One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it.
-         */
-        RoadNode: {
-            /** Charts */
-            charts: components["schemas"]["Chart"][];
-            /** Conclusion */
-            conclusion: string;
-            /** Id */
-            id: string;
-            /** Models */
-            models: components["schemas"]["RoadModel"][];
-            /** Parent */
-            parent: string | null;
-            /** Title */
-            title: string;
-            /**
-             * Verdict
-             * @enum {string}
-             */
-            verdict: "dead" | "works" | "stub";
-        };
         /** Roadmap */
         Roadmap: {
-            /** Nodes */
-            nodes: components["schemas"]["RoadNode"][];
+            /** Directions */
+            directions: components["schemas"]["MapDirection"][];
+            /** Models */
+            models: components["schemas"]["MapModel"][];
+            /** Stages */
+            stages: string[];
         };
         /** Route */
         Route: {
@@ -1616,6 +1693,20 @@ export interface components {
             /** Tests */
             tests: components["schemas"]["Test"][];
             training: components["schemas"]["Training"] | null;
+        };
+        /** RunFact */
+        RunFact: {
+            /** Checked */
+            checked: number | null;
+            /** Games */
+            games: number | null;
+            /** Network */
+            network: string | null;
+            /** Parameters */
+            parameters: number | null;
+            run: components["schemas"]["Link"];
+            /** Wins */
+            wins: number | null;
         };
         /** RunLine */
         RunLine: {
@@ -2718,6 +2809,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Roadmap"];
+                };
+            };
+        };
+    };
+    roadmap_direction_api_roadmap_directions__direction__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                direction: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    roadmap_model_api_roadmap_models__model__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSheet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

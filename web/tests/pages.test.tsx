@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, Roadmap, RunDetail, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
+import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, DirectionDetail, ModelSheet, Roadmap, RunDetail, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
 import { routes } from '../src/routes'
 import { budgets, progress } from '../src/ui/EloProgress'
 
@@ -340,50 +340,34 @@ test('an unknown address and a broken service are told apart', async () => {
   await screen.findByText('数据读取失败')
 })
 
-test('the home page is the front of the tree: the goals and where they were reached, the strongest node, the latest branches', async () => {
-  const hit = { card: 'b', model: { id: 'b'.padEnd(64, '0'), name: 'b' }, player: 'b', search: null, simulations: null, wins: 461, games: 600, rate: 461 / 600, low: 0.73, ms: 44, when: 1e9 }
-  const tree: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' ? { ...c, marks: ['best-direct', 'goal:direct-d2'] } : c)),
-    branches: [branch('b', ['b'], ['e'], { title: '加入数据集 N4', conclusion: '首次达成目标', when: 2e9 })],
-    goals: [{ id: 'direct-d2', title: '无搜索胜 Minimax D2', about: '胜率 ≥ 70%', opponent: 'D2', book: 'gate-v4-d2d3', line: 0.7, limit: null, first: hit, best: hit, reached: 1 },
-      { id: 'time-d3', title: '等时击败 Minimax D3', about: '', opponent: 'D3', book: 'gate-v4-d2d3', line: 0.5, limit: 400, first: null, best: null, reached: 0 }] }
-  open('/', { status: { version: 'x', models: 1, games: 1, runs: 1, active: [], synced: null, sync_error: null }, tree })
-  const goal = (await screen.findByText(/无搜索胜 Minimax D2/)).closest('section')!
-  expect(within(goal).getByText('卡 b').getAttribute('href')).toBe('/models?view=tree&model=b')
-  expect(goal.textContent).toContain('461 / 600 局')
-  expect(screen.getByText(/等时击败/).closest('section')!.textContent).toContain('尚未达成')
-  expect(screen.getAllByRole('link', { name: '卡 b' }).length).toBeGreaterThan(1) // also the strongest
-  expect(screen.getByRole('link', { name: '加入数据集 N4' })).toBeTruthy()
-})
-
-test('a model page says where the model is in the tree, and its lineage is the tree’s', async () => {
-  const tree: Tree = { ...family, branches: [branch('教师', ['b'], ['e'], { title: '教师对照' })] }
-  const detail = { ...model('b'), sha256: 'b', names: ['b'], path: '/m/b.pt', input: null, output: null, run: null, parent: null, children: [], strengths: [], seats: [], change: null, results: [], network: null, training: null, tests: [] }
-  open('/models/b', { 'models/b': detail, tree })
-  expect(await screen.findByRole('heading', { level: 1, name: '卡 b' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: '教师对照' })).toBeTruthy()
-  const from = screen.getAllByRole('link', { name: '卡 a' })[0]
-  expect(from.getAttribute('href')).toBe('/models?view=tree&model=a')
-  expect(screen.getByText(/蒸馏教师/)).toBeTruthy()
-  expect(screen.getByText('+160')).toBeTruthy()
-})
-
-test('the roadmap: every step says what came of it, and a chosen step shows the evidence and its models', async () => {
-  const rate = (label: string, value: number, extra: object = {}) => ({ label, value, low: value - 0.05, high: value + 0.05, wins: value * 200, games: 200, detail: null, note: null, group: null, link: { id: label, name: label }, ...extra })
-  const roadmap: Roadmap = { nodes: [
-    { id: 'mlp', parent: null, title: 'MLP + DQN', verdict: 'dead', conclusion: '赢不了随机走子', charts: [{ title: '各次训练', unit: 'rate', bars: Array.from({ length: 10 }, (_, i) => rate(`r${i}`, i / 100)), lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }], models: [] },
-    { id: 'cnn', parent: 'mlp', title: '改用 CNN', verdict: 'works', conclusion: '胜率从 6% 升到 65%', charts: [{ title: '相同训练下的胜率', unit: 'rate', bars: [rate('MLP', 0.06), rate('CNN', 0.65)], lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }],
-      models: [{ model: { id: 'c'.repeat(64), name: 'cnn_random_2k' }, against: { id: 'm'.repeat(64), name: 'mlp_stable' }, facts: [{ label: '算法', value: 'Double DQN' }],
-        charts: [{ title: '参数量', unit: 'count', bars: [rate('cnn_random_2k', 1438545, { low: null, high: null })], lines: [], reference: null, marks: [], axis: null, source: '来源：模型文件' }] }] },
-  ] }
-  const { router } = open('/roadmap', { roadmap })
-  await userEvent.click(await screen.findByRole('button', { name: /改用 CNN.*有效/ }))
-  expect(router.state.location.search).toBe('?step=cnn')
-  expect(screen.getByText('相同训练下的胜率')).toBeTruthy()
-  expect(screen.getByText('65%')).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: 'cnn_random_2k' }))
-  expect(router.state.location.search).toBe('?step=cnn&model=cnn_random_2k')
-  expect(screen.getByText('Double DQN')).toBeTruthy()
-  expect(screen.getByText('对照：mlp_stable')).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: /MLP \+ DQN.*不通/ }))
-  expect(screen.getByText('最高 9%')).toBeTruthy()
+test('the home page is the roadmap: models are tiles, directions the lines between them, and either opens the same panel for all of its kind', async () => {
+  const sha = (c: string) => c.repeat(64)
+  const map: Roadmap = { stages: ['DQN 强化学习'], models: [
+    { sha256: sha('a'), name: 'mlp_stable', family: 'mlp', elo: 533, stage: 0, replaced: true },
+    { sha256: sha('c'), name: 'cnn_random_2k', family: 'cnn', elo: 656, stage: 0, replaced: false }], directions: [
+    { id: 'dqn-mlp', source: null, target: 'mlp_stable', title: 'MLP + DQN', verdict: 'works', summary: '24 次训练' },
+    { id: 'mlp-wider', source: 'mlp_stable', target: null, title: '加大 MLP', verdict: 'dead', summary: '没有提高' },
+    { id: 'cnn', source: 'mlp_stable', target: 'cnn_random_2k', title: '改用 CNN', verdict: 'works', summary: '6% 升到 65%' }] }
+  const bar = (label: string, value: number) => ({ label, value, low: null, high: null, wins: null, games: null, detail: null, note: null, group: null, link: null })
+  const direction: DirectionDetail = { direction: map.directions[1], source: { id: sha('a'), name: 'mlp_stable' }, target: null, facts: [{ label: '训练', value: '3', link: null }],
+    charts: [{ title: '训练结束时对随机策略的胜率', unit: 'rate', bars: [bar('MLP 256×256', 0.05), bar('MLP 512×512', 0)], lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }],
+    runs: [{ run: { id: 'r1', name: 'dqn_mlp512x2_1k_001' }, network: 'MLP 512×512', parameters: 519889, games: 1000, wins: 0, checked: 100 }] }
+  const sheet: ModelSheet = { model: { id: sha('a'), name: 'mlp_stable' }, summary: 'Elo 533；胜不过 Random。', came: map.directions[0], facts: [{ label: '参数量', value: '19 万', link: null }], charts: [], total: 950,
+    games: [{ id: '7', players: [{ id: 1, name: 'mlp_stable', model: sha('a') }, { id: 2, name: 'Minimax D3', model: null }], winner: 2, ending: 'goal', plies: 40, opening: 1, evaluation: null, played: null, outcome: 'loss', reviewed: false, worst: null }] }
+  const { router } = open('/', { roadmap: map, 'roadmap/directions/mlp-wider': direction, 'roadmap/models/mlp_stable': sheet })
+  expect((await screen.findByRole('button', { name: 'cnn_random_2k' })).getAttribute('class')).toContain('best')
+  expect(screen.getByRole('button', { name: 'mlp_stable' }).getAttribute('class')).toContain('replaced')
+  expect(document.querySelectorAll('.direction.dead .end').length).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: '加大 MLP' }))
+  expect(router.state.location.search).toBe('?direction=mlp-wider')
+  expect(await screen.findByText('没有提高')).toBeTruthy()
+  expect(screen.getByText('✕ 不通')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'dqn_mlp512x2_1k_001' }).getAttribute('href')).toBe('/runs/r1')
+  await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'mlp_stable' }))
+  expect(router.state.location.search).toBe('?model=mlp_stable')
+  expect(await screen.findByText('Elo 533；胜不过 Random。')).toBeTruthy()
+  expect(screen.getByText('19 万')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /对 Minimax D3/ }).getAttribute('href')).toBe('/games/7')
+  await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+  expect(router.state.location.search).toBe('')
 })
