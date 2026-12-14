@@ -29,7 +29,7 @@ export function Component() {
   const set = (key: string, value: string | null) => setParams(p => { if (value === null) p.delete(key); else p.set(key, value); return p }, { replace: true })
   return (
     <Page title={run.name}>
-      <p className="line"><RunStatus run={run} /><span className="muted">{[KIND[run.kind], time(run.created), duration(run.started ?? run.created, run.finished)].filter(Boolean).join(' · ')}</span>
+      <p className="line"><RunStatus run={run} /><span className="muted">{[KIND[run.kind], time(run.created), duration(run.started, run.finished)].filter(Boolean).join(' · ')}</span>
         {run.experiment && <Link to={experimentPath(run.experiment.id)}>{run.experiment.name}</Link>}</p>
       {run.error && <p className="error">原因：{run.error}</p>}
       {run.question && <p>{run.question}</p>}
