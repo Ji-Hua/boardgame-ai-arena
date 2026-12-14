@@ -23,6 +23,16 @@ and after that has proved itself the result returns to GitHub as one pull reques
 - "Better", "worse" or "cannot tell" is decided by one rule (`server/compare.py`) on every page: against the same fixed
   opponent, opening by opening where that is more precise. A model is compared with its experiment's baseline, or else
   with the model it started from.
+- An experiment, a training and a model answer six questions in a fixed order: where the data comes from, what the model
+  is, how it was trained, how the training went, what came out, what is happening now. The answers are recorded as a
+  *recipe* (words and numbers, `Recipe` in `server/shapes.py`); a word the shapes do not know is an error, not a guess.
+- The model tree shows only recorded relations. A model hangs on the one whose weights it kept, or else on the teacher of
+  its newest data. Checkpoints, learning rates and seeds of one training share a card.
+- A card is crossed out when nothing was built on it and either another model of the same comparison is clearly better or
+  it is not better than the model it came from, both judged by the rule above; a new value head only by play with search.
+  A person can overrule this. Untested is not dropped. Titles, notes and marks are stored (`cards`); the import proposes
+  them once and never overwrites them.
+- A network is described layer by layer only if its layers add up to the recorded number of parameters.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
 ### Where things are
@@ -32,11 +42,13 @@ and after that has proved itself the result returns to GitHub as one pull reques
 | `server/migrations/` | the tables; numbered files, applied once and never edited afterwards |
 | `server/db.py` | opening the database, migrations, transactions, one snapshot a day (7 kept) |
 | `server/record.py` | the only code that writes records: the import, the website and later the training worker use it |
+| `server/networks.py` | the layers of a network, worked out from what is kept with a model |
+| `server/machine.py` | how busy the training machine is, from the monitoring |
 | `server/rating.py` | everything computed from games: results, ratings, scores per opening |
 | `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer |
 | `server/app.py` | the web addresses; serves the built website too |
 | `server/legacy/` | everything that knows the old system; removed as a whole after the switch |
-| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state |
+| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go |
 | `deploy/lab/` | the container on Dev, port 8890 |
 
 A changed answer shape: edit `server/shapes.py`, run `python -m server.openapi` and `npm run api-types --workspace web`;
@@ -51,7 +63,7 @@ deploy/lab/release.sh 1a2b3c4     # goes back to that version
 
 The old data root is mounted read only. While both systems run, the server copies new jobs, models, curves and games
 from the old one every ten minutes. Results of containers that the old system does not know (`bn-*`) come only with
-`server/legacy/fetch.sh`, by hand.
+`server/legacy/fetch.sh`, by hand; for the same reason the website cannot show that such a container is running.
 
 ## Ready to switch when
 
@@ -70,6 +82,7 @@ The final PR follows after a week of use without going back to the old site.
 | 0 | separate copy, database, import | | done |
 | 1 | models page | ladder, models | done |
 | 2 | experiments and runs with curves and settings | projects, experiments, training, arena pages | done |
+| 2b | six questions per experiment and run; models as list, tree and scatter plot | | done |
 | 3 | review page | replay, lab | next |
 | 4 | play (home is done) | old website and its services | |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
@@ -88,5 +101,12 @@ server/legacy/fetch.sh            # snapshots of the old API and the side experi
 python -m server.legacy.sync      # adds what is new; 25 s on an empty database, 0.1 s when nothing changed
 python -m server.legacy.check     # compares everything with the old system
 ```
+
+`legacy/origins.py` reads data, method and cost of an old training from the files it left (raise its `VERSION` after a
+change, then everything is read again); `legacy/cards.py` holds the first titles, notes and comparisons of the tree.
+
+The time for one move is measured once for every kind of network, on one CPU thread of Dev, so that all are comparable:
+`legacy/side_timings.py` says how. The result is `imports/timings.json`. Numbers that are almost zero count as zero there:
+an Intel CPU needs up to four times as long for them, and some old weights are full of them.
 
 Not imported: 3,200 games of one-off decision rules (listed in `import_notes`).
