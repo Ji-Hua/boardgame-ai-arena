@@ -611,6 +611,38 @@ def test_widened_networks_match_their_parent_and_round_trip_as_v2():
         widen_input(wide, 7)
 
 
+def test_a_tower_searches_recalibrates_and_diagnoses_like_every_other_policy(tmp_path):
+    from agent_system.analysis.neural import Runner
+    from agent_system.runtime.search import rust
+    torch.set_num_threads(1)
+    torch.manual_seed(5)
+    arch = {"source": "tower", "width": 4, "path": True}
+    net = CNNQNetwork(in_channels=11, cnn_channels=[4] * 3, dense_width=8, variant="tower", value_head=True, value_arch=arch)
+    net(torch.randn(16, 11, 9, 9))
+    net.eval()
+    path = tmp_path/'tower.pt'
+    save_checkpoint(path, net, model_arch='cnn', algorithm='alphazero_lite', eval_summary={'value_head_status': 'calibrated'})
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    parent = initialize(path, digest)
+    state = ENGINE.initial_state()
+    [python] = search_batch([state], TorchEvaluator(parent), SearchConfig(simulations=16), engine=ENGINE)
+    [fast] = rust.search_batch([state], TorchEvaluator(parent), SearchConfig(simulations=16))
+    assert python.action_id == fast.action_id and python.root.visits.tolist() == fast.root.visits.tolist()
+    _, logits, _, captured = Runner(str(path), digest).forward(state, layer='head.1')
+    assert logits.shape == (209,) and captured['head.1'].shape == (8,)
+    config = {'phase': 'calibration', 'parent_checkpoint': str(path), 'parent_sha256': digest, 'value_arch': arch,
+        'value_reset': True, 'calibration_greedy': False, 'batch_seed': 42, 'rollout_seed': 711, 'random_prefix_max': 4,
+        'max_plies': 8, 'search': {'simulations': 2}, 'temperature_plies': 2, 'games_per_batch': 5,
+        'calibration_epochs': 2, 'calibration_lr': .001, 'checkpoint_episodes': [10]}
+    output = tmp_path/'value'
+    output.mkdir()
+    cfg = TrainConfig(seed=42, episodes=10, model_arch='cnn', device='cpu', batch_size=4, lr=1e-4, grad_clip_norm=1.)
+    saved = []
+    result = train_alphazero(cfg, config, output, lambda p, r: saved.append(p))
+    assert result['actor_sha256'] == actor_hash(net)  # weights and BatchNorm statistics of the actor are untouched
+    assert load_checkpoint(saved[0]).network.value_arch == arch
+
+
 def test_value_round_recalibrates_a_distance_plane_student_under_a_fresh_head(tmp_path):
     """Value round of the value/policy alternation: a v2 (11-plane) student with a path-only head gets a new
     hidden + path head fitted on its own self-play games; its actor is unchanged and the old head is scored on

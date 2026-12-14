@@ -17,6 +17,12 @@ CNN architecture (cnn_model_v1):
     Flatten → Linear(64*81, 256) → ReLU → Linear(256, 209)
     Output → Q-values for all 209 actions
 
+Residual tower (CNN variant "tower"):
+    Input  → Conv2d 3x3 + BatchNorm, then one block per entry of ``cnn_channels`` (all the same width): two 3x3
+    convolutions with BatchNorm and a skip connection; every third block also reads the whole board (GlobalPool).
+    Policy → Conv2d(C, 32, 1) → Flatten → Linear(32*81, dense_width) → ReLU → Linear(dense_width, 209)
+    Value  → TowerValueHead on the same tower (``value_arch`` {"source": "tower", "width": N, "path": true}).
+
 Backward compatibility:
     The ``hidden_size`` constructor argument is preserved.  Passing
     ``hidden_size=N`` and no ``hidden_layers`` is equivalent to passing
@@ -64,7 +70,11 @@ DEFAULT_HIDDEN_SIZE: int = 256
 
 # Default CNN channel sizes: [conv1_out, conv2_out, conv3_out].
 CNN_DEFAULT_CHANNELS: list[int] = [32, 64, 64]
-CNN_VARIANTS: frozenset[str] = frozenset({"baseline", "deep", "resnet"})
+CNN_VARIANTS: frozenset[str] = frozenset({"baseline", "deep", "resnet", "tower"})
+
+# Fixed parts of the "tower" variant; a different value needs a new variant name, because checkpoints do not store them.
+TOWER_POOL_EVERY: int = 3
+TOWER_HEAD_CHANNELS: int = 32
 
 # CNN board dimensions (matches Quoridor 9×9 board).
 _CNN_BOARD_SIZE: int = 9
@@ -184,7 +194,54 @@ class ResidualCNNBlock(nn.Module):
         return self.activation(self.convs(obs) + self.skip(obs))
 
 
-VALUE_SOURCES = ("hidden", "conv", "none")
+class GlobalPool(nn.Module):
+    """Adds to every channel a bias computed from the means and maxima of all channels over the board, so that a 3x3
+    network can react to the far side of it."""
+
+    def __init__(self, channels: int) -> None:
+        super().__init__()
+        self.fc = nn.Linear(2 * channels, channels)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.fc(torch.cat((x.mean((2, 3)), x.amax((2, 3))), 1))[:, :, None, None]
+
+
+class TowerBlock(nn.Module):
+    """Two 3x3 convolutions with BatchNorm and a skip connection; ``pool`` adds GlobalPool between them."""
+
+    def __init__(self, channels: int, pool: bool) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(channels, channels, kernel_size=3, padding=1, bias=False)
+        self.norm1 = nn.BatchNorm2d(channels)
+        self.conv2 = nn.Conv2d(channels, channels, kernel_size=3, padding=1, bias=False)
+        self.norm2 = nn.BatchNorm2d(channels)
+        self.pool = GlobalPool(channels) if pool else None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        y = torch.relu(self.norm1(self.conv1(x)))
+        if self.pool is not None:
+            y = self.pool(y)
+        return torch.relu(x + self.norm2(self.conv2(y)))
+
+
+class ResidualTower(nn.Module):
+    """``trunk``: the shared residual blocks. ``policy``: their reduction to the policy head's input."""
+
+    def __init__(self, in_channels: int, widths: list[int]) -> None:
+        super().__init__()
+        if not widths or len(set(widths)) != 1:
+            raise ValueError("tower CNN needs one equal width per residual block")
+        width = widths[0]
+        self.trunk = nn.Sequential(
+            nn.Conv2d(in_channels, width, kernel_size=3, padding=1, bias=False), nn.BatchNorm2d(width), nn.ReLU(),
+            *[TowerBlock(width, pool=i % TOWER_POOL_EVERY == TOWER_POOL_EVERY - 1) for i in range(len(widths))])
+        self.policy = nn.Sequential(nn.Conv2d(width, TOWER_HEAD_CHANNELS, kernel_size=1), nn.ReLU())
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.policy(self.trunk(x))
+
+
+VALUE_SOURCES = ("hidden", "conv", "none", "tower")
 # Shortest-path features from the player to move (agent_system.runtime.search.puct.path_features).
 PATH_FEATURES = 6
 
@@ -192,7 +249,8 @@ PATH_FEATURES = 6
 def normalize_value_arch(arch: dict | None) -> dict | None:
     """None (original linear head) or {"source", "width"[, "path": True]} with width >= 1.
 
-    ``path`` appends the shortest-path features to the head's input; source "none" uses them alone.
+    ``path`` appends the shortest-path features to the head's input; source "none" uses them alone, source "tower"
+    (only for the CNN variant "tower") always reads them.
     """
     if arch is None:
         return None
@@ -207,6 +265,8 @@ def normalize_value_arch(arch: dict | None) -> dict | None:
     source = arch.get("source", "hidden")
     if source == "none" and not path:
         raise ValueError("value_arch source 'none' needs path features")
+    if source == "tower" and not path:
+        raise ValueError("value_arch source 'tower' needs path features")
     return {"source": source, "width": width, **({"path": True} if path else {})}
 
 
@@ -228,8 +288,31 @@ class PathValueHead(nn.Module):
         return self.mlp(x) + self.skip(x[:, -PATH_FEATURES:])
 
 
-def build_value_head(arch: dict | None, dense_width: int, flat_size: int) -> nn.Module:
+class TowerValueHead(nn.Module):
+    """The tower's value head: its output on all squares, per-channel means and maxima, and the path features."""
+
+    def __init__(self, channels: int, width: int) -> None:
+        super().__init__()
+        self.channels = channels
+        self.conv = nn.Sequential(nn.Conv2d(channels, TOWER_HEAD_CHANNELS, kernel_size=1), nn.ReLU())
+        self.mlp = nn.Sequential(
+            nn.Linear(TOWER_HEAD_CHANNELS * _CNN_BOARD_SIZE ** 2 + 2 * channels + PATH_FEATURES, width), nn.ReLU(),
+            nn.Linear(width, 1))
+        nn.init.zeros_(self.mlp[2].weight)
+        nn.init.zeros_(self.mlp[2].bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        board = x[:, :-PATH_FEATURES].reshape(len(x), self.channels, _CNN_BOARD_SIZE, _CNN_BOARD_SIZE)
+        return self.mlp(torch.cat((self.conv(board).flatten(1), board.mean((2, 3)), board.amax((2, 3)),
+                                   x[:, -PATH_FEATURES:]), 1))
+
+
+def build_value_head(arch: dict | None, dense_width: int, flat_size: int, tower_width: int | None = None) -> nn.Module:
     """Zero output layer: an untrained head predicts 0, never arbitrary leaf values."""
+    if arch is not None and arch["source"] == "tower":
+        if tower_width is None:
+            raise ValueError("value_arch source 'tower' needs the CNN variant 'tower'")
+        return TowerValueHead(tower_width, arch["width"])
     if arch is not None and arch.get("path"):
         return PathValueHead({"conv": flat_size, "hidden": dense_width, "none": 0}[arch["source"]], arch["width"])
     if arch is None:
@@ -245,7 +328,7 @@ def build_value_head(arch: dict | None, dense_width: int, flat_size: int) -> nn.
 
 
 def value_output_layer(head: nn.Module) -> nn.Linear:
-    if isinstance(head, PathValueHead):
+    if isinstance(head, (PathValueHead, TowerValueHead)):
         return head.mlp[-1]
     return head if isinstance(head, nn.Linear) else head[-1]
 
@@ -318,6 +401,11 @@ class CNNQNetwork(nn.Module):
                 conv_layers.append(nonlinearity())
                 ch = out_ch
             self.conv = nn.Sequential(*conv_layers)
+        elif variant == "tower":
+            if activation != "relu":
+                raise ValueError("tower CNN uses relu")
+            self.conv = ResidualTower(in_channels, self.cnn_channels)
+            ch = TOWER_HEAD_CHANNELS
         else:
             if len(self.cnn_channels) != 3:
                 raise ValueError(f"{variant} CNN requires three block widths")
@@ -348,7 +436,9 @@ class CNNQNetwork(nn.Module):
         # ``value_arch`` None keeps the original Linear(dense_width, 1) on the policy hidden layer;
         # {"source": "hidden" | "conv", "width": N} adds an MLP with N hidden units on that input.
         self.value_arch = normalize_value_arch(value_arch) if value_head else None
-        self.value_head = build_value_head(self.value_arch, dense_width, flat_size) if value_head else None
+        self.value_head = build_value_head(
+            self.value_arch, dense_width, flat_size,
+            self.cnn_channels[0] if variant == "tower" else None) if value_head else None
 
     def forward_policy_value(self, obs: torch.Tensor, path: torch.Tensor | None = None):
         """Policy logits and bounded outcome from the observation player's view.
@@ -361,10 +451,10 @@ class CNNQNetwork(nn.Module):
         x = obs.unsqueeze(0) if single else obs
         if single and path is not None:
             path = path.unsqueeze(0)
-        conv = self.conv(x).flatten(1)
+        conv, trunk = self._board_features(x)
         hidden = self.head[1](self.head[0](conv))
         policy = self.head[2](hidden)
-        value = self.value_head(self._value_input(conv, hidden, path)).squeeze(-1).tanh()
+        value = self.value_head(self._value_input(conv, hidden, path, trunk)).squeeze(-1).tanh()
         return (policy[0], value[0]) if single else (policy, value)
 
     @property
@@ -376,9 +466,16 @@ class CNNQNetwork(nn.Module):
         """Whether the value head also reads shortest-path features."""
         return bool((self.value_arch or {}).get("path"))
 
-    def _value_input(self, conv, hidden, path):
+    def _board_features(self, x):
+        """(the policy head's input, the tower's own output or None), both flattened."""
+        if self.variant != "tower":
+            return self.conv(x).flatten(1), None
+        trunk = self.conv.trunk(x)
+        return self.conv.policy(trunk).flatten(1), trunk.flatten(1)
+
+    def _value_input(self, conv, hidden, path, trunk=None):
         source = self.value_source
-        features = conv if source == "conv" else hidden if source == "hidden" else conv[:, :0]
+        features = {"conv": conv, "hidden": hidden, "tower": trunk}[source] if source != "none" else conv[:, :0]
         if not self.value_path:
             return features
         if path is None or path.shape != (len(features), PATH_FEATURES):
@@ -388,9 +485,9 @@ class CNNQNetwork(nn.Module):
 
     def value_features(self, obs: torch.Tensor, path: torch.Tensor | None = None) -> torch.Tensor:
         """The value head's input for a batch (actor layers, plus path features for path-aware heads)."""
-        conv = self.conv(obs).flatten(1)
+        conv, trunk = self._board_features(obs)
         hidden = self.head[1](self.head[0](conv)) if self.value_source == "hidden" else None
-        return self._value_input(conv, hidden, path)
+        return self._value_input(conv, hidden, path, trunk)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         """Compute Q-values for a single observation or a batch.
