@@ -62,16 +62,16 @@ Rules that follow:
 
 ### Plan
 
-| Step | What | Fixes |
-|---|---|---|
-| T1 | Import every side result: the w8big games on the development, final-test and acceptance openings; the final-test openings as their own acceptance book. Goals as records, with the node that first reached each. | home, ranking and tree name different strongest models; N4 says "unclear" while the report says +3 points; goal 1 appears nowhere |
-| T2 | One lineage: the model page takes its sources and descendants from the tree's edges, teachers and data included. Cards say what their numbers are compared with. Branches state their question. | the model page of w8big says "no source, nothing built on it" |
-| T3 | One selection across tree, list, scatter plot and strength over time; the place in the tree on every page. | choosing a node in one view is lost in the next |
-| T4 | Scatter plot as a slice: edges with their gain, the main line, the chosen branch; a point tells its card, experiment, branch, what changed and the gain; time as an axis. | no relation to the tree, no information about the models |
-| T5 | Ranking as a slice: card names, line of work, branch and parent of every model; group by line of work or branch. | a flat list of raw names |
-| T6 | Home as the front of the tree: goals and where they were reached, the strongest node, the latest branches and their verdicts, the open branches, what is running. | two tiles and four links |
-| T7 | Experiment page: the part of the tree and its branches first; data, network and search settings below as detail. Experiments overview: bookkeeping tiles move below. | bookkeeping as headline |
-| T8 | Review by question: the games of a node, its losses first, and the comparison with the node it came from. | 250,000 games in the order of their numbers |
+| Step | What | Fixes | State |
+|---|---|---|---|
+| T1 | Import every side result: the w8big games on the development, final-test and acceptance openings; the final-test openings as their own acceptance book. Goals as records, with the node that first reached each. | home, ranking and tree name different strongest models; N4 says "unclear" while the report says +3 points; goal 1 appears nowhere | done; the side results still come only when `server/legacy/fetch.sh` is run |
+| T2 | One lineage: the model page takes its sources and descendants from the tree's edges, teachers and data included. Cards say what their numbers are compared with. Branches state their question. | the model page of w8big says "no source, nothing built on it" | lineage done; branch questions and what card numbers compare with open |
+| T3 | One selection across tree, list, scatter plot and strength over time; the place in the tree on every page. | choosing a node in one view is lost in the next | tree, scatter plot, model page and ranking done; strength over time open |
+| T4 | Scatter plot as a slice: edges with their gain, the main line, the chosen branch; a point tells its card, experiment, branch, what changed and the gain; time as an axis. | no relation to the tree, no information about the models | done |
+| T5 | Ranking as a slice: card names, line of work, branch and parent of every model; group by line of work or branch. | a flat list of raw names | place in the tree done; grouping open |
+| T6 | Home as the front of the tree: goals and where they were reached, the strongest node, the latest branches and their verdicts, the open branches, what is running. | two tiles and four links | done |
+| T7 | Experiment page: the part of the tree and its branches first; data, network and search settings below as detail. Experiments overview: bookkeeping tiles move below. | bookkeeping as headline | overview done; experiment page open |
+| T8 | Review by question: the games of a node, its losses first, and the comparison with the node it came from. | 250,000 games in the order of their numbers | open |
 
 ## Design
 
@@ -201,7 +201,7 @@ The final PR follows after a week of use without going back to the old site.
 | 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
 | 3 | review page: games, the judge, what any player thinks | | done |
 | 4 | play (home is done) | old website and its services, with replay and lab | play done; removal next |
-| 4b | every view a slice of the tree (T1–T8 above) | | next |
+| 4b | every view a slice of the tree (T1–T8 above) | | T1, T4, T6 done; others in part |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
 
