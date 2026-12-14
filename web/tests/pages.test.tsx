@@ -20,7 +20,7 @@ const training = (lr: number): Training => ({ data: [games], cost: { seconds: 12
 const network: NetworkUse = { key: 'n', title: 'ResNet 15×128', family: 'residual', planes: 11, inputs: null, parameters: 5_700_114, models: [{ id: 'w6', name: 'w6' }], timings: [],
   layers: [{ kind: 'conv', text: '3×3, 11→128', parameters: 12_928 }, { kind: 'moves', text: '256→209', parameters: 53_713 }] }
 const experiment: ExperimentDetail = {
-  id: 'e', title: 'Big', question: 'Does size help?', conclusion: null, runs: 2, active: 0, failed: 1, incomplete: 0, models: 1, latest: 1, best: null, baseline: null, other: [], networks: [network],
+  id: 'e', title: 'Big', question: 'Does size help?', conclusion: null, texts: { title: 'Big', question: 'Does size help?' }, runs: 2, active: 0, failed: 1, incomplete: 0, models: 1, latest: 1, best: null, baseline: null, other: [], networks: [network],
   tests: [{ model: { id: 'w6', name: 'w6' }, dataset: 'held-out games', metric: 'top1', value: 0.846, before: 0.701, positions: 900 }],
   training: [{ ...line('new', { status: 'failed', error: 'ValueError: no parent' }), models: [], training: null }, { ...line('old'), training: training(0.001), models: [{ ...model('w6'), strengths: [player('w6', 0.74, { elo: 2059 })],
     change: { baseline: { id: 'b', name: 'base' }, differences: [{ opponent: 'D2', search: null, simulations: null, difference: 0.237, error: 0.037, openings: 544, paired: true, verdict: 'better' }] } }] }],
@@ -109,7 +109,7 @@ test('while something runs its state comes first, with the time that is left and
 })
 
 const played = (elo: number, extra: Partial<TreeResult> = {}): TreeResult => ({ search: null, simulations: null, elo, error: 20, ms: null, d2: null, d3: null, sets: [], ...extra })
-const card = (id: string, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: `卡 ${id}`, model: model(id), run: null, route: 'big', when: 1e9, parent: null, relation: null, sources: [], comparison: null, trains: 'policy',
+const card = (id: string, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: `卡 ${id}`, model: model(id), run: null, route: 'big', when: 1e9, parent: null, relation: null, sources: [], comparison: null, comparison_title: null, texts: {}, trains: 'policy',
   results: [played(1900)], greedy: null, fate: 'kept', reason: null, marks: [], mark: null, note: null, also: [], ...extra })
 const family: Tree = { routes: [{ id: 'big', title: '大网络', about: '' }], main: ['b', 'a'], opponents: [{ name: 'Minimax D2', elo: 1882, ms: null }], branches: [], seeds: [], cards: [card('a'),
   card('b', { parent: 'a', relation: 'teacher', sources: [{ card: 'a', name: 'a', relation: 'teacher' }], marks: ['best-direct'], results: [played(2060), played(2200, { search: 'puct', simulations: 100 })] }),
@@ -146,12 +146,14 @@ test('the bar above the tree and the tree move together', async () => {
 test('a card is changed from its details', async () => {
   const { calls } = open('/models?view=tree&model=b', { tree: family })
   await userEvent.click(await screen.findByRole('button', { name: '编辑' }))
-  await userEvent.type(screen.getByLabelText('标记'), '转折点')
+  await userEvent.type(screen.getByLabelText('标记（中文）'), '转折点')
+  await userEvent.type(screen.getByLabelText('标记（英文）'), 'turning point')
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { calls.push([url, init]); return new Response(JSON.stringify(family)) })
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull())
   const [url, init] = calls.find(([, i]) => i?.method === 'PATCH')!
-  expect([url, JSON.parse(init!.body as string)]).toEqual(['/api/tree/b', { title: '卡 b', note: null, mark: '转折点' }])
+  expect(url).toBe('/api/tree/b')
+  expect(JSON.parse(init!.body as string)).toMatchObject({ title: '卡 b', mark: '转折点', mark_en: 'turning point' })
 })
 
 test('the scatter plot leaves out what a point does not know, and a point opens its model', async () => {
@@ -167,10 +169,10 @@ test('the scatter plot leaves out what a point does not know, and a point opens 
   await waitFor(() => expect(router.state.location.pathname).toBe('/models/b'))
 })
 
-const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'improved', stated: false, decision: 'adopted', decided: false, evidence: [], conclusion: null, ...extra })
+const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'improved', stated: false, decision: 'adopted', decided: false, evidence: [], texts: {}, conclusion: null, ...extra })
 // b and c were compared: that branch belongs to two experiments. a and d stand alone.
-const branched: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' || c.id === 'c' ? { ...c, comparison: '教师对照' } : c)), branches: [
-  branch('a', ['a'], ['start']), branch('教师对照', ['b', 'c'], ['e', 'f'], { conclusion: 'b 更强', evidence: [
+const branched: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' || c.id === 'c' ? { ...c, comparison: '教师对照', comparison_title: '教师对照' } : c)), branches: [
+  branch('a', ['a'], ['start']), branch('教师对照', ['b', 'c'], ['e', 'f'], { conclusion: 'b 更强', texts: { conclusion: 'b 更强' }, evidence: [
     { card: 'b', against: 'a', opponent: 'D2', search: null, simulations: null, difference: 0.08, error: 0.03, openings: 544, paired: true, verdict: 'better', sets: ['daily'], changes: [{ what: 'data', before: null, after: 'N1' }, { what: 'lr', before: '0.001', after: '0.01' }] },
     { card: 'c', against: 'a', opponent: 'D2', search: null, simulations: null, difference: -0.05, error: 0.05, openings: 544, paired: true, verdict: 'unclear', sets: ['daily'], changes: null }] }),
   branch('d', ['d'], ['e'], { verdict: 'untested', decision: 'open' })] }
@@ -220,7 +222,8 @@ test('an experiment shows its part of the tree with the models around it, and a 
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() => expect(calls.some(([, i]) => i?.method === 'PATCH')).toBe(true))
   const [url, init] = calls.find(([, i]) => i?.method === 'PATCH')!
-  expect([decodeURIComponent(url), JSON.parse(init!.body as string)]).toEqual(['/api/branches/教师对照', { conclusion: 'b 更强', verdict: 'unclear', decision: 'stopped' }])
+  expect(decodeURIComponent(url)).toBe('/api/branches/教师对照')
+  expect(JSON.parse(init!.body as string)).toMatchObject({ conclusion: 'b 更强', verdict: 'unclear', decision: 'stopped' })
 })
 
 test('the dashboard and the list share the filters, and what needs attention sets them', async () => {
@@ -302,15 +305,15 @@ test('models are compared against a baseline that can be changed', async () => {
 test('a conclusion is saved, and a failure keeps the text', async () => {
   const { calls } = open('/experiments/e', { 'experiments/e': experiment })
   await userEvent.click(await screen.findByRole('button', { name: '添加' }))
-  await userEvent.type(screen.getByRole('textbox'), '有用')
+  await userEvent.type(screen.getByRole('textbox', { name: '中文' }), '有用')
   vi.stubGlobal('fetch', async () => new Response('{"detail":"locked"}', { status: 500 }))
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   expect((await screen.findByRole('alert')).textContent).toContain('locked')
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('有用')
+  expect((screen.getByRole('textbox', { name: '中文' }) as HTMLTextAreaElement).value).toBe('有用')
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { calls.push([url, init]); return new Response(JSON.stringify(url === '/api/tree' ? family : { ...experiment, conclusion: '有用' })) })
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   await screen.findByText('有用')
-  expect(calls.find(([, init]) => init?.method === 'PATCH')?.[1]?.body).toBe('{"conclusion":"有用"}')
+  expect(calls.find(([, init]) => init?.method === 'PATCH')?.[1]?.body).toBe('{"conclusion":"有用","conclusion_en":""}')
 })
 
 test('a run shows only the settings that differ from the run before it', async () => {

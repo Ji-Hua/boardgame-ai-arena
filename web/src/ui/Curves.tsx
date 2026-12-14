@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 import { metricTitle, split } from '../text'
+import { t } from '../lang'
 
 /** colour: 1 to 8, and dash: 0 to 3, for a line that also stands in other charts. */
 export interface Line { name: string; axis: string; points: [number, number][]; colour?: number; dash?: number }
 
 const W = 640, H = 236, LEFT = 52, BOTTOM = 40, TOP = 8, RIGHT = 8
-const AXIS: Record<string, [string, string]> = { epoch: ['轮', '训练轮次（epoch）'], episode: ['局', '训练对局数（episode）'], update: ['次更新', '参数更新次数（update）'], step: ['步', '训练步数（step）'] }
+/** unit of one point, and the axis in words */
+const AXIS = t<Record<string, [string, string]>>(
+  { epoch: ['轮', '训练轮次（epoch）'], episode: ['局', '训练对局数（episode）'], update: ['次更新', '参数更新次数（update）'], step: ['步', '训练步数（step）'] },
+  { epoch: ['epoch', 'training epochs'], episode: ['episode', 'training games (episodes)'], update: ['update', 'parameter updates'], step: ['step', 'training steps'] })
 const DASH = [undefined, '7 4', '2 4', '10 3 2 3']
 
 function ticks(low: number, high: number, n = 4) {
@@ -35,8 +39,8 @@ export function Curves({ metric, lines, named = lines.length > 1 }: { metric: st
   const [unit, axis] = AXIS[shown[0].axis] ?? [shown[0].axis, shown[0].axis], source = split(metric, shown[0].axis)
   return (
     <figure className="curves">
-      <figcaption>{metricTitle(metric)}{source && <span className="source">{source}</span>}{at !== null && <small> 第 {short(at)} {unit}</small>}</figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${metricTitle(metric)} 曲线，${source}，横轴：${axis}，${shown.length} 条`}
+      <figcaption>{metricTitle(metric)}{source && <span className="source">{source}</span>}{at !== null && <small>{t(` 第 ${short(at)} ${unit}`, ` ${unit} ${short(at)}`)}</small>}</figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t(`${metricTitle(metric)} 曲线，${source}，横轴：${axis}，${shown.length} 条`, `${metricTitle(metric)} curve, ${source}, horizontal: ${axis}, ${shown.length} lines`)}
         onPointerLeave={() => setAt(null)}
         onPointerMove={e => {
           const r = e.currentTarget.getBoundingClientRect(), v = box.x0 + (((e.clientX - r.left) / r.width) * W - LEFT) / (W - LEFT - RIGHT) * (box.x1 - box.x0)
@@ -51,7 +55,7 @@ export function Curves({ metric, lines, named = lines.length > 1 }: { metric: st
       </svg>
       {(named || at !== null) && (
         <ul className="legend">{shown.map((l, i) => <li key={l.name}>{l.dash ? <svg className={`dash ${colour(l, i)}`} width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" strokeDasharray={DASH[l.dash]} /></svg> : <i className={colour(l, i)} />}{l.name || metric}{at !== null && <b> {short(nearest(l, at)[1])}</b>}</li>)}
-          {lines.length > shown.length && <li>另有 {lines.length - shown.length} 条未绘制</li>}</ul>
+          {lines.length > shown.length && <li>{t(`另有 ${lines.length - shown.length} 条未绘制`, `${lines.length - shown.length} more not drawn`)}</li>}</ul>
       )}
     </figure>
   )

@@ -5,18 +5,25 @@ from collections import defaultdict
 import re
 
 from .. import compare, networks
+from ..lang import originals, say
 from ..shapes import Branch, Evidence, FixedPoint, Link, ModelLine, Point, Points, Reason, Route, Source, Tree, TreeCard, TreeResult
 from . import models, origins
 
-ROUTES = [Route(id=i, title=t, about=a) for i, t, a in (
-    ('mlp', 'MLP 强化学习', '随机初始化，DQN 训练'),
-    ('cnn', 'CNN 强化学习', '随机初始化，DQN 训练，后期引入示范数据'),
-    ('imitation', 'Minimax 行为克隆', '监督学习 Minimax 的动作标签'),
-    ('finetune', '克隆后强化微调', '以 D2 克隆模型为起点的 DAgger、PPO、DQN 与小规模 AlphaZero'),
-    ('value', '价值头校准', '为搜索提供可靠的局面价值估计'),
-    ('distill', '搜索策略蒸馏', '将 PUCT / Gumbel 搜索策略蒸馏至无搜索网络'),
-    ('big', '大规模残差网络', '扩大网络容量，迭代生成并标注新数据'),
-    ('other', '其他', '尚未归类'))]
+ROUTES = (  # id, Chinese title and description, English title and description
+    ('mlp', 'MLP 强化学习', '随机初始化，DQN 训练', 'MLP reinforcement learning', 'Random initialization, DQN training'),
+    ('cnn', 'CNN 强化学习', '随机初始化，DQN 训练，后期引入示范数据', 'CNN reinforcement learning', 'Random initialization, DQN training, demonstration data added later'),
+    ('imitation', 'Minimax 行为克隆', '监督学习 Minimax 的动作标签', 'Minimax behavior cloning', 'Supervised learning of Minimax action labels'),
+    ('finetune', '克隆后强化微调', '以 D2 克隆模型为起点的 DAgger、PPO、DQN 与小规模 AlphaZero', 'RL fine-tuning after cloning', 'DAgger, PPO, DQN and small-scale AlphaZero starting from the D2 clone'),
+    ('value', '价值头校准', '为搜索提供可靠的局面价值估计', 'Value head calibration', 'Reliable position values for the search'),
+    ('distill', '搜索策略蒸馏', '将 PUCT / Gumbel 搜索策略蒸馏至无搜索网络', 'Search policy distillation', 'Distilling PUCT / Gumbel search policies into a network that plays without search'),
+    ('big', '大规模残差网络', '扩大网络容量，迭代生成并标注新数据', 'Large residual networks', 'Larger networks, with new data generated and labelled in rounds'),
+    ('other', '其他', '尚未归类', 'Other', 'Not yet classified'))
+
+
+def routes():
+    return [Route(id=i, title=say(t, te), about=say(a, ae)) for i, t, a, te, ae in ROUTES]
+
+
 SETTLED = 7 * 86400  # a branch without games that is older than this compared with the latest one was left behind
 CHECKPOINT = re.compile(r'_(?:ep|update|step)\d+|-best$')
 
@@ -66,6 +73,8 @@ class _Judge:
 def _cards(db):
     """-> (the boxes in the order of time, {model: box id}, rows of the table cards, {model: [Strength]}, {run: Training}, {model: its network})"""
     box, cards = boxes(db)
+    stored, empty = originals(db, 'cards', ('title', 'note', 'mark')), dict.fromkeys(('title', 'title_en', 'note', 'note_en', 'mark', 'mark_en'))
+    named = lambda said: said and said['comparison'] and say(said['comparison'], said['comparison_en'] or said['comparison'])
     rows = {r['sha256']: r for r in db.execute(models.MODEL)}
     inside = defaultdict(list)
     for sha, b in box.items():
@@ -101,17 +110,17 @@ def _cards(db):
         out[b] = TreeCard(
             id=b, title=(said and said['title']) or m['name'], model=ModelLine(**models.line(m)), run=Link(id=m['run_id'], name=run_names[m['run_id']]['name']) if m['run_id'] else None,
             route=(said and said['route']) or '', when=m['trained'] or 0, parent=first.card if first else None, relation=first.relation if first else None, sources=sources,
-            comparison=said and said['comparison'], trains=t.recipe.trains if t else None, greedy=greedy.get(b),
+            comparison=said and said['comparison'], comparison_title=named(said), trains=t.recipe.trains if t else None, greedy=greedy.get(b),
             results=[TreeResult(search=s.search, simulations=s.simulations, elo=s.elo, error=errors.get(s.player), d2=s.d2, d3=s.d3, sets=s.sets, ms=nets[b] and times.get((nets[b]['key'], s.search or '', s.simulations or 0)))
                      for s in found.get(b, []) if not s.settings],
-            fate='untested', reason=None, marks=[], mark=said and said['mark'], note=said and said['note'],
+            fate='untested', reason=None, marks=[], mark=said and said['mark'], note=said and said['note'], texts=stored.get(b) or empty,
             also=[Link(id=s, name=rows[s]['name']) for s in sorted(inside[b], key=lambda s: rows[s]['trained'] or 0) if s != b])
     for id, said in cards.items():  # runs whose model was not kept
         if id in run_names and id not in rows and not said['hidden']:
             run, t = run_names[id], trained.get(id)
             out[id] = TreeCard(id=id, title=said['title'] or run['name'], model=None, run=Link(id=id, name=run['name']), route=said['route'] or '', when=run['created'] or run['finished'] or 0,
-                               parent=None, relation=None, sources=[], comparison=said['comparison'], trains=t.recipe.trains if t else None, results=[], greedy=None,
-                               fate='untested', reason=None, marks=[], mark=said['mark'], note=said['note'], also=[])
+                               parent=None, relation=None, sources=[], comparison=said['comparison'], comparison_title=named(said), trains=t.recipe.trains if t else None, results=[], greedy=None,
+                               fate='untested', reason=None, marks=[], mark=said['mark'], note=said['note'], texts=stored.get(id) or empty, also=[])
 
     order = sorted(out.values(), key=lambda c: c.when)
     for c in order:  # a model nobody has sorted yet belongs to the line it came from
@@ -127,7 +136,7 @@ def tree(db):
     main = [best] if best else []
     while main and out[main[-1]].parent and out[main[-1]].parent not in main:
         main.append(out[main[-1]].parent)
-    return Tree(routes=[r for r in ROUTES if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge, trained, nets), opponents=_fixed(db), main=main, seeds=origins.seeds(db))
+    return Tree(routes=[r for r in routes() if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge, trained, nets), opponents=_fixed(db), main=main, seeds=origins.seeds(db))
 
 
 def _fates(order, cards, found, judge):
@@ -161,6 +170,7 @@ def _branches(db, order, box, found, judge, trained, nets):
     and what became of it. It is an improvement if at least one of its models is clearly better than the baseline, with the
     number of its models taken into account."""
     said, by, groups = {r['id']: r for r in db.execute('SELECT * FROM branches')}, {c.id: c for c in order}, defaultdict(list)
+    stored = originals(db, 'branches', ('conclusion',))
     for c in order:
         groups[c.comparison or c.id].append(c)
     experiments = defaultdict(dict)  # {card: {experiment: title}}
@@ -189,7 +199,7 @@ def _branches(db, order, box, found, judge, trained, nets):
         since, waiting = order[-1].when - max(c.when for c in cards), any(c.id in own and c.fate == 'untested' for c in cards)
         decision = 'adopted' if used else 'stopped' if since > (SETTLED if waiting else 0) else 'open'  # the work went on without it, or it is the latest
         named = {k: title for c in cards for k, title in experiments[c.id].items()}
-        out.append(Branch(id=id, title=cards[0].comparison or cards[0].title, route=cards[0].route, cards=[c.id for c in cards], experiments=[Link(id=k, name=v) for k, v in named.items()],
+        out.append(Branch(id=id, title=cards[0].comparison_title or cards[0].title, texts=stored.get(id) or dict(conclusion=None, conclusion_en=None), route=cards[0].route, cards=[c.id for c in cards], experiments=[Link(id=k, name=v) for k, v in named.items()],
                           verdict=(row and row['verdict']) or computed, stated=bool(row and row['verdict']), decision=(row and row['decision']) or decision, decided=bool(row and row['decision']),
                           evidence=measured, conclusion=(row and row['conclusion']) or (cards[0].note if len(cards) == 1 else None)))
     return out

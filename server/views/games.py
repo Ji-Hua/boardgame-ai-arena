@@ -5,6 +5,7 @@ import json
 import time
 
 from .. import db as database
+from ..lang import say
 from ..play import review, rules
 from ..shapes import Game, GameDetail, GameLine, GameList, GamePlayer, Judge, Link, PlayerLine, Position, Review, Thoughts
 
@@ -63,7 +64,7 @@ def _person_game(db, row):
     for identity in json.loads(record['identities']):
         found = db.execute("SELECT id, name, model FROM players WHERE model = ? AND search IS NULL AND settings = '{}'", (identity.get('sha256'),)).fetchone() \
             or db.execute('SELECT id, name, model FROM players WHERE model IS NULL AND name = ?', (identity['name'],)).fetchone()
-        who.append(GamePlayer(**dict(found)) if found else GamePlayer(id=None, name=identity['name'], model=None))
+        who.append(GamePlayer(**dict(found)) if found else GamePlayer(id=None, name=say('玩家', 'Player') if identity.get('kind') == 'human' else identity['name'], model=None))
     moves = [rules.number(a['type'], *a['target']) for a in json.loads(record['actions'])]
     return who, moves, record['winner'] or 0, 'goal' if rules.winner(rules.states(moves)[-1]) else 'stopped'
 

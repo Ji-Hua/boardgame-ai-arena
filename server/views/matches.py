@@ -12,13 +12,13 @@ import time
 import uuid
 
 from .. import db as database
+from ..lang import say
 from ..play import rules
 from ..shapes import GamePlayer, Match, Opponent, Position
 from . import games
 
 log = logging.getLogger('lab')
 LIMIT = 400        # plies; a game this long has stopped being one
-PERSON = '玩家'
 _busy, _guard = {}, threading.Lock()
 
 
@@ -52,7 +52,7 @@ def opponents(db):
 def players(db, row):
     """[player 1, player 2] of a match as the game pages show them."""
     other = db.execute('SELECT id, name, model FROM players WHERE id = ?', (row['opponent'],)).fetchone()
-    who = [GamePlayer(id=None, name=PERSON, model=None), GamePlayer(**dict(other))]
+    who = [GamePlayer(id=None, name=say('玩家', 'Player'), model=None), GamePlayer(**dict(other))]
     return who if row['seat'] == 1 else who[::-1]
 
 

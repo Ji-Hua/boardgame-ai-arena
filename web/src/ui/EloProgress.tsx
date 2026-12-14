@@ -4,6 +4,7 @@ import type { Tree, TreeCard, TreeResult } from '../api'
 import { how, time } from '../text'
 import { dayOf } from './layout'
 import { modelPath } from './parts'
+import { t } from '../lang'
 
 const W = 1400, H = 380, LEFT = 50, RIGHT = 150, TOP = 22, BOTTOM = 30
 const SURE = 60 // a rating with a wider interval does not count as a record
@@ -15,8 +16,8 @@ interface Dot { card: TreeCard; result: TreeResult; x: number; record: boolean }
 export function budgets(cards: TreeCard[]): [string, string][] {
   const found = new Map<string, { r: TreeResult; n: number }>()
   for (const r of cards.flatMap(c => (c.model ? c.results : []))) if (r.search && r.elo !== null) { const key = `${r.search}-${r.simulations}`; found.set(key, { r, n: (found.get(key)?.n ?? 0) + 1 }) }
-  const ways = [...found].sort(([, a], [, b]) => b.r.search!.localeCompare(a.r.search!) || a.r.simulations! - b.r.simulations!).map(([key, { r, n }]): [string, string] => [key, `${how(r)}（${n} 个模型）`])
-  return cards.some(c => c.results.some(r => r.search && r.ms)) ? [...ways, ['ms', '搜索，单步耗时 ≤ 1 秒']] : ways
+  const ways = [...found].sort(([, a], [, b]) => b.r.search!.localeCompare(a.r.search!) || a.r.simulations! - b.r.simulations!).map(([key, { r, n }]): [string, string] => [key, t(`${how(r)}（${n} 个模型）`, `${how(r)} (${n} models)`)])
+  return cards.some(c => c.results.some(r => r.search && r.ms)) ? [...ways, ['ms', t('搜索，单步耗时 ≤ 1 秒', 'search, ≤ 1 s per move')]] : ways
 }
 const within = (budget: string) => (r: TreeResult) => !!r.search && (budget === 'ms' ? r.ms !== null && r.ms <= BUDGET : `${r.search}-${r.simulations}` === budget)
 
@@ -37,7 +38,7 @@ export function progress(cards: TreeCard[], budget: string, byTime = false) {
   }
   const days = rated.map((c, i) => ({ x: i / rated.length, day: dayOf(c.when) })).filter((d, i, all) => !i || all[i - 1].day !== d.day).map(d => ({ x: d.x, label: `${Number(d.day.slice(5, 7))}-${d.day.slice(8)}` }))
   const months = []
-  for (let d = new Date(first * 1000), m = new Date(d.getFullYear(), d.getMonth() + 1); +m / 1000 < first + span; m = new Date(m.getFullYear(), m.getMonth() + 1)) months.push({ x: at(+m / 1000), label: `${m.getMonth() + 1} 月` })
+  for (let d = new Date(first * 1000), m = new Date(d.getFullYear(), d.getMonth() + 1); +m / 1000 < first + span; m = new Date(m.getFullYear(), m.getMonth() + 1)) months.push({ x: at(+m / 1000), label: t(`${m.getMonth() + 1} 月`, m.toLocaleDateString('en-US', { month: 'short' })) })
   return { count: rated.length, ticks: byTime ? months : days, direct: series(r => !r.search), search: series(within(budget)) }
 }
 
@@ -47,9 +48,9 @@ export function EloProgress({ tree, keep = null }: { tree: Tree; keep?: Set<stri
   const usual = ways.some(([id]) => id === 'puct-100') ? 'puct-100' : ways[0]?.[0] ?? '', budget = ways.some(([id]) => id === params.get('budget')) ? params.get('budget')! : usual, byTime = params.get('order') === 'time'
   const set = (key: string, v: string | null) => setParams(p => { if (v) p.set(key, v); else p.delete(key); return p }, { replace: true })
   const data = useMemo(() => progress(tree.cards, budget, byTime), [tree, budget, byTime]), [at, setAt] = useState<{ dot: Dot; colour: string } | null>(null), go = useNavigate()
-  const series = [['direct', '无搜索', 's1'], ['search', ways.find(([id]) => id === budget)?.[1] ?? '搜索', 's2']] as const
+  const series = [['direct', t('无搜索', 'No search'), 's1'], ['search', ways.find(([id]) => id === budget)?.[1] ?? t('搜索', 'Search'), 's2']] as const
   const all = [...data.direct, ...data.search]
-  if (!all.length) return <p className="muted">尚无已评测模型。</p>
+  if (!all.length) return <p className="muted">{t('尚无已评测模型。', 'No evaluated models yet.')}</p>
   const ys = [...all.map(d => d.result.elo!), ...tree.opponents.map(o => o.elo)], y0 = Math.floor(Math.min(...ys) / 200) * 200, y1 = Math.ceil(Math.max(...ys) / 200) * 200
   const x = (v: number) => LEFT + v * (W - LEFT - RIGHT), y = (v: number) => TOP + (1 - (v - y0) / (y1 - y0)) * (H - TOP - BOTTOM)
   let last = -99 // a label needs some room
@@ -57,10 +58,10 @@ export function EloProgress({ tree, keep = null }: { tree: Tree; keep?: Set<stri
   const interval = (d: Dot, name: string) => d.result.error !== null && <line key={`${name}${d.card.id}`} className={name} x1={x(d.x)} x2={x(d.x)} y1={y(d.result.elo! - d.result.error)} y2={y(d.result.elo! + d.result.error)} />
   return (
     <figure className="curves scatter progress-chart">
-      <div className="bar"><span className="switch" role="group" aria-label="横轴">{([['', '训练顺序'], ['time', '训练时间']] as const).map(([id, name]) => <button key={id} aria-pressed={byTime === (id === 'time')} onClick={() => set('order', id)}>{name}</button>)}</span>
-        {ways.length > 0 && <label>搜索预算 <select value={budget} onChange={e => set('budget', e.target.value === usual ? null : e.target.value)}>{ways.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
-        <ul className="legend">{series.map(([id, name, colour]) => <li key={id} className={colour}><i />{name}</li>)}<li>折线：历史最优</li><li>竖线：95% 置信区间</li><li>虚线：固定对手</li></ul></div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Elo 进展：${data.count} 个已评测模型，按训练${byTime ? '时间' : '顺序'}排列`} onPointerLeave={() => setAt(null)}>
+      <div className="bar"><span className="switch" role="group" aria-label={t('横轴', 'Horizontal axis')}>{([['', t('训练顺序', 'Training order')], ['time', t('训练时间', 'Training time')]] as const).map(([id, name]) => <button key={id} aria-pressed={byTime === (id === 'time')} onClick={() => set('order', id)}>{name}</button>)}</span>
+        {ways.length > 0 && <label>{t('搜索预算', 'Search budget')} <select value={budget} onChange={e => set('budget', e.target.value === usual ? null : e.target.value)}>{ways.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
+        <ul className="legend">{series.map(([id, name, colour]) => <li key={id} className={colour}><i />{name}</li>)}<li>{t('折线：历史最优', 'Line: best so far')}</li><li>{t('竖线：95% 置信区间', 'Vertical bars: 95% confidence interval')}</li><li>{t('虚线：固定对手', 'Dashed: fixed opponents')}</li></ul></div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t(`Elo 进展：${data.count} 个已评测模型，按训练${byTime ? '时间' : '顺序'}排列`, `Elo progress: ${data.count} evaluated models, in order of training ${byTime ? 'time' : 'sequence'}`)} onPointerLeave={() => setAt(null)}>
         {Array.from({ length: (y1 - y0) / 400 + 1 }, (_, i) => y0 + i * 400).filter(v => v <= y1).map(v => <g key={v}><line className="grid" x1={LEFT} x2={W - RIGHT} y1={y(v)} y2={y(v)} /><text x={LEFT - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
         {data.ticks.map(d => <line key={d.x} className="daily" x1={x(d.x)} x2={x(d.x)} y1={TOP} y2={H - BOTTOM} />)}
         {labels.map(d => <text key={d.x} x={x(d.x) + 2} y={H - 10}>{d.label}</text>)}
@@ -76,7 +77,8 @@ export function EloProgress({ tree, keep = null }: { tree: Tree; keep?: Set<stri
         {at && interval(at.dot, 'span')}
       </svg>
       <figcaption className="line">{at ? <><b>{at.dot.card.title}</b><span className="code">{at.dot.card.model!.name}</span><span>{how(at.dot.result)}</span><span>Elo {Math.round(at.dot.result.elo!)}{at.dot.result.error !== null && ` ±${Math.round(at.dot.result.error)}`}</span><small>{time(at.dot.card.when)}</small></>
-        : <span className="muted">{byTime ? '横轴：模型的训练时间，等比例' : '横轴：模型按训练顺序等距排列，刻度为训练日期，间距不代表时间长短'}；纵轴：Elo。搜索序列仅含所选预算下的评测结果。悬停查看详情，点击打开模型。</span>}</figcaption>
+        : <span className="muted">{t(`${byTime ? '横轴：模型的训练时间，等比例' : '横轴：模型按训练顺序等距排列，刻度为训练日期，间距不代表时间长短'}；纵轴：Elo。搜索序列仅含所选预算下的评测结果。悬停查看详情，点击打开模型。`,
+          `${byTime ? 'Horizontal: when the model was trained, to scale' : 'Horizontal: models evenly spaced in training order, ticks at training dates, spacing does not show elapsed time'}; vertical: Elo. The search series holds only results at the chosen budget. Hover for details, click to open the model.`)}</span>}</figcaption>
     </figure>
   )
 }

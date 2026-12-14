@@ -17,7 +17,7 @@ small, .muted { color: var(--soft) } small { font-size: 12.5px }
 .error { color: var(--bad) } .code { font: 12.5px/1.6 var(--mono); overflow-wrap: anywhere } .figure { font-variant-numeric: tabular-nums; white-space: nowrap }
 nav.site { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 24px }
 nav.site a.brand { font: 600 14px var(--mono); letter-spacing: .06em; color: var(--ink); margin-right: 14px } .brand i { font-style: normal; color: var(--mark); margin-left: 6px }
-nav.site a { color: var(--soft) } nav.site a.active { color: var(--ink); font-weight: 600; box-shadow: 0 15px 0 -13px var(--mark) } .busy { margin-left: auto; color: var(--soft); font-size: 13px }
+nav.site a { color: var(--soft) } nav.site a.active { color: var(--ink); font-weight: 600; box-shadow: 0 15px 0 -13px var(--mark) } .busy { margin-left: auto; color: var(--soft); font-size: 13px } nav.site .language { padding: 1px 12px; font-size: 13px }
 .page { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px } .first { padding: 48px }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 16px 0 }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px } .card h2 { font-size: 13px; font-weight: 400; color: var(--soft); margin: 0 } .card p { margin: 2px 0; overflow-wrap: anywhere } .big { font-size: 19px; font-weight: 600 }
