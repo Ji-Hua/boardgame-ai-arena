@@ -130,12 +130,12 @@ export function Component() {
   return (
     <Page title={t('实验', 'Experiments')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{[['', 'Dashboard'], ['list', t('列表', 'List')]].map(([id, name]) => <button key={id} aria-pressed={list === (id === 'list')} onClick={() => f.set({ view: id })}>{name}</button>)}</div>}>
       <Bar f={f} tree={tree} shown={rows.length} all={all.length} />
-      {!list && <Overview rows={all} tree={tree} status={status} f={f} />}
       {!rows.length && <p>{t('无匹配实验，请调整筛选条件。', 'No matching experiments; please change the filters.')}</p>}
       {list ? <List rows={rows} tree={tree} byTime={!f.sort} /> : <>
         <h2>{t('Elo 进展', 'Elo progress')}{keep && <small>{t('淡化的点不符合筛选条件', 'Faded points do not match the filters')}</small>}</h2><EloProgress tree={tree} keep={keep} />
         {latest.length > 0 && <><h2>{f.sort ? t(`按${SORTS[f.sort][0]}排列的实验`, `Experiments by ${SORTS[f.sort][0]}`) : t('最近实验', 'Latest experiments')}</h2><div className="latest">{latest.map(r => <Card key={r.e.id} row={r} tree={tree} />)}</div></>}
-        {rows.length > 0 && <><h2>{t('全部实验', 'All experiments')}</h2><Table rows={rows} tree={tree} /></>}</>}
+        {rows.length > 0 && <><h2>{t('全部实验', 'All experiments')}</h2><Table rows={rows} tree={tree} /></>}
+        <details className="upkeep"><summary>{t('数据整理：运行状态、待补评测、记录完整性与结论统计', 'Upkeep: runs, missing evaluations, incomplete records and verdicts')}</summary><Overview rows={all} tree={tree} status={status} f={f} /></details></>}
     </Page>
   )
 }

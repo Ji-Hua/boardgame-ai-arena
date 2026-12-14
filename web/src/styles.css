@@ -139,3 +139,6 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 
 .scatter .edge-line { stroke: var(--c, var(--quiet)); stroke-width: 1.4; opacity: .55 } .scatter .edge-line.skipped { stroke-dasharray: 3 3 } .scatter .edge-line.main { stroke: #d4a017; stroke-width: 3; opacity: .9 } .scatter .edge-line.dim { opacity: .08 }
 .key .edge-line { stroke: var(--quiet); stroke-width: 2 } .key .edge-line.main { stroke: #d4a017; stroke-width: 3 } .key .edge-line.skipped { stroke-dasharray: 3 3 }
 .scatter circle.main { stroke: #d4a017; stroke-width: 2 } .scatter circle.chosen { stroke: var(--ink); stroke-width: 2.5 } .scatter .point-label { font-size: 11px; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 3px }
+.place { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin: -6px 0 6px; font-size: 14px }
+.where { display: block; font-size: 12px; margin-top: 1px } .where i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--c); margin-right: 5px }
+.upkeep { margin: 24px 0 } .upkeep summary { color: var(--soft); cursor: pointer }

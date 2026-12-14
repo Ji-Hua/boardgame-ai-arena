@@ -49,7 +49,7 @@ test('the ranking separates what cannot be told apart from what is weaker, and t
   await userEvent.type(screen.getByRole('searchbox'), 'tiny')
   await waitFor(() => expect(document.querySelectorAll('.row:not(.head)')).toHaveLength(1))
   expect(router.state.location.search).toBe('?q=tiny')
-  expect(calls).toHaveLength(1)
+  expect(calls.map(c => c[0])).toEqual(['/api/models', '/api/tree']) // filtering asks for nothing new
 })
 
 test('an experiment says whether each training helped, and why one failed', async () => {
@@ -353,4 +353,16 @@ test('the home page is the front of the tree: the goals and where they were reac
   expect(screen.getByText(/等时击败/).closest('section')!.textContent).toContain('尚未达成')
   expect(screen.getAllByRole('link', { name: '卡 b' }).length).toBeGreaterThan(1) // also the strongest
   expect(screen.getByRole('link', { name: '加入数据集 N4' })).toBeTruthy()
+})
+
+test('a model page says where the model is in the tree, and its lineage is the tree’s', async () => {
+  const tree: Tree = { ...family, branches: [branch('教师', ['b'], ['e'], { title: '教师对照' })] }
+  const detail = { ...model('b'), sha256: 'b', names: ['b'], path: '/m/b.pt', input: null, output: null, run: null, parent: null, children: [], strengths: [], seats: [], change: null, results: [], network: null, training: null, tests: [] }
+  open('/models/b', { 'models/b': detail, tree })
+  expect(await screen.findByRole('heading', { level: 1, name: '卡 b' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '教师对照' })).toBeTruthy()
+  const from = screen.getAllByRole('link', { name: '卡 a' })[0]
+  expect(from.getAttribute('href')).toBe('/models?view=tree&model=a')
+  expect(screen.getByText(/蒸馏教师/)).toBeTruthy()
+  expect(screen.getByText('+160')).toBeTruthy()
 })

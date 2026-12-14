@@ -14,7 +14,7 @@ const FATE: Record<TreeCard['fate'], string> = t({ kept: '已被后续模型采�
 let goals = new Map<string, string>() // goal id -> title, set by the tree
 const MARKS: Record<string, string> = t({ 'best-direct': '无搜索最优', 'best-search': '搜索最优', 'first-d3': '首次超越 D3', 'biggest-step': '最大单步提升' },
   { 'best-direct': 'best without search', 'best-search': 'best with search', 'first-d3': 'first to beat D3', 'biggest-step': 'biggest single step' })
-const RELATION: Record<'weights' | 'teacher' | 'player', string> = t({ weights: '权重继承', teacher: '蒸馏教师', player: '对局数据' }, { weights: 'weights inherited', teacher: 'distillation teacher', player: 'game data' })
+export const RELATION: Record<'weights' | 'teacher' | 'player', string> = t({ weights: '权重继承', teacher: '蒸馏教师', player: '对局数据' }, { weights: 'weights inherited', teacher: 'distillation teacher', player: 'game data' })
 
 const eloOf = (c: TreeCard | undefined, mode: Mode) => { const [, , search, simulations] = MODES.find(m => m[0] === mode)!; return c?.results.find(r => r.search === search && r.simulations === simulations)?.elo ?? null }
 
