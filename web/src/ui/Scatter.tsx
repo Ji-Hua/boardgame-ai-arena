@@ -1,0 +1,66 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { Point, Points } from '../api'
+import { count, how, millions, seconds } from '../text'
+import { modelPath } from './parts'
+
+/** What the points can be drawn against. All of them span several powers of ten, so the axis is logarithmic. */
+export const AXES = {
+  parameters: { title: '模型大小（参数量）', short: millions, of: (p: Point) => p.parameters },
+  simulations: { title: '每步搜索次数', short: (v: number) => (v < 50 ? '不搜索' : String(Math.round(v))), of: (p: Point) => (p.search ? p.simulations : 25) },
+  ms: { title: '单步时间', short: (v: number) => (v >= 1000 ? `${Number((v / 1000).toPrecision(2))} 秒` : `${Number(v.toPrecision(2))} 毫秒`), of: (p: Point) => p.ms },
+  positions: { title: '训练局面数', short: millions, of: (p: Point) => p.positions },
+  seconds: { title: '训练用时（不含下棋）', short: seconds, of: (p: Point) => p.seconds },
+} as const
+export type Axis = keyof typeof AXES
+const WAYS = [['', '不搜索', 's1'], ['puct', 'PUCT 搜索', 's2'], ['gumbel', 'Gumbel 搜索', 's3']] as const
+const W = 1000, H = 520, LEFT = 52, RIGHT = 130, TOP = 14, BOTTOM = 34
+
+function ticks(axis: Axis, low: number, high: number) {
+  if (axis === 'simulations') return [25, 50, 100, 200, 400, 800].filter(v => v >= low && v <= high)
+  const all = []
+  for (let e = Math.floor(Math.log10(low)); e <= Math.ceil(Math.log10(high)); e++) for (const k of [1, 2, 5]) all.push(k * 10 ** e)
+  const inside = all.filter(v => v >= low && v <= high)
+  return inside.length > 9 ? inside.filter(v => /^1/.test(String(Number(v.toPrecision(1))).replace(/^0\.0*/, ''))) : inside
+}
+
+/** Strength against anything that could explain it. The colour is the way of playing; a line of work can be picked out. */
+export function Scatter({ data, axis, route, routes, onAxis, onRoute }: { data: Points; axis: Axis; route: string; routes: { id: string; title: string }[]; onAxis(a: Axis): void; onRoute(r: string): void }) {
+  const [off, setOff] = useState<string[]>([]), [at, setAt] = useState<Point | null>(null), go = useNavigate()
+  const a = AXES[axis], known = data.points.filter(p => a.of(p)), shown = known.filter(p => !off.includes(p.search ?? ''))
+  const xs = known.map(a.of) as number[], fixed = axis === 'ms' ? data.opponents.filter(o => o.ms) : []
+  const [x0, x1] = [Math.min(...xs, ...fixed.map(o => o.ms!)) / 1.25, Math.max(...xs, ...fixed.map(o => o.ms!)) * 1.25], ys = data.points.map(p => p.elo)
+  const [y0, y1] = [Math.floor(Math.min(...ys) / 100) * 100, Math.ceil(Math.max(...ys) / 100) * 100]
+  const x = (v: number) => LEFT + (Math.log(v / x0) / Math.log(x1 / x0)) * (W - LEFT - RIGHT), y = (v: number) => TOP + (1 - (v - y0) / (y1 - y0)) * (H - TOP - BOTTOM)
+  // The same model with more and more search is one line.
+  const searches = new Map<string, Point[]>()
+  if (axis === 'simulations' || axis === 'ms') for (const p of shown) if (p.search) { const key = `${p.model.id}|${p.search}`; searches.set(key, [...(searches.get(key) ?? []), p]) }
+  const paths = [...searches].map(([key, ps]) => {
+    const start = shown.find(p => p.model.id === ps[0].model.id && !p.search)
+    return { key, way: ps[0].search!, route: ps[0].route, points: [...(start ? [start] : []), ...ps].sort((p, q) => a.of(p)! - a.of(q)!) }
+  }).filter(l => l.points.length > 1)
+  const faded = (r: string) => (route && r !== route ? ' dim' : '')
+  return (
+    <div>
+      <div className="bar"><label>横轴 <select value={axis} onChange={e => onAxis(e.target.value as Axis)}>{Object.entries(AXES).map(([k, v]) => <option key={k} value={k}>{v.title}</option>)}</select></label>
+        <label>突出路线 <select value={route} onChange={e => onRoute(e.target.value)}><option value="">全部</option>{routes.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
+        {WAYS.map(([id, name, colour]) => <button key={id} className={`way ${colour}`} aria-pressed={!off.includes(id)} onClick={() => setOff(off.includes(id) ? off.filter(o => o !== id) : [...off, id])}><i />{name}</button>)}</div>
+      <figure className="curves scatter">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${shown.length} 种下法的 Elo 和${a.title}`} onPointerLeave={() => setAt(null)}>
+          {Array.from({ length: (y1 - y0) / 200 + 1 }, (_, i) => y0 + i * 200).filter(v => v <= y1).map(v => <g key={v}><line className="grid" x1={LEFT} x2={W - RIGHT} y1={y(v)} y2={y(v)} /><text x={LEFT - 6} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
+          {ticks(axis, x0, x1).map(v => <text key={v} x={x(v)} y={H - 12} textAnchor="middle">{a.short(v)}</text>)}
+          {data.opponents.filter(o => o.elo >= y0).map(o => <g key={o.name}><line className="fixed" x1={LEFT} x2={W - RIGHT} y1={y(o.elo)} y2={y(o.elo)} />
+            <text x={W - RIGHT + 6} y={y(o.elo) + (o.name === 'Minimax D1' ? 12 : 1)}>{o.name} {Math.round(o.elo)}</text>{axis === 'ms' && o.ms && <path className="cross" d={`M${x(o.ms) - 5} ${y(o.elo) - 5}l10 10m0 -10l-10 10`} />}</g>)}
+          {paths.map(l => <polyline key={l.key} className={`${WAYS.find(w => w[0] === l.way)![2]} thin${faded(l.route)}${at && at.model.id !== l.points[0].model.id ? ' dim' : ''}`} points={l.points.map(p => `${x(a.of(p)!)},${y(p.elo)}`).join(' ')} />)}
+          {shown.map(p => <circle key={`${p.model.id}${p.search}${p.simulations}`} className={`${WAYS.find(w => w[0] === (p.search ?? ''))![2]}${faded(p.route)}`} cx={x(a.of(p)!)} cy={y(p.elo)} r={at === p ? 7 : 5}
+            role="link" tabIndex={-1} aria-label={`${p.model.name}，${how(p)}，Elo ${Math.round(p.elo)}`} onPointerEnter={() => setAt(p)} onClick={() => go(modelPath(p.model.id))} />)}
+          {at && <line className="span" x1={x(a.of(at)!)} x2={x(a.of(at)!)} y1={y(at.elo - (at.error ?? 0))} y2={y(at.elo + (at.error ?? 0))} />}
+        </svg>
+        <figcaption className="line">{at ? <><b>{at.model.name}</b><span>{how(at)}</span><span>Elo {Math.round(at.elo)}{at.error !== null && ` ±${Math.round(at.error)}`}</span><span>{a.title} {a.short(a.of(at)!)}</span>
+          <small>{[at.network, at.parameters && `${millions(at.parameters)}参数`, at.positions && `${millions(at.positions)}训练局面`].filter(Boolean).join(' · ')}</small></> : <span className="muted">{a.title}，每格相差若干倍。把鼠标放在点上看是哪个模型，点击打开。</span>}</figcaption>
+      </figure>
+      <p className="muted">{shown.length} 个点，来自 {new Set(shown.map(p => p.model.id)).size} 个评测过的模型。{known.length < data.points.length && `另有 ${count(data.points.length - known.length)} 个没有记录“${a.title}”，没有画出。`}
+        {axis === 'ms' && data.setup && '单步时间在 Dev（i7-6820HQ）上用一个 CPU 线程测得，同结构的网络只测一个；训练机和显卡会快很多，但快慢次序可以参考。'}{axis === 'seconds' && '一次训练出几个模型时，用时平均分给它们。'}{axis === 'positions' && '只算直接用来训练这个模型的局面，不算它的祖先用过的。'} 不同日期的评测之间，Elo 可能相差几十分。</p>
+    </div>
+  )
+}

@@ -56,6 +56,23 @@ export interface paths {
         patch: operations["edit_experiment_api_experiments__experiment__patch"];
         trace?: never;
     };
+    "/api/machine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Training Machine */
+        get: operations["training_machine_api_machine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -82,6 +99,23 @@ export interface paths {
         };
         /** Model Detail */
         get: operations["model_detail_api_models__model__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Points */
+        get: operations["model_points_api_points_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -141,10 +175,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Tree */
+        get: operations["model_tree_api_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tree/{card}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Card */
+        patch: operations["edit_card_api_tree__card__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** CardEdit */
+        CardEdit: {
+            /** Fate */
+            fate?: ("kept" | "dropped") | null;
+            /** Mark */
+            mark?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Title */
+            title?: string | null;
+        };
         /**
          * Change
          * @description What a model changed compared with the one it is measured against.
@@ -153,6 +232,71 @@ export interface components {
             baseline: components["schemas"]["Link"];
             /** Differences */
             differences: components["schemas"]["Difference"][];
+        };
+        /** DataRecipe */
+        DataRecipe: {
+            /** Excluded */
+            excluded?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "self-play" | "games" | "while learning";
+            /**
+             * Labels
+             * @default []
+             */
+            labels: string[];
+            /** Max Moves */
+            max_moves?: number | null;
+            /**
+             * Opponents
+             * @default []
+             */
+            opponents: components["schemas"]["Who"][];
+            /**
+             * Players
+             * @default []
+             */
+            players: components["schemas"]["Who"][];
+            /** Random Moves */
+            random_moves?: number | null;
+            /** Random Moves End */
+            random_moves_end?: number | null;
+            /** Random Start */
+            random_start?: number | null;
+            /** Sampled Moves */
+            sampled_moves?: number | null;
+            /** Schedule */
+            schedule?: boolean | null;
+            /** Start From */
+            start_from?: string | null;
+            /** Start Share */
+            start_share?: number | null;
+            /**
+             * Teachers
+             * @default []
+             */
+            teachers: components["schemas"]["Who"][];
+        };
+        /** Dataset */
+        Dataset: {
+            /** Created */
+            created: number | null;
+            /** Games */
+            games: number | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Positions */
+            positions: number | null;
+            recipe: components["schemas"]["DataRecipe"];
+            run: components["schemas"]["Link"] | null;
+            /** Seconds */
+            seconds: number | null;
+            /** Weight */
+            weight: number;
         };
         /**
          * Difference
@@ -211,12 +355,16 @@ export interface components {
             latest: number | null;
             /** Models */
             models: number;
+            /** Networks */
+            networks: components["schemas"]["NetworkUse"][];
             /** Other */
             other: components["schemas"]["RunLine"][];
             /** Question */
             question: string | null;
             /** Runs */
             runs: number;
+            /** Tests */
+            tests: components["schemas"]["Test"][];
             /** Title */
             title: string;
             /** Training */
@@ -272,15 +420,37 @@ export interface components {
             models: components["schemas"]["TrainedModel"][];
             /** Name */
             name: string;
+            progress: components["schemas"]["Progress"] | null;
             /** Question */
             question: string | null;
+            /** Started */
+            started: number | null;
             /** Status */
             status: string;
+            training: components["schemas"]["Training"] | null;
+        };
+        /** FixedPoint */
+        FixedPoint: {
+            /** Elo */
+            elo: number;
+            /** Ms */
+            ms: number | null;
+            /** Name */
+            name: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Layer */
+        Layer: {
+            /** Kind */
+            kind: string;
+            /** Parameters */
+            parameters: number;
+            /** Text */
+            text: string;
         };
         /** Link */
         Link: {
@@ -288,6 +458,20 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * Machine
+         * @description How busy the training machine is, in percent; None: the monitoring does not say.
+         */
+        Machine: {
+            /** Cpu */
+            cpu: number | null;
+            /** Gpu */
+            gpu: number | null;
+            /** Gpu Memory */
+            gpu_memory: number | null;
+            /** Memory */
+            memory: number | null;
         };
         /** ModelDetail */
         ModelDetail: {
@@ -303,6 +487,7 @@ export interface components {
             name: string;
             /** Names */
             names: string[];
+            network: components["schemas"]["Network"] | null;
             /** Output */
             output: string | null;
             /** Parameters */
@@ -319,8 +504,11 @@ export interface components {
             sha256: string;
             /** Strengths */
             strengths: components["schemas"]["Strength"][];
+            /** Tests */
+            tests: components["schemas"]["Test"][];
             /** Trained */
             trained: number | null;
+            training: components["schemas"]["Training"] | null;
         };
         /** ModelLine */
         ModelLine: {
@@ -335,6 +523,103 @@ export interface components {
             sha256: string;
             /** Trained */
             trained: number | null;
+        };
+        /** Network */
+        Network: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "mlp" | "cnn" | "residual";
+            /** Inputs */
+            inputs: number | null;
+            /** Key */
+            key: string;
+            /** Layers */
+            layers: components["schemas"]["Layer"][];
+            /** Parameters */
+            parameters: number;
+            /** Planes */
+            planes: number | null;
+            /** Timings */
+            timings: components["schemas"]["Timing"][];
+            /** Title */
+            title: string;
+        };
+        /** NetworkUse */
+        NetworkUse: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "mlp" | "cnn" | "residual";
+            /** Inputs */
+            inputs: number | null;
+            /** Key */
+            key: string;
+            /** Layers */
+            layers: components["schemas"]["Layer"][];
+            /** Models */
+            models: components["schemas"]["Link"][];
+            /** Parameters */
+            parameters: number;
+            /** Planes */
+            planes: number | null;
+            /** Timings */
+            timings: components["schemas"]["Timing"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * Point
+         * @description One rated way of playing one model, with everything it can be drawn against.
+         */
+        Point: {
+            /** Card */
+            card: string;
+            /** Elo */
+            elo: number;
+            /** Error */
+            error: number | null;
+            model: components["schemas"]["Link"];
+            /** Ms */
+            ms: number | null;
+            /** Network */
+            network: string | null;
+            /** Parameters */
+            parameters: number | null;
+            /** Positions */
+            positions: number | null;
+            /** Route */
+            route: string;
+            /** Search */
+            search: string | null;
+            /** Seconds */
+            seconds: number | null;
+            /** Simulations */
+            simulations: number | null;
+        };
+        /** Points */
+        Points: {
+            /** Opponents */
+            opponents: components["schemas"]["FixedPoint"][];
+            /** Points */
+            points: components["schemas"]["Point"][];
+            /** Setup */
+            setup: string | null;
+        };
+        /** Progress */
+        Progress: {
+            /** Done */
+            done: number;
+            /** Per Second */
+            per_second: number | null;
+            /** Total */
+            total: number | null;
+            /** Unit */
+            unit: string;
+            /** Updated */
+            updated: number;
         };
         /** RankedPlayer */
         RankedPlayer: {
@@ -381,6 +666,21 @@ export interface components {
             /** Rate */
             rate: number;
         };
+        /**
+         * Reason
+         * @description Why the results say that nothing more came of a model.
+         */
+        Reason: {
+            /** Against */
+            against: string;
+            /** Difference */
+            difference: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sibling" | "parent";
+        };
         /** ResultLine */
         ResultLine: {
             evaluation: components["schemas"]["Link"];
@@ -391,6 +691,15 @@ export interface components {
             /** Purpose */
             purpose: string;
             result: components["schemas"]["Rate"];
+        };
+        /** Route */
+        Route: {
+            /** About */
+            about: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** RunDetail */
         RunDetail: {
@@ -414,8 +723,11 @@ export interface components {
             models: components["schemas"]["TrainedModel"][];
             /** Name */
             name: string;
+            /** Networks */
+            networks: components["schemas"]["NetworkUse"][];
             /** Path */
             path: string | null;
+            progress: components["schemas"]["Progress"] | null;
             /** Question */
             question: string | null;
             /** Source Commit */
@@ -424,6 +736,9 @@ export interface components {
             started: number | null;
             /** Status */
             status: string;
+            /** Tests */
+            tests: components["schemas"]["Test"][];
+            training: components["schemas"]["Training"] | null;
         };
         /** RunLine */
         RunLine: {
@@ -440,10 +755,33 @@ export interface components {
             kind: string;
             /** Name */
             name: string;
+            progress: components["schemas"]["Progress"] | null;
             /** Question */
             question: string | null;
+            /** Started */
+            started: number | null;
             /** Status */
             status: string;
+        };
+        /** Search */
+        Search: {
+            /**
+             * Algorithm
+             * @enum {string}
+             */
+            algorithm: "puct" | "gumbel";
+            /** C Puct */
+            c_puct?: number | null;
+            /** Considered */
+            considered?: number | null;
+            /** Max Depth */
+            max_depth?: number | null;
+            /** Mirror */
+            mirror?: boolean | null;
+            /** Root Noise */
+            root_noise?: number | null;
+            /** Simulations */
+            simulations: number;
         };
         /** SeatRate */
         SeatRate: {
@@ -470,6 +808,21 @@ export interface components {
                 number,
                 number
             ][];
+        };
+        /**
+         * Source
+         * @description Where a model got something from. card: the box in the tree.
+         */
+        Source: {
+            /** Card */
+            card: string;
+            /** Name */
+            name: string;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "weights" | "teacher" | "player";
         };
         /** Status */
         Status: {
@@ -510,6 +863,34 @@ export interface components {
             /** Simulations */
             simulations: number | null;
         };
+        /**
+         * Test
+         * @description before: the model it started from, measured the same way.
+         */
+        Test: {
+            /** Before */
+            before: number | null;
+            /** Dataset */
+            dataset: string;
+            /** Metric */
+            metric: string;
+            model: components["schemas"]["Link"];
+            /** Positions */
+            positions: number | null;
+            /** Value */
+            value: number;
+        };
+        /** Timing */
+        Timing: {
+            /** Ms */
+            ms: number;
+            /** Search */
+            search: string;
+            /** Setup */
+            setup: string;
+            /** Simulations */
+            simulations: number;
+        };
         /** TrainedModel */
         TrainedModel: {
             /** Architecture */
@@ -527,6 +908,158 @@ export interface components {
             /** Trained */
             trained: number | null;
         };
+        /** Training */
+        Training: {
+            cost: components["schemas"]["TrainingCost"];
+            /** Data */
+            data: components["schemas"]["Dataset"][];
+            recipe: components["schemas"]["TrainingRecipe"];
+        };
+        /** TrainingCost */
+        TrainingCost: {
+            /** Gpu Search Seconds */
+            gpu_search_seconds?: number | null;
+            /** Gpu Seconds */
+            gpu_seconds?: number | null;
+            /** Positions Per Second */
+            positions_per_second?: number | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Seconds Per Epoch */
+            seconds_per_epoch?: number | null;
+            /** Students */
+            students?: number | null;
+        };
+        /** TrainingRecipe */
+        TrainingRecipe: {
+            /** Average */
+            average?: number | null;
+            /** Batch */
+            batch?: number | null;
+            /** Discount */
+            discount?: number | null;
+            /** Epochs */
+            epochs?: number | null;
+            /** Focus */
+            focus?: string | null;
+            /** Kept */
+            kept?: string | null;
+            /** Loss */
+            loss?: string | null;
+            /**
+             * Lr
+             * @default []
+             */
+            lr: number[];
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dqn" | "ppo" | "imitation" | "dagger" | "value" | "distillation" | "self-play";
+            /** Optimizer */
+            optimizer?: string | null;
+            parent?: components["schemas"]["Link"] | null;
+            /** Reflections */
+            reflections?: boolean | null;
+            /** Reward */
+            reward?: string | null;
+            /** Schedule */
+            schedule?: string | null;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Start
+             * @enum {string}
+             */
+            start: "random" | "model" | "convolutions";
+            /**
+             * Targets
+             * @default []
+             */
+            targets: string[];
+            teacher?: components["schemas"]["Who"] | null;
+            /**
+             * Trains
+             * @enum {string}
+             */
+            trains: "policy" | "value" | "both" | "q";
+            /** Updates */
+            updates?: number | null;
+            /** Value Weight */
+            value_weight?: number | null;
+            /**
+             * Variants
+             * @default []
+             */
+            variants: components["schemas"]["Variant"][];
+            /** Weight Decay */
+            weight_decay?: number | null;
+        };
+        /** Tree */
+        Tree: {
+            /** Cards */
+            cards: components["schemas"]["TreeCard"][];
+            /** Main */
+            main: string[];
+            /** Routes */
+            routes: components["schemas"]["Route"][];
+        };
+        /**
+         * TreeCard
+         * @description One box of the model tree: a model, with its variants, or a run whose model was not kept.
+         */
+        TreeCard: {
+            /** Also */
+            also: components["schemas"]["Link"][];
+            /** Comparison */
+            comparison: string | null;
+            /**
+             * Fate
+             * @enum {string}
+             */
+            fate: "kept" | "dropped" | "open" | "untested";
+            greedy: components["schemas"]["Test"] | null;
+            /** Id */
+            id: string;
+            /** Mark */
+            mark: string | null;
+            /** Marks */
+            marks: ("best-direct" | "best-search" | "first-d3" | "biggest-step")[];
+            model: components["schemas"]["ModelLine"] | null;
+            /** Note */
+            note: string | null;
+            /** Parent */
+            parent: string | null;
+            reason: components["schemas"]["Reason"] | null;
+            /** Relation */
+            relation: ("weights" | "teacher") | null;
+            /** Results */
+            results: components["schemas"]["TreeResult"][];
+            /** Route */
+            route: string;
+            run: components["schemas"]["Link"] | null;
+            /** Sources */
+            sources: components["schemas"]["Source"][];
+            /** Title */
+            title: string;
+            /** Trains */
+            trains: string | null;
+            /** When */
+            when: number;
+        };
+        /** TreeResult */
+        TreeResult: {
+            d2: components["schemas"]["Rate"] | null;
+            d3: components["schemas"]["Rate"] | null;
+            /** Elo */
+            elo: number | null;
+            /** Error */
+            error: number | null;
+            /** Search */
+            search: string | null;
+            /** Simulations */
+            simulations: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -539,6 +1072,32 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Variant */
+        Variant: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+        };
+        /**
+         * Who
+         * @description Somebody who plays or teaches: a model, possibly with a search and another model's value, or a fixed program.
+         */
+        Who: {
+            model?: components["schemas"]["Link"] | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Searches
+             * @default []
+             */
+            searches: components["schemas"]["Search"][];
+            /** Share */
+            share?: number | null;
+            value?: components["schemas"]["Link"] | null;
         };
     };
     responses: never;
@@ -669,6 +1228,26 @@ export interface operations {
             };
         };
     };
+    training_machine_api_machine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Machine"];
+                };
+            };
+        };
+    };
     model_ranking_api_models_get: {
         parameters: {
             query?: never;
@@ -716,6 +1295,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    model_points_api_points_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Points"];
                 };
             };
         };
@@ -799,6 +1398,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+        };
+    };
+    model_tree_api_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tree"];
+                };
+            };
+        };
+    };
+    edit_card_api_tree__card__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tree"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

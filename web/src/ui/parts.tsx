@@ -60,11 +60,11 @@ export function ModelName({ model, note }: { model: ModelLine; note?: ReactNode 
   )
 }
 
-export function RunRow({ run, children }: { run: RunLine; children?: ReactNode }) {
+export function RunRow({ run, lead, children }: { run: RunLine; lead?: ReactNode; children?: ReactNode }) {
   return (
     <li className="run">
       <div className="line">
-        <RunStatus run={run} /><Link to={runPath(run.id)}>{run.name}</Link>
+        {lead}<RunStatus run={run} /><Link to={runPath(run.id)}>{run.name}</Link>
         <small>{KIND[run.kind] ?? run.kind} · {time(run.created)}</small>
       </div>
       {run.error && <p className="error">{run.error}</p>}
