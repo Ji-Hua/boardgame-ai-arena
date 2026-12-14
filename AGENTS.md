@@ -3,16 +3,22 @@
 This is the shared entry point for Copilot, Codex, human developers, and other
 automation working in this repository.
 
-## Current design authority
+## This copy is being rebuilt
+
+Read [docs/rebuild/README.md](docs/rebuild/README.md) first: it wins over every older document. New code lives in
+`server/`, `web/` and `deploy/lab/`; everything else is the old system, kept until its replacement is done and never
+started from this copy.
+
+## Current design authority (old system)
 
 Read [monorepo deployment design](documents/system/design/monorepo-deployment.md),
 [agent workflow](docs/AGENT_WORKFLOW.md) and [migration status](docs/MIGRATION_STATUS.md) first.
 The accepted 2026-10-25 design supersedes conflicting older deployment assumptions.
 Record uncertain decisions without blocking independent authorized work.
 
-## Frontend workspace
+## Frontend workspace (old system)
 
-The active unified UI is `apps/web`; run npm workspace checks from the repository root.
+The old UI is `apps/web`; run npm workspace checks from the repository root.
 Shared board source is `packages/board-ui`. Read `apps/web/README.md` and
 `deploy/RELEASE.md` before changing frontend or deployment.
 
