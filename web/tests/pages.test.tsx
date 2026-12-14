@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, RunDetail, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
+import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, Roadmap, RunDetail, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
 import { routes } from '../src/routes'
 import { budgets, progress } from '../src/ui/EloProgress'
 
@@ -365,4 +365,25 @@ test('a model page says where the model is in the tree, and its lineage is the t
   expect(from.getAttribute('href')).toBe('/models?view=tree&model=a')
   expect(screen.getByText(/蒸馏教师/)).toBeTruthy()
   expect(screen.getByText('+160')).toBeTruthy()
+})
+
+test('the roadmap: every step says what came of it, and a chosen step shows the evidence and its models', async () => {
+  const rate = (label: string, value: number, extra: object = {}) => ({ label, value, low: value - 0.05, high: value + 0.05, wins: value * 200, games: 200, detail: null, note: null, group: null, link: { id: label, name: label }, ...extra })
+  const roadmap: Roadmap = { nodes: [
+    { id: 'mlp', parent: null, title: 'MLP + DQN', verdict: 'dead', conclusion: '赢不了随机走子', charts: [{ title: '各次训练', unit: 'rate', bars: Array.from({ length: 10 }, (_, i) => rate(`r${i}`, i / 100)), lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }], models: [] },
+    { id: 'cnn', parent: 'mlp', title: '改用 CNN', verdict: 'works', conclusion: '胜率从 6% 升到 65%', charts: [{ title: '相同训练下的胜率', unit: 'rate', bars: [rate('MLP', 0.06), rate('CNN', 0.65)], lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }],
+      models: [{ model: { id: 'c'.repeat(64), name: 'cnn_random_2k' }, against: { id: 'm'.repeat(64), name: 'mlp_stable' }, facts: [{ label: '算法', value: 'Double DQN' }],
+        charts: [{ title: '参数量', unit: 'count', bars: [rate('cnn_random_2k', 1438545, { low: null, high: null })], lines: [], reference: null, marks: [], axis: null, source: '来源：模型文件' }] }] },
+  ] }
+  const { router } = open('/roadmap', { roadmap })
+  await userEvent.click(await screen.findByRole('button', { name: /改用 CNN.*有效/ }))
+  expect(router.state.location.search).toBe('?step=cnn')
+  expect(screen.getByText('相同训练下的胜率')).toBeTruthy()
+  expect(screen.getByText('65%')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'cnn_random_2k' }))
+  expect(router.state.location.search).toBe('?step=cnn&model=cnn_random_2k')
+  expect(screen.getByText('Double DQN')).toBeTruthy()
+  expect(screen.getByText('对照：mlp_stable')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: /MLP \+ DQN.*不通/ }))
+  expect(screen.getByText('最高 9%')).toBeTruthy()
 })

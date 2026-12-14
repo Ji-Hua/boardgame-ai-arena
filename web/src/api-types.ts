@@ -362,6 +362,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roadmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Roadmap */
+        get: operations["model_roadmap_api_roadmap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -451,6 +468,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Bar
+         * @description One measured value of a chart, with its interval where it has one.
+         */
+        Bar: {
+            /** Detail */
+            detail?: string | null;
+            /** Games */
+            games?: number | null;
+            /** Group */
+            group?: string | null;
+            /** High */
+            high?: number | null;
+            /** Label */
+            label: string;
+            link?: components["schemas"]["Link"] | null;
+            /** Low */
+            low?: number | null;
+            /** Note */
+            note?: string | null;
+            /** Value */
+            value: number;
+            /** Wins */
+            wins?: number | null;
+        };
         /**
          * Branch
          * @description One question of the model tree: the cards of a controlled comparison, or a card that stands alone.
@@ -570,6 +612,34 @@ export interface components {
             before?: string | null;
             /** What */
             what: string;
+        };
+        /**
+         * Chart
+         * @description A small chart that answers one question.
+         */
+        Chart: {
+            /** Axis */
+            axis?: string | null;
+            /** Bars */
+            bars: components["schemas"]["Bar"][];
+            /** Lines */
+            lines: components["schemas"]["Line"][];
+            /**
+             * Marks
+             * @default []
+             */
+            marks: components["schemas"]["Bar"][];
+            /** Reference */
+            reference?: number | null;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "rate" | "elo" | "ms" | "count";
         };
         /** Comparison */
         Comparison: {
@@ -850,6 +920,13 @@ export interface components {
             status: string;
             training: components["schemas"]["Training"] | null;
         };
+        /** Fact */
+        Fact: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /** FixedPoint */
         FixedPoint: {
             /** Elo */
@@ -1039,6 +1116,14 @@ export interface components {
             parameters: number;
             /** Text */
             text: string;
+        };
+        /** Line */
+        Line: {
+            /** Label */
+            label: string;
+            link?: components["schemas"]["Link"] | null;
+            /** Points */
+            points: number[][];
         };
         /** Link */
         Link: {
@@ -1443,6 +1528,46 @@ export interface components {
             positions: components["schemas"]["Judged"][];
             /** Sides */
             sides: components["schemas"]["Play"][];
+        };
+        /**
+         * RoadModel
+         * @description A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced.
+         */
+        RoadModel: {
+            against: components["schemas"]["Link"] | null;
+            /** Charts */
+            charts: components["schemas"]["Chart"][];
+            /** Facts */
+            facts: components["schemas"]["Fact"][];
+            model: components["schemas"]["Link"];
+        };
+        /**
+         * RoadNode
+         * @description One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it.
+         */
+        RoadNode: {
+            /** Charts */
+            charts: components["schemas"]["Chart"][];
+            /** Conclusion */
+            conclusion: string;
+            /** Id */
+            id: string;
+            /** Models */
+            models: components["schemas"]["RoadModel"][];
+            /** Parent */
+            parent: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "dead" | "works" | "stub";
+        };
+        /** Roadmap */
+        Roadmap: {
+            /** Nodes */
+            nodes: components["schemas"]["RoadNode"][];
         };
         /** Route */
         Route: {
@@ -2573,6 +2698,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Points"];
+                };
+            };
+        };
+    };
+    model_roadmap_api_roadmap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Roadmap"];
                 };
             };
         };

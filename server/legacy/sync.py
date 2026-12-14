@@ -203,6 +203,9 @@ class Sync:
             axis, metrics = read.curves(origins.from_log(folder / 'train.log')[1])
             for metric, points in metrics.items():
                 self.record.curve(run['id'], metric, points, axis)
+            found = origins.summary(folder / 'train.log')
+            if found:
+                self.record.checks(run['id'], *found)
         record = origins.recorded(run['id'], folder, run['config'] if run['source'] == 'job' else None)
         if record and not run['path']:  # a later run wrote into the same directory; its log no longer covers the model
             trained = max(json.loads(m['details']).get('episode_count') or 0 for m in self.db.execute('SELECT details FROM models WHERE run_id = ?', (run['id'],)))

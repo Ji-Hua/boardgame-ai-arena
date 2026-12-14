@@ -14,7 +14,7 @@ import yaml
 
 from .read import KNOWN, lines, load
 
-VERSION = 5  # raise it after a change here: every old training is then read again
+VERSION = 6  # raise it after a change here: every old training is then read again
 
 
 def blank():
@@ -205,6 +205,36 @@ def from_log(path):
             spec[key] = kind(found[1].strip())
     rows = [dict(episode=int(episode), **{k: float(v) for k, v in re.findall(r'\b(avg_\w+|steps|eps) +([+-]?[\d.]+)', rest)}) for episode, rest in re.findall(r'^ +ep +(\d+)/\d+ \|(.*)$', text, re.M)]
     return spec, rows
+
+
+def summary(path):
+    """The summary the first trainings printed at the end of their log -> (network, [(episode, opponent, games, wins, draws, losses)]),
+    or None if there is none. An evaluation of the final model that repeats the last periodic one is not counted again."""
+    text = path.read_text(errors='replace')
+    start = text.rfind('\n{')
+    if start < 0:
+        return None
+    try:
+        found = json.loads(text[start + 1:])
+    except ValueError:
+        return None
+    if not isinstance(found, dict) or 'total_episodes' not in found:
+        return None
+    arch = found.get('model_arch') or 'mlp'  # the first trainings knew only the MLP and did not say so
+    layers = found.get('cnn_channels') if arch == 'cnn' else found.get('hidden_layers') or ([256, 256] if 'obs_size=292' in text[:3000] else None)
+    parameters = found.get('parameter_count')
+    if parameters is None and arch == 'mlp' and layers:  # 292 inputs, the hidden layers, 209 actions
+        widths = [292, *layers, 209]
+        parameters = sum(a * b + b for a, b in zip(widths, widths[1:]))
+    network = dict(arch=arch, layers=layers, parameters=parameters, observation=found.get('observation_version') or 'dqn_obs_v1')
+    checks = {}
+    for e in found.get('periodic_evals') or []:
+        if e.get('episode') is not None and e.get('num_games'):
+            checks[e['episode'], e['opponent_id']] = (e['num_games'], e['wins'], e['draws'], e['losses'])
+    final = found.get('evaluation') or {}
+    if final.get('num_games') and (found['total_episodes'], final.get('opponent_id')) not in checks:
+        checks[found['total_episodes'], final['opponent_id']] = (final['num_games'], final['wins'], final['draws'], final['losses'])
+    return network, [(episode, opponent, *counts) for (episode, opponent), counts in sorted(checks.items())]
 
 
 def recorded(id, folder, text=None):

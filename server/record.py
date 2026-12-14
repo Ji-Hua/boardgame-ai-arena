@@ -70,6 +70,13 @@ class Recorder:
         series = self.db.execute('SELECT id FROM series WHERE (run_id, part, metric) = (?, ?, ?)', (run, part, metric)).fetchone()[0]
         self.db.executemany('INSERT OR IGNORE INTO points VALUES (?, ?, ?)', [(series, x, v) for x, v in points])
 
+    def checks(self, run, network, checks):
+        """What a first training measured while it ran, and its network."""
+        self._replace('run_networks', ['run_id'], run_id=run, arch=network['arch'], layers=json.dumps(network['layers']) if network['layers'] else None,
+                      parameters=network['parameters'], observation=network['observation'])
+        self.db.execute('DELETE FROM checks WHERE run_id = ?', (run,))
+        self.db.executemany('INSERT INTO checks VALUES (?, ?, ?, ?, ?, ?, ?)', [(run, *c) for c in checks])
+
     # ---- where the data came from, how it was trained, how that went --------------------------------------------------
 
     def _replace(self, table, keys, **row):
