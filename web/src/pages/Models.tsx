@@ -8,6 +8,9 @@ import { comparePath, experimentPath, ModelName, MOST, Page, RateBar } from '../
 import { AXES, Scatter, type Axis, type Way } from '../ui/Scatter'
 import { MODES, Tree, type Mode } from '../ui/Tree'
 import { Leaders } from './Home'
+import { placeOf } from './Model'
+import { colourOf } from '../ui/branches'
+import { treePath } from '../ui/front'
 
 const VIEWS = [['', t('列表', 'List')], ['tree', t('进化树', 'Model tree')], ['points', t('散点图', 'Scatter plot')], ['compare', t('模型对比', 'Comparison')]] as const
 const viewOf = (url: string) => new URL(url).searchParams.get('view') ?? ''
@@ -18,7 +21,7 @@ export async function loader({ request: { signal, url } }: LoaderFunctionArgs) {
     view,
     ranking: view && view !== 'compare' ? null : await get<Ranking>('models', signal),
     comparison: view === 'compare' && asked ? await get<Comparison>(`compare?${asked}`, signal) : null,
-    tree: view === 'tree' || view === 'points' ? await get<TreeData>('tree', signal) : null,
+    tree: view !== 'compare' ? await get<TreeData>('tree', signal) : null,
     points: view === 'points' ? await get<Points>('points', signal) : null,
   }
 }
@@ -40,7 +43,7 @@ export function Component() {
   return (
     <Page title={t('模型', 'Models')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{VIEWS.map(([id, name]) => <button key={id} aria-pressed={view === id} onClick={() => setParams(p => { const next = new URLSearchParams(id ? { view: id } : {}); for (const key of ['m', 'base', 'model', 'experiment', 'elo', 'route']) p.getAll(key).forEach(v => next.append(key, v)); return next })}>{name}</button>)}</div>}>
       {ranking && view === 'compare' && <Compare c={comparison} ranking={ranking} onChange={(models, base) => setParams(new URL(comparePath(models, base ?? undefined), location.origin).searchParams)} />}
-      {ranking && !view && <List ranking={ranking} />}
+      {ranking && !view && tree && <List ranking={ranking} tree={tree} />}
       {view === 'tree' && tree && <>
         <div className="bar"><span className="muted">{t('Elo 评测模式', 'Elo of')}</span>{MODES.map(([id, name]) => <button key={id} aria-pressed={mode === id} onClick={() => set('elo', id === 'direct' ? null : id)}>{name}</button>)}
           <label><input type="checkbox" checked={params.has('kept')} onChange={e => set('kept', e.target.checked ? '1' : null)} /> {t('隐藏已淘汰模型', 'Hide dropped models')}</label>
@@ -59,7 +62,7 @@ const missing = (stick: 'd2' | 'd3') => t(`缺少对 ${stick.toUpperCase()} 评�
 const group = (p: RankedPlayer, stick: 'd2' | 'd3') => (p.leading ? BEST : !p[stick] ? missing(stick) : p.enough ? BEHIND : FEW)
 const matches = (m: ModelLine, text: string) => `${m.name} ${m.sha256.slice(0, 16)} ${m.experiment?.name ?? ''} ${m.architecture ?? ''}`.toLowerCase().includes(text)
 
-function List({ ranking }: { ranking: Ranking }) {
+function List({ ranking, tree }: { ranking: Ranking; tree: TreeData }) {
   const [params, setParams] = useSearchParams()
   const mode = params.get('mode') === 'search' ? 'search' : params.get('mode') === 'untested' ? 'untested' : 'direct'
   const text = useDeferredValue((params.get('q') ?? '').trim().toLowerCase())
@@ -84,13 +87,19 @@ function List({ ranking }: { ranking: Ranking }) {
         <div className="row head"><span>{t('模型', 'Model')}</span><span>{t('对 Minimax D2 胜率', 'Win rate vs Minimax D2')}</span><span>{t('对 Minimax D3 胜率', 'Win rate vs Minimax D3')}</span></div>
         {order.map(title => { const found = players.filter(p => group(p, stick) === title); return found.length > 0 && (
           <section key={title}><h3 className="group">{title}</h3>
-            {found.map(p => <div key={p.player} className="row"><span className="pickable"><Pick m={p.model} /><ModelName model={p.model} note={p.search || Object.keys(p.settings).length ? ` · ${how(p)}` : ''} /></span>
+            {found.map(p => <div key={p.player} className="row"><span className="pickable"><Pick m={p.model} /><span><ModelName model={p.model} note={p.search || Object.keys(p.settings).length ? ` · ${how(p)}` : ''} /><Where tree={tree} sha={p.model.sha256} /></span></span>
               <RateBar value={p.d2} leading={p.leading} opponent="D2" from={0} counts /><RateBar value={p.d3} leading={p.leading} opponent="D3" from={0} counts /></div>)}
           </section>) })}
         <p className="muted">{t(`圆点为胜率，横线为 95% 置信区间（仅含对局抽样误差），竖虚线为 50%。完全相同的对局仅计一次。开发开局集用于模型选择，反复使用；验收开局集仅用于最终确认。两者有 ${ranking.overlap} 个相同局面，验收结果并非完全独立。`, `The dot is the win rate, the line its 95% interval (sampling error of the games only), the dashed vertical line 50%. Identical games count once. The development openings are for choosing between models and are used again and again; the acceptance openings only for the final check. ${ranking.overlap} positions are in both, so the acceptance results are not fully independent.`)}</p>
       </>}
-      {mode === 'untested' && untested.map(m => <div key={m.sha256} className="row"><span className="pickable"><Pick m={m} /><ModelName model={m} /></span><span>{m.experiment?.name}</span><span /></div>)}
+      {mode === 'untested' && untested.map(m => <div key={m.sha256} className="row"><span className="pickable"><Pick m={m} /><span><ModelName model={m} /><Where tree={tree} sha={m.sha256} /></span></span><span>{m.experiment?.name}</span><span /></div>)}
       {(mode === 'untested' ? untested : players).length === 0 && <p>{t('无匹配模型，请调整筛选条件。', 'No matching models; please change the filters.')}</p>}
     </>
   )
+}
+
+/** A model's place in the tree, in one line under its name. */
+function Where({ tree, sha }: { tree: TreeData; sha: string }) {
+  const { card, branch, route } = placeOf(tree, sha)
+  return card ? <small className="where"><i className={colourOf(tree, card.route)} title={route?.title} /><Link to={treePath(card.id)}>{card.title}</Link>{branch && branch.title !== card.title && <span className="muted"> · {branch.title}</span>}</small> : null
 }
