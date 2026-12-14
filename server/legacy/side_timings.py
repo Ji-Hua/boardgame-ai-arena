@@ -60,6 +60,7 @@ def measure(plan_path, out_path):
     best = {}  # {(network, search, simulations): the fastest time of each position}
 
     def clock(key, function, positions):
+        torch.set_num_threads(1)  # again each time: importing capacity.py sets 4, and threads that wait for the one core count as CPU time
         function(positions[0])
         times = []
         for s in positions:
