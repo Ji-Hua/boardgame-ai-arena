@@ -1,18 +1,34 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRevalidator } from 'react-router-dom'
-import type { Difference, ModelLine, Rate, RunLine, Strength } from '../api'
-import { count, how, KIND, many, percent, signed, STATUS, time } from '../text'
+import type { Difference, ModelLine, Rate, RunLine, SetRate, Strength } from '../api'
+import { count, how, KIND, many, percent, PURPOSE, signed, STATUS, time } from '../text'
 
 export const modelPath = (sha: string) => `/models/${sha.slice(0, 16)}`
 export const runPath = (id: string) => `/runs/${id}`
+/** At most MOST models next to each other, measured against base. */
+export const MOST = 5
+export const comparePath = (shas: string[], base?: string) => `/models?view=compare${[...new Set(shas)].slice(0, MOST).map(s => `&m=${s.slice(0, 16)}`).join('')}${base ? `&base=${base.slice(0, 16)}` : ''}`
 export const experimentPath = (id: string) => `/experiments/${encodeURIComponent(id)}`
 
+/** How many games a result rests on: different games, recorded games if some of them were identical, and the openings they started from. */
+export const gamesOf = (r: Rate) => `${r.played > r.games ? `去重后 ${count(r.games)} 局（原始 ${count(r.played)} 局）` : `${count(r.games)} 局`}，${count(r.openings)} 个开局`
+export const Counts = ({ r }: { r: Rate }) => <>{count(r.games)} 局{r.played > r.games && <small>去重前 {count(r.played)} 局</small>}<small>{count(r.openings)} 个开局</small></>
+
+const SETS = ['D2', 'D3'].flatMap(opponent => ['daily', 'acceptance'].map(purpose => ({ opponent, purpose })))
+const has = (sets: SetRate[], s: { opponent: string; purpose: string }) => sets.find(x => x.opponent === s.opponent && x.purpose === s.purpose)
+export const missingSets = (sets: SetRate[]) => SETS.filter(s => !has(sets, s)).map(s => `${s.opponent} ${PURPOSE[s.purpose]}`)
+/** Which opponents and which kinds of openings a result covers, and which are missing. */
+export function Coverage({ sets, label }: { sets: SetRate[]; label: string }) {
+  const old = sets.filter(s => s.purpose === 'retired')
+  return <p className="coverage"><small>{label}</small>{[...SETS, ...old].map(s => { const r = has(sets, s); return <span key={s.opponent + s.purpose} className={r ? '' : 'none'} title={r && gamesOf(r.value)}>{s.opponent} {PURPOSE[s.purpose]} {r ? <b>{percent(r.value.rate)}%{r.value.error !== null && ` ±${percent(r.value.error)}`} · {r.value.openings} 开局</b> : '未评测'}</span> })}</p>
+}
+
 /** A win rate as a dot with its error bar on a 0-100 scale that is cut at `from`. Colour says only: in the leading group or not. */
-export function RateBar({ value, leading = false, opponent, from = 0.4 }: { value: Rate | null; leading?: boolean; opponent: string; from?: number }) {
+export function RateBar({ value, leading = false, opponent, from = 0.4, counts = false }: { value: Rate | null; leading?: boolean; opponent: string; from?: number; counts?: boolean }) {
   if (!value) return <span className="rate none">未评测</span>
   const at = (x: number) => `${Math.min(100, Math.max(0, (100 * (x - from)) / (1 - from)))}%`
   const error = value.error ?? 0
-  const label = `对 ${opponent} 胜率 ${percent(value.rate)}%${value.error === null ? '' : ` ±${percent(error)}`}，去重后 ${count(value.games)} 局`
+  const label = `对 ${opponent} 胜率 ${percent(value.rate)}%${value.error === null ? '' : ` ±${percent(error)}`}，${gamesOf(value)}`
   return (
     <span className={`rate${leading ? ' leading' : ''}`} title={label} aria-label={label}>
       <span className="track" aria-hidden="true">
@@ -21,6 +37,7 @@ export function RateBar({ value, leading = false, opponent, from = 0.4 }: { valu
         <i className="dot" style={{ left: at(value.rate) }} />
       </span>
       <span className="figure">{percent(value.rate)}{value.error !== null && <small> ±{percent(error)}</small>}</span>
+      {counts && <small className="counted">{gamesOf(value)}</small>}
     </span>
   )
 }
@@ -28,12 +45,12 @@ export function RateBar({ value, leading = false, opponent, from = 0.4 }: { valu
 export const RateText = ({ value }: { value: Rate | null }) =>
   value ? <span className="figure">{percent(value.rate)}%{value.error !== null && <small> ±{percent(value.error)}</small>}</span> : <span className="muted">未评测</span>
 
-const VERDICT = { better: ['▲', '显著提升'], worse: ['▼', '显著下降'], unclear: ['≈', '无显著差异'] } as const
+const VERDICT = { better: ['▲', '显著提升'], worse: ['▼', '显著退化'], equivalent: ['＝', '基本等效'], unclear: ['～', '证据不足'] } as const
 
 export function Verdict({ d }: { d: Difference }) {
   const [mark, word] = VERDICT[d.verdict]
   const title = `${how(d)}，对 ${d.opponent}：胜率差 ${signed(d.difference)} ±${percent(d.error)} 个百分点，${d.paired ? `${d.openings} 个相同开局配对检验` : '开局集不同，合并误差估计'}`
-  return <span className={`verdict ${d.verdict}`} title={title}><b aria-hidden="true">{mark}</b> {word} {signed(d.difference)}</span>
+  return <span className={`verdict ${d.verdict}`} title={title}><b aria-hidden="true">{mark}</b> {word} {signed(d.difference)} <small>±{percent(d.error)}</small></span>
 }
 
 /** Playing directly, and the deepest plain search: enough to judge a training at a glance. */

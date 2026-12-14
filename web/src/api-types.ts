@@ -21,6 +21,23 @@ export interface paths {
         patch: operations["edit_branch_api_branches__branch__patch"];
         trace?: never;
     };
+    "/api/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Comparison */
+        get: operations["model_comparison_api_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/curves": {
         parameters: {
             query?: never;
@@ -324,7 +341,15 @@ export interface components {
             cards: string[];
             /** Conclusion */
             conclusion: string | null;
-            evidence: components["schemas"]["Evidence"] | null;
+            /** Decided */
+            decided: boolean;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "adopted" | "stopped" | "open";
+            /** Evidence */
+            evidence: components["schemas"]["Evidence"][];
             /** Experiments */
             experiments: components["schemas"]["Link"][];
             /** Id */
@@ -339,14 +364,16 @@ export interface components {
              * Verdict
              * @enum {string}
              */
-            verdict: "effective" | "ineffective" | "pending";
+            verdict: "improved" | "degraded" | "equivalent" | "unclear" | "untested";
         };
         /** BranchEdit */
         BranchEdit: {
             /** Conclusion */
             conclusion?: string | null;
+            /** Decision */
+            decision?: ("adopted" | "stopped" | "open") | null;
             /** Verdict */
-            verdict?: ("effective" | "ineffective" | "pending") | null;
+            verdict?: ("improved" | "degraded" | "equivalent" | "unclear" | "untested") | null;
         };
         /**
          * Candidate
@@ -376,6 +403,18 @@ export interface components {
             title?: string | null;
         };
         /**
+         * Cell
+         * @description difference: to the baseline.
+         */
+        Cell: {
+            difference: components["schemas"]["Difference"] | null;
+            /** Model */
+            model: string;
+            rate: components["schemas"]["Rate"] | null;
+            /** Sets */
+            sets: components["schemas"]["SetRate"][];
+        };
+        /**
          * Change
          * @description What a model changed compared with the one it is measured against.
          */
@@ -383,6 +422,29 @@ export interface components {
             baseline: components["schemas"]["Link"];
             /** Differences */
             differences: components["schemas"]["Difference"][];
+        };
+        /**
+         * Changed
+         * @description Something that two trainings do differently. before, after: None where the name says enough; data: what was left out and what was added.
+         */
+        Changed: {
+            /** After */
+            after?: string | null;
+            /** Before */
+            before?: string | null;
+            /** What */
+            what: string;
+        };
+        /** Comparison */
+        Comparison: {
+            /** Base */
+            base: string;
+            /** Models */
+            models: components["schemas"]["ModelDetail"][];
+            /** Protocols */
+            protocols: components["schemas"]["Protocol"][];
+            /** Seeds */
+            seeds: components["schemas"]["SeedGroup"][];
         };
         /** DataRecipe */
         DataRecipe: {
@@ -469,7 +531,8 @@ export interface components {
         };
         /**
          * Difference
-         * @description a minus b against one opponent. paired: measured on the openings both have played.
+         * @description a minus b against one opponent. paired: measured on the openings both have played. The interval covers the luck of the
+         *     games, not that of the training.
          */
         Difference: {
             /** Difference */
@@ -493,7 +556,7 @@ export interface components {
              * Verdict
              * @enum {string}
              */
-            verdict: "better" | "worse" | "unclear";
+            verdict: "better" | "worse" | "equivalent" | "unclear";
         };
         /** Evaluation */
         Evaluation: {
@@ -510,13 +573,15 @@ export interface components {
         };
         /**
          * Evidence
-         * @description The measured difference a branch is judged by: card against the baseline, both against the same opponent.
+         * @description One model of a branch against the baseline. verdict: with the number of models of the branch taken into account.
          */
         Evidence: {
             /** Against */
             against: string;
             /** Card */
             card: string;
+            /** Changes */
+            changes: components["schemas"]["Changed"][] | null;
             /** Difference */
             difference: number;
             /** Error */
@@ -532,13 +597,15 @@ export interface components {
             paired: boolean;
             /** Search */
             search: string | null;
+            /** Sets */
+            sets: ("daily" | "acceptance" | "retired")[];
             /** Simulations */
             simulations: number | null;
             /**
              * Verdict
              * @enum {string}
              */
-            verdict: "better" | "worse" | "unclear";
+            verdict: "better" | "worse" | "equivalent" | "unclear";
         };
         /** ExperimentDetail */
         ExperimentDetail: {
@@ -552,6 +619,8 @@ export interface components {
             failed: number;
             /** Id */
             id: string;
+            /** Incomplete */
+            incomplete: number;
             /** Latest */
             latest: number | null;
             /** Models */
@@ -593,6 +662,8 @@ export interface components {
             failed: number;
             /** Id */
             id: string;
+            /** Incomplete */
+            incomplete: number;
             /** Latest */
             latest: number | null;
             /** Models */
@@ -995,6 +1066,23 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /**
+         * Protocol
+         * @description One way of playing against one opponent.
+         */
+        Protocol: {
+            /** Cells */
+            cells: components["schemas"]["Cell"][];
+            /**
+             * Opponent
+             * @enum {string}
+             */
+            opponent: "D2" | "D3";
+            /** Search */
+            search: string | null;
+            /** Simulations */
+            simulations: number | null;
+        };
         /** RankedPlayer */
         RankedPlayer: {
             d2: components["schemas"]["Rate"] | null;
@@ -1012,6 +1100,8 @@ export interface components {
             player: number;
             /** Search */
             search: string | null;
+            /** Sets */
+            sets: components["schemas"]["SetRate"][];
             /** Settings */
             settings: {
                 [key: string]: unknown;
@@ -1023,6 +1113,8 @@ export interface components {
         Ranking: {
             /** Direct */
             direct: components["schemas"]["RankedPlayer"][];
+            /** Overlap */
+            overlap: number;
             /** Search */
             search: components["schemas"]["RankedPlayer"][];
             /** Untested */
@@ -1030,13 +1122,18 @@ export interface components {
         };
         /**
          * Rate
-         * @description A share of won points (a draw counts half) with the half-width of its 95 % interval.
+         * @description A share of won points (a draw counts half) with the half-width of its 95 % interval. games: different ones; played: all that
+         *     were recorded, including the identical games of deterministic players.
          */
         Rate: {
             /** Error */
             error: number | null;
             /** Games */
             games: number;
+            /** Openings */
+            openings: number;
+            /** Played */
+            played: number;
             /** Rate */
             rate: number;
         };
@@ -1179,6 +1276,23 @@ export interface components {
             /** Second */
             second: number;
         };
+        /**
+         * SeedGroup
+         * @description Trainings that differ in nothing but the random seed.
+         */
+        SeedGroup: {
+            /** Models */
+            models: components["schemas"]["SeedModel"][];
+            /** Network */
+            network: string;
+        };
+        /** SeedModel */
+        SeedModel: {
+            model: components["schemas"]["Link"];
+            rate: components["schemas"]["Rate"];
+            /** Seed */
+            seed: number;
+        };
         /** Series */
         Series: {
             /** Axis */
@@ -1192,6 +1306,23 @@ export interface components {
                 number,
                 number
             ][];
+        };
+        /**
+         * SetRate
+         * @description A result on one kind of openings.
+         */
+        SetRate: {
+            /**
+             * Opponent
+             * @enum {string}
+             */
+            opponent: "D2" | "D3";
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "daily" | "acceptance" | "retired";
+            value: components["schemas"]["Rate"];
         };
         /**
          * Source
@@ -1240,6 +1371,8 @@ export interface components {
             player: number;
             /** Search */
             search: string | null;
+            /** Sets */
+            sets: components["schemas"]["SetRate"][];
             /** Settings */
             settings: {
                 [key: string]: unknown;
@@ -1409,6 +1542,8 @@ export interface components {
             opponents: components["schemas"]["FixedPoint"][];
             /** Routes */
             routes: components["schemas"]["Route"][];
+            /** Seeds */
+            seeds: components["schemas"]["SeedGroup"][];
         };
         /**
          * TreeCard
@@ -1461,8 +1596,12 @@ export interface components {
             elo: number | null;
             /** Error */
             error: number | null;
+            /** Ms */
+            ms: number | null;
             /** Search */
             search: string | null;
+            /** Sets */
+            sets: components["schemas"]["SetRate"][];
             /** Simulations */
             simulations: number | null;
         };
@@ -1536,6 +1675,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tree"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    model_comparison_api_compare_get: {
+        parameters: {
+            query: {
+                model: string[];
+                base?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
             /** @description Validation Error */

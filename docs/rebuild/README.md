@@ -17,11 +17,17 @@ and after that has proved itself the result returns to GitHub as one pull reques
 
 - One SQLite database is the only record. Weights, training data and logs stay files, referenced by path and SHA-256.
 - A *player* is a way of choosing moves (model, search, simulations). The same behaviour is the same player under any name.
-- An identical game between the same players counts once. Win rates carry a 95 % interval computed over openings.
+- An identical game between the same players counts once. Win rates carry a 95 % interval computed over openings. A result
+  always says how many different games (`games`), recorded games (`played`) and openings it rests on.
 - Opening books have a purpose: `daily` for choosing between models, `acceptance` for final checks only. The first daily
-  book (the side experiments' 700 generated openings) holds 544 different positions; repeated ones count once.
-- "Better", "worse" or "cannot tell" is decided by one rule (`server/compare.py`) on every page: against the same fixed
-  opponent, opening by opening where that is more precise. A model is compared with its experiment's baseline, or else
+  book (the side experiments' 700 generated openings) holds 544 different positions; repeated ones count once. Results are
+  kept per purpose as well (scope `set:daily`, ...), and the pages show which of D2 / D3 × daily / acceptance is missing.
+  214 positions are in daily and acceptance books alike, so the acceptance results are not fully independent.
+- "Better", "worse", "equivalent" or "cannot tell" is decided by one rule (`server/compare.py`) on every page: against the
+  same fixed opponent, opening by opening where that is more precise. Equivalent means that the whole interval lies within
+  ±3 points; no clear difference alone is not evidence for that. When several models answer one question, each has to be
+  that much clearer (Bonferroni). The intervals cover the luck of the games only: trainings that differ in nothing but the
+  seed (`origins.seeds`) are 1 to 3 points apart, as much as the interval of one result over 544 openings. A model is compared with its experiment's baseline, or else
   with the model it started from.
 - An experiment, a training and a model answer six questions in a fixed order: where the data comes from, what the model
   is, how it was trained, how the training went, what came out, what is happening now. Each answer is a tile on top of the page and a numbered section below it.
@@ -36,9 +42,19 @@ and after that has proved itself the result returns to GitHub as one pull reques
   a person has edited (`edited`).
 - A *branch* of the tree is one comparison, or a card that stands alone. Experiments and branches are many to many, and
   the link is never stored: a branch belongs to the experiments of its models and of the runs that trained them.
-- A branch is effective when one of its models is clearly better than the baseline by the rule above, ineffective when
-  none is, and pending without games. The baseline is stored (`branches`), or else it is the model each one came from. A
-  verdict from a report or a person goes before the computed one, and the page says which of the two it is.
+- What the games say about a branch and what was decided about it are two things. The verdict is improved when one of its
+  models is clearly better than the baseline by the rule above, degraded when all are clearly worse, equivalent when all
+  are, untested without comparable games, and unclear otherwise. The decision is adopted when later work used its models or
+  one of them is the best, stopped when the work went on without it, and open when nothing came after it. The baseline is
+  stored (`branches`), or else it is the model each one came from. A verdict from a report or a person goes before the
+  computed one, a decision of a person before the inferred one, and the page says which of the two it is.
+- A conclusion shows everything it rests on without pointing at it: baseline, what was changed, difference, interval,
+  number of openings, way of playing, kind of openings, and what was not tested. Two trainings are compared recipe by
+  recipe (`origins.changed`); with more than one change the page says that the difference has no single cause.
+- Up to five models can be compared side by side (`/models?view=compare`): settings, results under the same way of
+  playing, seeds and cost, all against a baseline that can be changed.
+- In the curves a run keeps its colour until it is taken out. Every curve says what it was measured on (`split` in
+  `text.ts`, after the training programs).
 - The website uses the technical terms of the field (行为克隆, 监督目标, 访问次数分布, Top-1 一致率), never a paraphrase in
   everyday words. All of them stand in the dictionaries at the top of `ui/origins.tsx` and in `text.ts`.
 - A network is described layer by layer only if its layers add up to the recorded number of parameters.

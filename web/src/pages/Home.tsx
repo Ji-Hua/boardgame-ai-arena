@@ -2,7 +2,7 @@ import { Link, useLoaderData, type LoaderFunctionArgs } from 'react-router-dom'
 import { get, type RankedPlayer, type Ranking, type Status } from '../api'
 import { how, percent, time } from '../text'
 import { ProgressLine } from '../ui/origins'
-import { modelPath, Page, RunRow, useLive } from '../ui/parts'
+import { Coverage, modelPath, Page, RunRow, useLive } from '../ui/parts'
 
 const ENTRIES = [
   ['/experiments', '实验 Dashboard', '概览指标、Elo 进展、最近实验与全部实验'], ['/models?view=tree', '模型进化树', '技术路线、继承关系与各树枝的结论'],
@@ -20,7 +20,8 @@ export function Leaders({ players, stick, title }: { players: RankedPlayer[]; st
     <section className="card"><h2>{title}</h2>
       {best ? <>
         <p className="big">{top.slice(0, 2).map((p, i) => <span key={p.player}>{i > 0 && '、'}<Link to={modelPath(p.model.sha256)}>{p.model.name}</Link></span>)}{top.length > 2 && ` 等 ${top.length} 个`}</p>
-        <p>{how(top[0])} · 对 Minimax {stick.toUpperCase()} 胜率 {percent(best.rate)}%{best.error !== null && ` ±${percent(best.error)}`}{top.length > 1 && ' · 统计并列'}</p>
+        <p>{how(top[0])} · 对 Minimax {stick.toUpperCase()} 胜率 {percent(best.rate)}%{best.error !== null && ` ±${percent(best.error)}`}{top.length > 1 && ' · 上述模型之间的差异证据不足'}</p>
+        <Coverage sets={top[0].sets} label={`${top[0].model.name} 评测覆盖`} />
       </> : <p>评测样本不足</p>}
     </section>
   )

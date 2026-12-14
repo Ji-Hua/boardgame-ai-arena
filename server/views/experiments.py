@@ -7,13 +7,14 @@ from ..shapes import ExperimentDetail, ExperimentLine, ExperimentRun, Link
 from . import models, origins, runs
 
 LINE = '''SELECT e.*, count(r.id) runs, coalesce(sum(r.status IN ('queued', 'preparing', 'running')), 0) active,
-            coalesce(sum(r.status = 'failed'), 0) failed, max(coalesce(r.finished, r.created)) latest,
+            coalesce(sum(r.status = 'failed'), 0) failed, coalesce(sum(r.status = 'unknown' OR r.config IS NULL
+              OR (r.kind = 'training' AND r.status = 'succeeded' AND r.id NOT IN (SELECT run_id FROM trainings))), 0) incomplete, max(coalesce(r.finished, r.created)) latest,
             (SELECT count(*) FROM models m WHERE m.experiment_id = e.id) models
           FROM experiments e LEFT JOIN runs r ON r.experiment_id = e.id'''
 
 
 def _line(row, best):
-    return dict({k: row[k] for k in ('id', 'title', 'question', 'conclusion', 'runs', 'active', 'failed', 'models', 'latest')}, best=best.get(row['id']))
+    return dict({k: row[k] for k in ('id', 'title', 'question', 'conclusion', 'runs', 'active', 'failed', 'incomplete', 'models', 'latest')}, best=best.get(row['id']))
 
 
 def _best(db):

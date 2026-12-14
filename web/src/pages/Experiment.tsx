@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { ApiError, type Branch, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type RunLine, type Series, type Tree } from '../api'
 import { ACTIVE, KIND } from '../text'
-import { branchesOf, Conclusions, RouteTags, RULE, VerdictCounts } from '../ui/branches'
+import { branchesOf, Conclusions, RouteTags, RULE, SeedNote, VerdictCounts } from '../ui/branches'
 import { Curves, type Line } from '../ui/Curves'
 import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ProgressLine, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
 import { Page, RunRow, Sections, useLive } from '../ui/parts'
@@ -33,11 +33,14 @@ function Note({ experiment, field, label, empty }: { experiment: ExperimentDetai
   )
 }
 
-/** The curves of some runs on one chart per metric. The choice is part of the address; without one, the latest three that have finished are shown. */
+const PLACES = 8
+/** The curves of some runs on one chart per metric. The choice is part of the address; without one, the latest three that have finished are shown.
+    Every run keeps its place, and with it its colour, until it is taken out: an empty place stays empty until another run takes it. */
 function Compare({ experiment, usual }: { experiment: ExperimentDetail; usual: string[] }) {
   const [params, setParams] = useSearchParams()
-  const chosen = params.has('run') ? params.getAll('run').filter(Boolean) : usual, key = chosen.join('\n')
-  const choose = (next: string[]) => setParams(p => { p.delete('run'); (next.length ? next : ['']).forEach(r => p.append('run', r)); return p }, { replace: true })
+  const places = (params.has('run') ? params.getAll('run') : usual).slice(0, PLACES), chosen = places.filter(Boolean), key = chosen.join('\n'), full = chosen.length === PLACES
+  const choose = (next: string[]) => setParams(p => { p.delete('run'); while (next.length > 1 && !next.at(-1)) next.pop(); (next.length ? next : ['']).forEach(r => p.append('run', r)); return p }, { replace: true })
+  const toggle = (run: string) => { const at = places.indexOf(run), free = places.indexOf(''); choose(at >= 0 ? places.map((r, i) => (i === at ? '' : r)) : free >= 0 ? places.map((r, i) => (i === free ? run : r)) : [...places, run]) }
   const [found, setFound] = useState<Record<string, Series[]>>({}), [problem, setProblem] = useState('')
   useEffect(() => {
     if (!chosen.length) return setFound({})
@@ -45,25 +48,28 @@ function Compare({ experiment, usual }: { experiment: ExperimentDetail; usual: s
     curvesOf(chosen, stop.signal).then(f => { setFound(f); setProblem('') }, e => { if (!stop.signal.aborted) setProblem(e.message) })
     return () => stop.abort()
   }, [key])
-  const metrics = useMemo(() => {
-    const by = new Map<string, Line[]>(), names: string[] = []
-    for (const run of chosen) for (const s of found[run] ?? []) {
-      const title = experiment.training.find(r => r.id === run)?.name ?? run, name = s.part ? `${title} · ${s.part}` : title
-      if (!names.includes(name)) names.push(name)
-      if (names.indexOf(name) < 8) by.set(s.metric, [...(by.get(s.metric) ?? []), { name, axis: s.axis, points: s.points as [number, number][], colour: names.indexOf(name) + 1 }])
-    }
+  // Several runs: the colour is the run, the dash its part. One run: the colour is the part. A chart never mixes two kinds of axes.
+  const charts = useMemo(() => {
+    const by = new Map<string, { metric: string; lines: Line[] }>()
+    places.forEach((run, place) => {
+      const series = found[run] ?? [], parts = [...new Set(series.map(s => s.part))], title = experiment.training.find(r => r.id === run)?.name ?? run
+      for (const s of series) {
+        const key = `${s.metric}|${s.axis}`, part = parts.indexOf(s.part), alone = chosen.length === 1 && parts.length > 1
+        by.set(key, { metric: s.metric, lines: [...(by.get(key)?.lines ?? []), { name: s.part ? `${title} · ${s.part}` : title, axis: s.axis, points: s.points as [number, number][], colour: (alone ? part : place) + 1, dash: alone ? 0 : part % 4 }] })
+      }
+    })
     const rank = (m: string) => { const i = ['loss', 'cross_entropy', 'kl', 'top1', 'vmse', 'mse', 'win_rate'].indexOf(m); return i < 0 ? 99 : i }
-    return { left: Math.max(0, names.length - 8), charts: [...by].sort((a, b) => b[1].length - a[1].length || rank(a[0]) - rank(b[0])) }
+    return [...by].sort(([, a], [, b]) => b.lines.length - a.lines.length || rank(a.metric) - rank(b.metric))
   }, [found])
   const [all, setAll] = useState(false)
   return (
     <section className="compare">
-      <div className="bar picks">{experiment.training.map(r => <label key={r.id} className={chosen.includes(r.id) ? 'on' : ''}><input type="checkbox" checked={chosen.includes(r.id)} onChange={() => choose(chosen.includes(r.id) ? chosen.filter(c => c !== r.id) : [...chosen, r.id].slice(-12))} />{r.name}</label>)}
-        {chosen.length > 0 && <button onClick={() => choose([])}>清除选择</button>}</div>
-      {problem ? <p className="error">曲线读取失败：{problem}</p> : metrics.charts.length ? <div className="grid">{(all ? metrics.charts : metrics.charts.slice(0, 4)).map(([m, lines]) => <Curves key={m} metric={m} lines={lines} named />)}</div>
+      <div className="bar picks">{experiment.training.map(r => { const place = places.indexOf(r.id); return <label key={r.id} className={place >= 0 ? 'on' : ''}><input type="checkbox" checked={place >= 0} disabled={place < 0 && full} onChange={() => toggle(r.id)} />{place >= 0 && <i className={`s${place + 1}`} />}{r.name}</label> })}
+        {chosen.length > 0 && <button onClick={() => choose([])}>清除选择</button>}{full && <span className="muted">最多同时选择 {PLACES} 次训练</span>}</div>
+      {chosen.length > 1 && <p className="caution">不同训练的验证集不一定相同，验证指标不宜跨训练直接比较；模型强度以同一协议的对弈评测为准。</p>}
+      {problem ? <p className="error">曲线读取失败：{problem}</p> : charts.length ? <div className="grid">{(all ? charts : charts.slice(0, 4)).map(([key, c]) => <Curves key={key} metric={c.metric} lines={c.lines} named />)}</div>
         : <p className="muted">{chosen.length ? '所选训练无曲线记录。' : '请选择训练以绘制对比曲线。'}</p>}
-      {metrics.left > 0 && <p className="muted">最多同时绘制 8 条曲线，另有 {metrics.left} 条未绘制。</p>}
-      {metrics.charts.length > 4 && <button className="more" onClick={() => setAll(!all)}>{all ? '仅显示主要指标' : `展开全部 ${metrics.charts.length} 项指标`}</button>}
+      {charts.length > 4 && <button className="more" onClick={() => setAll(!all)}>{all ? '仅显示主要指标' : `展开全部 ${charts.length} 项指标`}</button>}
     </section>
   )
 }
@@ -85,7 +91,7 @@ function Family({ tree, experiment, branches, branch, onBranch }: { tree: Tree; 
   return (
     <section className="panel family"><h2>谱系与树枝结论<small><Link to={`/models?view=tree&experiment=${encodeURIComponent(experiment)}`}>在完整进化树中高亮</Link></small></h2>
       <LocalTree tree={tree} experiment={experiment} branches={branches} chosen={branch} onBranch={choose} />
-      <p className="muted">高亮部分为本实验的模型，半透明部分为其上游与下游模型。{RULE}</p>
+      <p className="muted">高亮部分为本实验的模型，半透明部分为其上游与下游模型。{RULE}</p><SeedNote tree={tree} />
       <Conclusions tree={tree} branches={branches} chosen={branch} />
     </section>
   )

@@ -18,8 +18,8 @@ from . import db as database, machine
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, ModelDetail, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
-from .views import experiments, games, models, runs, tree
+from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, ModelDetail, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
+from .views import comparison, experiments, games, models, runs, tree
 
 log = logging.getLogger('lab')
 WEB = Path(__file__).resolve().parents[1] / 'web/dist'
@@ -127,6 +127,10 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/points')
     def model_points(db=Depends(read)) -> Points:
         return tree.points(db)
+
+    @app.get('/api/compare')
+    def model_comparison(model: list[str] = Query(min_length=1, max_length=comparison.MOST), base: str | None = None, db=Depends(read)) -> Comparison:
+        return found(comparison.compared(db, model, base))
 
     @app.get('/api/machine')
     def training_machine() -> Machine:

@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 import json
 
-from .. import networks
-from ..shapes import Dataset, Link, Network, NetworkUse, Progress, Test, Timing, Training
+from .. import compare, networks
+from ..shapes import Changed, Dataset, Link, Network, NetworkUse, Progress, Rate, SeedGroup, SeedModel, Test, Timing, Training
 
 ACTIVE = ('queued', 'preparing', 'running')
 
@@ -34,6 +34,55 @@ def trainings(db, runs):
                                           run=Link(id=r['run_id'], name=r['run_name']) if r['run_id'] else None, recipe=linked(json.loads(r['recipe']), known)))
     return {r['run_id']: Training(recipe=linked(json.loads(r['recipe']), known), cost=json.loads(r['cost']), data=data[r['run_id']])
             for r in db.execute(f'SELECT * FROM trainings WHERE run_id IN ({marks(runs)})', runs)}
+
+
+def changed(new, old, networks=(None, None)):
+    """What the training new does differently from the training old: [Changed], or None if one of them was not recorded.
+    networks: what networks.describe says about both."""
+    if new is None or old is None:
+        return None
+    out, a, b = [], new.recipe, old.recipe
+    if all(networks) and networks[0]['key'] != networks[1]['key']:
+        head = lambda n: ' + '.join(text for kind, text, _ in n['layers'] if kind == 'value') or None
+        for what, of in (('network', lambda n: n['title']), ('planes', lambda n: str(n['planes'] or n['inputs'])), ('value', head)):
+            if of(networks[0]) != of(networks[1]) and not (what == 'value' and out):  # another network has another head anyway
+                out.append(Changed(what=what, before=of(networks[1]), after=of(networks[0])))
+    sets = [{d.id: f'{d.name} ×{d.weight:g}' if d.weight != 1 else d.name for d in t.data} for t in (old, new)]
+    if sets[0] != sets[1]:
+        only = [[name for id, name in sets[i].items() if sets[1 - i].get(id) != name] for i in (0, 1)]
+        out.append(Changed(what='data', before='、'.join(only[0]) or None, after='、'.join(only[1]) or None))
+    for field in type(a).model_fields:
+        x, y = getattr(a, field), getattr(b, field)
+        # The number of updates follows from the data, and the model something starts from from how it starts.
+        if x != y and field != 'variants' and not (field == 'updates' and a.epochs and a.epochs == b.epochs) and not (field == 'parent' and a.start != b.start):
+            plain = field in ('seed', 'epochs', 'batch', 'lr', 'average', 'value_weight', 'weight_decay', 'discount', 'updates')
+            write = lambda v: None if not plain or v in (None, []) else ' / '.join(f'{i:g}' for i in (v if isinstance(v, list) else [v]))
+            out.append(Changed(what=field, before=write(y), after=write(x)))
+    return out
+
+
+def seeds(db):
+    """Trainings that differ in nothing but the random seed, with the strength of their models without search: how much is luck."""
+    uses, groups = defaultdict(list), defaultdict(dict)
+    for r in db.execute('SELECT * FROM run_data ORDER BY dataset_id'):
+        uses[r['run_id']].append((r['dataset_id'], r['weight']))
+    stick = compare.fixed_opponents(db).get('D2')
+    rows = db.execute('''SELECT t.run_id, t.recipe, m.*, r.rate, r.error, r.games different, r.openings, r.played FROM trainings t JOIN models m ON m.run_id = t.run_id
+                         JOIN players p ON p.model = m.sha256 AND p.search IS NULL AND p.settings = '{}' JOIN results r ON (r.player, r.opponent, r.scope) = (p.id, ?, 'all')
+                         ORDER BY r.openings, m.trained''', (stick,)).fetchall()
+    for r in rows:
+        recipe, net = json.loads(r['recipe']), networks.describe(r)
+        seed = recipe.pop('seed', None)
+        recipe.pop('variants', None)
+        if seed is not None and net:
+            key = json.dumps([recipe, net['key'], uses[r['run_id']]], sort_keys=True)
+            groups[key][r['run_id']] = SeedModel(model=Link(id=r['sha256'], name=r['name']), seed=seed, rate=Rate(rate=r['rate'], error=r['error'], games=r['different'], openings=r['openings'], played=r['played'])), net['title']
+    out = []
+    for by in groups.values():
+        members = [m for m, _ in by.values()]
+        if len({m.seed for m in members}) > 1:
+            out.append(SeedGroup(network=next(iter(by.values()))[1], models=sorted(members, key=lambda m: m.seed)))
+    return sorted(out, key=lambda g: -min(m.rate.openings for m in g.models))
 
 
 def tests(db, models):

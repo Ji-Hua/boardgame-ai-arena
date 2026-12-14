@@ -133,7 +133,7 @@ interface Fact { label: string; key: string; value: ReactNode }
 const number = (x: number) => (x < 0.001 ? x.toExponential().replace('e-', '×10⁻').replace(/(?<=⁻)\d+/, d => [...d].map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]).join('')) : String(x))
 
 /** A training as a list of facts, so that several trainings can be compared fact by fact. */
-function facts({ recipe: r, data }: Training): Fact[] {
+export function facts({ recipe: r, data }: Training): Fact[] {
   const out: Fact[] = [], add = (label: string, key: unknown, value: ReactNode) => { if (key !== null && key !== undefined && key !== '' && !(Array.isArray(key) && !key.length)) out.push({ label, key: JSON.stringify(key), value }) }
   add('训练范式', r.method, say(METHOD, r.method))
   add('训练模块', r.trains, say(TRAINS, r.trains))
@@ -230,7 +230,7 @@ export function ResultDetail({ models, tests }: { models: TrainedModel[]; tests:
   const rated = models.filter(m => m.strengths.length).sort((a, b) => (direct(b)?.elo ?? 0) - (direct(a)?.elo ?? 0)), rest = models.filter(m => !m.strengths.length), [shown, more] = useFirst(rated, 10)
   return <>
     <h3>对弈评测<small>{before.length > 0 && <>基线：{before.length === 1 ? <Link to={modelPath(before[0].id)}>{before[0].name}</Link> : '各模型的初始化来源'}；差值单位为胜率百分点</>}</small></h3>
-    {rated.length > 0 ? <><table><thead><tr><th>模型</th><th>推理方式</th><th>Elo</th><th>对 Minimax D2 胜率</th><th>对 Minimax D3 胜率</th><th>相对基线</th></tr></thead>
+    {rated.length > 0 ? <><table><thead><tr><th>模型</th><th>推理方式</th><th>Elo</th><th>对 Minimax D2 胜率</th><th>对 Minimax D3 胜率</th><th>相对基线（百分点）</th></tr></thead>
       <tbody>{shown.map(m => (models.length > 1 ? mainStrengths(m.strengths) : m.strengths).map((s, i) => { const d = difference(m, s); return (
         <tr key={s.player} className={i ? 'same' : ''}><td>{i === 0 && <Link to={modelPath(m.sha256)}>{m.name}</Link>}</td><td>{how(s)}</td><td className="figure">{s.elo === null ? '—' : Math.round(s.elo)}</td><td><RateText value={s.d2} /></td><td><RateText value={s.d3} /></td><td>{d ? <Verdict d={d} /> : <span className="muted">—</span>}</td></tr>) }))}</tbody></table>{more}</>
       : <p className="muted">{models.length ? '暂无 Minimax 对弈评测。' : '未保存模型，无对弈评测。'}</p>}
