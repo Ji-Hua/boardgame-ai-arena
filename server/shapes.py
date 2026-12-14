@@ -782,11 +782,14 @@ class Fact(BaseModel):
 
 
 class MapModel(BaseModel):
-    """A node of the roadmap. replaced: a direction from it led to a better model."""
+    """A node of the roadmap. replaced: a direction from it led to a better model. title: of its card in the tree."""
     sha256: str
     name: str
+    title: str
     family: str | None
-    elo: float | None
+    elo: float | None                # played directly
+    search: str | None               # its best rated search, where it has one
+    search_elo: float | None
     stage: int
     replaced: bool
 
@@ -816,6 +819,17 @@ class RunFact(BaseModel):
     checked: int | None
 
 
+class CardFact(BaseModel):
+    """One model or training a direction tried, as its card in the tree has it."""
+    title: str
+    model: Link | None
+    run: Link | None
+    fate: Literal['kept', 'dropped', 'open', 'untested']
+    elo: float | None                # played directly
+    search: str | None               # its best rated search
+    search_elo: float | None
+
+
 class DirectionDetail(BaseModel):
     """Everything about one direction, the same for every direction."""
     direction: MapDirection
@@ -823,6 +837,7 @@ class DirectionDetail(BaseModel):
     target: Link | None
     facts: list[Fact]
     charts: list[Chart]
+    tried: list[CardFact]
     runs: list[RunFact]
 
 

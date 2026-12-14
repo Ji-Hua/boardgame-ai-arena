@@ -167,3 +167,5 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 
 .sheet-games { list-style: none; padding: 0; margin: 0 0 6px } .sheet-games li a { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13.5px } .sheet-games small { margin-left: auto }
 .sheet-runs { width: 100%; font-size: 12.5px } .sheet-runs td:first-child { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 @media (max-width: 900px) { .home-map { flex-direction: column } .sheet { flex-basis: auto; width: 100%; position: static; max-height: none } }
+.map-area { max-height: calc(100vh - 90px); cursor: grab } .fate { font-size: 12px } .fate.kept { color: var(--good) } .fate.dropped { color: var(--soft) } .fate.open { color: var(--mark) }
+#root:has(.home-map) { max-width: none }
