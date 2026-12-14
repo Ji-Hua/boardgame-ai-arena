@@ -16,6 +16,7 @@ pull() { nice rsync -a --bwlimit=40000 "$@"; }
 pull --exclude=/data/ "$TRAINING/bignet-20261213/" "$IN/bignet/"
 pull "$TRAINING/quoridor-builds/capacity/" "$IN/capacity/"
 pull --include='play.jsonl' --include='lock-*.jsonl' --exclude='*' "$TRAINING/analysis-20261213/out/" "$IN/analysis/out/"
-old() { docker run --rm --network none --cpus 2 -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$IN:/in:ro" -v "$IN:/out" -v "$HERE:/tools:ro" --entrypoint python "$IMAGE" "/tools/$1"; }
+old() { docker run --rm --network none --cpus 2 -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$IN:/in:ro" -v "$IN:/out" -v "$HERE:/tools:ro" --entrypoint python "$IMAGE" "/tools/$@"; }
 old side_weights.py
 [ -f "$IN/side-openings.json" ] || old side_openings.py
+[ -f "$IN/side-test-openings.json" ] || old side_openings.py test

@@ -37,6 +37,7 @@ class Sync:
     def __init__(self, db, old=OLD, imports=IMPORTS):
         self.db, self.old, self.imports, self.api = db, Path(old), Path(imports), Path(imports) / 'old-api'
         self.record = Recorder(db)
+        self._side_books = None
 
     def note(self, kind, item, detail):
         self.db.execute('INSERT OR REPLACE INTO import_notes VALUES (?, ?, ?)', (kind, item, detail))
@@ -330,9 +331,22 @@ class Sync:
                     self.record.games(folder.name, [(ids[a], ids[b], openings[o] if o is not None else None, w, end, moves) for a, b, o, w, end, moves in games])
         return len(new)
 
+    def side_books(self):
+        """{opening number of the side games: (book, opening id)}. 0.. choose models (daily-v1); 5000.. are the untouched final
+        test, played once per model; 1000000 + k is opening k of the acceptance book gate-v4."""
+        if self._side_books is None:
+            self._side_books = {}
+            for id, purpose, offset, book in (('daily-v1', 'daily', 0, read.load(self.imports / 'side-openings.json')),
+                                              ('final-test-v1', 'acceptance', 0, read.load(self.imports / 'side-test-openings.json')),
+                                              ('gate-v4-d2d3', 'acceptance', 1_000_000, read.load(self.old / 'arena/books/gate-v4.json')['book'])):
+                name, openings = self.record.book(id, purpose, self.openings(book))
+                self._side_books.update({offset + number: (name, opening) for number, opening in openings.items()})
+        return self._side_books
+
     def side_games(self, weights):
         """The side experiments append to their game files; only complete new lines are read."""
-        files = [('bignet', self.imports / 'bignet/out/repro.jsonl'), ('bignet', self.imports / 'bignet/out/dev.jsonl')] \
+        out = self.imports / 'bignet/out'
+        files = [('bignet', out / f'{name}.jsonl') for name in ('repro', 'dev', 'test', 'gate-v4')] \
             + [('analysis', p) for p in sorted((self.imports / 'analysis/out').glob('*.jsonl'))]
         new, skipped = 0, Counter()
         for source, path in files:
@@ -344,7 +358,7 @@ class Sync:
             whole = text[:text.rfind(b'\n') + 1]
             if not whole:
                 continue
-            book, openings = self.record.book('daily-v1', 'daily', self.openings(read.load(self.imports / 'side-openings.json')))
+            books = self.side_books()
             for line in whole.splitlines():
                 g = json.loads(line)
                 spec = read.side_player(g['rule'], weights)
@@ -353,12 +367,12 @@ class Sync:
                     continue
                 evaluation = f"{source}-{path.stem}/{g['rule']}"
                 if not self.record.has('evaluations', 'id', evaluation):
-                    self.record.evaluation(evaluation, experiment_id=read.BIG if source == 'bignet' else read.STUDY, title=g['rule'], book_id=book,
+                    self.record.evaluation(evaluation, experiment_id=read.BIG if source == 'bignet' else read.STUDY, title=g['rule'], book_id=books[g['op']][0],
                                            conditions=json.dumps(dict(max_plies=300, file=path.name)), source='side')
                 me = self.record.player(spec)
                 other = self.record.player(read.player('minimax', dict(depth=g['depth']), dict(type='top_k', k=1)))
                 first, number, winner, ending, moves = read.side_game(g)
-                self.record.games(evaluation, [(*((me, other) if first else (other, me)), openings[number], winner, ending, moves)])
+                self.record.games(evaluation, [(*((me, other) if first else (other, me)), books[number][1], winner, ending, moves)])
                 new += 1
             self.unchanged(f'games {path.name}', end - (len(text) - len(whole)))
         for (file, rule), n in skipped.items():

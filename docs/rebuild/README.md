@@ -13,6 +13,66 @@ and after that has proved itself the result returns to GitHub as one pull reques
 - Rules of the game, paths and search stay in the Rust engine (`AGENTS.md`).
 - The final pull request keeps the history (merge commit, no squash): runs record the commit they used.
 
+## The tree is the website
+
+The whole website tells one story: which experiments were done, which lines of work they tested, which models came out,
+how good those models are and how they are related. The model tree holds that story. It is not one page among others but
+the one model of the data: every page, every number, every conclusion and every chart is a slice of the tree along one
+dimension, and answers one question about it. Whatever answers no question about the tree goes, or sits below as detail.
+
+The tree:
+
+- a **node** is a model (a card: the checkpoints, learning rates and seeds of one training share it);
+- an **edge** says where a model came from: the weights it kept, or the teacher and players of the data it learned from;
+- a **branch** is one question, "did this change help?": a baseline and the models that try to beat it, with a verdict;
+- a **line of work** (route) is a direction, such as behavior cloning, search distillation or large networks;
+- an **experiment** is what was done to grow one or more branches;
+- a **goal** is a line of strength, such as "without search at least 70 % against Minimax D2 on the acceptance book";
+  the tree says at which node it was first reached.
+
+| Question about the tree | Slice | Where |
+|---|---|---|
+| Where is the tree now: the strongest node, the goals, the branches still open, what is growing? | its front | home |
+| How did we get here? | the main line over time | strength over time |
+| Which lines of work were tried, and where did each end? | lines of work | the tree |
+| Did this change help? | one branch: edges from the baseline, with difference and interval | branch |
+| What did this experiment grow? | a part of the tree | experiment |
+| Where does this model come from, what changed, how strong is it, what was built on it? | one node with its neighbours | model |
+| How was this edge trained? | the making of one edge | run (curves, settings) |
+| What did each step cost? | nodes and edges in strength × cost | scatter plot |
+| Where is this node strong or weak, and why does it lose? | the games of one node | review |
+| How does it feel to play it? | one node | play |
+
+Rules that follow:
+
+1. **One answer everywhere.** One measure of strength per question, the same on every page: Elo on the unified ladder for
+   "how strong", the paired difference against the same opponent on the same openings for "did it help", and the win rate on
+   the acceptance book for a goal. "The strongest model" is one model, the same on every page. A result that exists but is
+   not imported is a bug of the import, not a different truth.
+2. **Every view says where it is in the tree**: line of work › experiment › branch › model, each a link to that place in
+   the tree.
+3. **One selection.** The chosen node, branch or experiment is part of the address and stays chosen when the view changes:
+   tree, list, scatter plot and strength over time show the same thing highlighted.
+4. **Every chart draws the tree.** Points are joined by their edges, an edge shows the gain it brought, and the main line
+   stands out. A ranking shows where each model sits in the tree.
+5. **One name per thing.** A model is called by its card title (N4 · ResNet 20×192) with its recorded name (w8big) beside
+   it; an experiment by its title, its id only as detail.
+6. **A branch states its question** in words ("Does data set N1 help?"), not only its date and label.
+7. **Bookkeeping is detail.** Missing records, settings and raw curves support an answer; they are never the headline.
+
+### Plan
+
+| Step | What | Fixes |
+|---|---|---|
+| T1 | Import every side result: the w8big games on the development, final-test and acceptance openings; the final-test openings as their own acceptance book. Goals as records, with the node that first reached each. | home, ranking and tree name different strongest models; N4 says "unclear" while the report says +3 points; goal 1 appears nowhere |
+| T2 | One lineage: the model page takes its sources and descendants from the tree's edges, teachers and data included. Cards say what their numbers are compared with. Branches state their question. | the model page of w8big says "no source, nothing built on it" |
+| T3 | One selection across tree, list, scatter plot and strength over time; the place in the tree on every page. | choosing a node in one view is lost in the next |
+| T4 | Scatter plot as a slice: edges with their gain, the main line, the chosen branch; a point tells its card, experiment, branch, what changed and the gain; time as an axis. | no relation to the tree, no information about the models |
+| T5 | Ranking as a slice: card names, line of work, branch and parent of every model; group by line of work or branch. | a flat list of raw names |
+| T6 | Home as the front of the tree: goals and where they were reached, the strongest node, the latest branches and their verdicts, the open branches, what is running. | two tiles and four links |
+| T7 | Experiment page: the part of the tree and its branches first; data, network and search settings below as detail. Experiments overview: bookkeeping tiles move below. | bookkeeping as headline |
+| T8 | Review by question: the games of a node, its losses first, and the comparison with the node it came from. | 250,000 games in the order of their numbers |
+
 ## Design
 
 - One SQLite database is the only record. Weights, training data and logs stay files, referenced by path and SHA-256.
@@ -141,6 +201,7 @@ The final PR follows after a week of use without going back to the old site.
 | 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
 | 3 | review page: games, the judge, what any player thinks | | done |
 | 4 | play (home is done) | old website and its services, with replay and lab | play done; removal next |
+| 4b | every view a slice of the tree (T1–T8 above) | | next |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
 
