@@ -424,89 +424,6 @@
     "title": "CardEdit",
     "type": "object"
    },
-   "CardFact": {
-    "description": "One model or training a direction tried, as its card in the tree has it.",
-    "properties": {
-     "elo": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Elo"
-     },
-     "fate": {
-      "enum": [
-       "kept",
-       "dropped",
-       "open",
-       "untested"
-      ],
-      "title": "Fate",
-      "type": "string"
-     },
-     "model": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Link"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "run": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Link"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "search": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Search"
-     },
-     "search_elo": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Search Elo"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "title",
-     "model",
-     "run",
-     "fate",
-     "elo",
-     "search",
-     "search_elo"
-    ],
-    "title": "CardFact",
-    "type": "object"
-   },
    "Cell": {
     "description": "difference: to the baseline.",
     "properties": {
@@ -682,6 +599,35 @@
      "source"
     ],
     "title": "Chart",
+    "type": "object"
+   },
+   "Choice": {
+    "description": "Something on the roadmap to choose: a model by name or a direction by id.",
+    "properties": {
+     "direction": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Direction"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     }
+    },
+    "title": "Choice",
     "type": "object"
    },
    "Comparison": {
@@ -1077,71 +1023,65 @@
     "title": "Difference",
     "type": "object"
    },
-   "DirectionDetail": {
-    "description": "Everything about one direction, the same for every direction.",
+   "Entry": {
     "properties": {
-     "charts": {
-      "items": {
-       "$ref": "#/components/schemas/Chart"
-      },
-      "title": "Charts",
-      "type": "array"
-     },
-     "direction": {
-      "$ref": "#/components/schemas/MapDirection"
-     },
-     "facts": {
-      "items": {
-       "$ref": "#/components/schemas/Fact"
-      },
-      "title": "Facts",
-      "type": "array"
-     },
-     "runs": {
-      "items": {
-       "$ref": "#/components/schemas/RunFact"
-      },
-      "title": "Runs",
-      "type": "array"
-     },
-     "source": {
+     "choose": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Link"
+        "$ref": "#/components/schemas/Choice"
        },
        {
         "type": "null"
        }
       ]
      },
-     "target": {
+     "link": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Link"
+        "type": "string"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Link"
      },
-     "tried": {
-      "items": {
-       "$ref": "#/components/schemas/CardFact"
-      },
-      "title": "Tried",
-      "type": "array"
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "tone": {
+      "anyOf": [
+       {
+        "enum": [
+         "good",
+         "bad",
+         "soft"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tone"
+     },
+     "when": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "When"
      }
     },
     "required": [
-     "direction",
-     "source",
-     "target",
-     "facts",
-     "charts",
-     "tried",
-     "runs"
+     "text"
     ],
-    "title": "DirectionDetail",
+    "title": "Entry",
     "type": "object"
    },
    "Evaluation": {
@@ -1757,7 +1697,18 @@
     "type": "object"
    },
    "Fact": {
+    "description": "label: value. when: a moment the page writes out; link: a page of the site; choose: something on the map.",
     "properties": {
+     "choose": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Choice"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "label": {
       "title": "Label",
       "type": "string"
@@ -1776,6 +1727,17 @@
      "value": {
       "title": "Value",
       "type": "string"
+     },
+     "when": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "When"
      }
     },
     "required": [
@@ -3046,64 +3008,6 @@
     "title": "ModelLine",
     "type": "object"
    },
-   "ModelSheet": {
-    "description": "Everything about one model, the same for every model.",
-    "properties": {
-     "came": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/MapDirection"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "charts": {
-      "items": {
-       "$ref": "#/components/schemas/Chart"
-      },
-      "title": "Charts",
-      "type": "array"
-     },
-     "facts": {
-      "items": {
-       "$ref": "#/components/schemas/Fact"
-      },
-      "title": "Facts",
-      "type": "array"
-     },
-     "games": {
-      "items": {
-       "$ref": "#/components/schemas/GameLine"
-      },
-      "title": "Games",
-      "type": "array"
-     },
-     "model": {
-      "$ref": "#/components/schemas/Link"
-     },
-     "summary": {
-      "title": "Summary",
-      "type": "string"
-     },
-     "total": {
-      "title": "Total",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "model",
-     "summary",
-     "came",
-     "facts",
-     "charts",
-     "games",
-     "total"
-    ],
-    "title": "ModelSheet",
-    "type": "object"
-   },
    "Network": {
     "properties": {
      "family": {
@@ -4064,7 +3968,7 @@
      },
      "stages": {
       "items": {
-       "type": "string"
+       "$ref": "#/components/schemas/Stage"
       },
       "title": "Stages",
       "type": "array"
@@ -4301,78 +4205,6 @@
     "title": "RunDetail",
     "type": "object"
    },
-   "RunFact": {
-    "properties": {
-     "checked": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Checked"
-     },
-     "games": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Games"
-     },
-     "network": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Network"
-     },
-     "parameters": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Parameters"
-     },
-     "run": {
-      "$ref": "#/components/schemas/Link"
-     },
-     "wins": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Wins"
-     }
-    },
-    "required": [
-     "run",
-     "network",
-     "parameters",
-     "games",
-     "wins",
-     "checked"
-    ],
-    "title": "RunFact",
-    "type": "object"
-   },
    "RunLine": {
     "properties": {
      "created": {
@@ -4588,6 +4420,65 @@
     "title": "SeatRate",
     "type": "object"
    },
+   "Section": {
+    "description": "A part of a sheet that answers one question: with facts, a note, charts or a table.",
+    "properties": {
+     "charts": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Chart"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "facts": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+     },
+     "links": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Fact"
+      },
+      "title": "Links",
+      "type": "array"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "table": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Table"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "Section",
+    "type": "object"
+   },
    "SeedGroup": {
     "description": "Trainings that differ in nothing but the random seed.",
     "properties": {
@@ -4704,6 +4595,59 @@
     "title": "SetRate",
     "type": "object"
    },
+   "Sheet": {
+    "description": "Everything about a model or a direction, by one template for each kind.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "model",
+       "direction"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "sections": {
+      "items": {
+       "$ref": "#/components/schemas/Section"
+      },
+      "title": "Sections",
+      "type": "array"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "enum": [
+         "works",
+         "dead",
+         "open"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verdict"
+     }
+    },
+    "required": [
+     "kind",
+     "title",
+     "verdict",
+     "summary",
+     "sections"
+    ],
+    "title": "Sheet",
+    "type": "object"
+   },
    "Source": {
     "description": "Where a model got something from. card: the box in the tree.",
     "properties": {
@@ -4731,6 +4675,43 @@
      "relation"
     ],
     "title": "Source",
+    "type": "object"
+   },
+   "Stage": {
+    "properties": {
+     "end": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     }
+    },
+    "required": [
+     "name",
+     "start",
+     "end"
+    ],
+    "title": "Stage",
     "type": "object"
    },
    "Status": {
@@ -4882,6 +4863,41 @@
      "sets"
     ],
     "title": "Strength",
+    "type": "object"
+   },
+   "Table": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "numeric": {
+      "items": {
+       "type": "boolean"
+      },
+      "title": "Numeric",
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/Entry"
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "numeric",
+     "rows"
+    ],
+    "title": "Table",
     "type": "object"
    },
    "Test": {
@@ -6942,7 +6958,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/DirectionDetail"
+         "$ref": "#/components/schemas/Sheet"
         }
        }
       },
@@ -6981,7 +6997,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ModelSheet"
+         "$ref": "#/components/schemas/Sheet"
         }
        }
       },

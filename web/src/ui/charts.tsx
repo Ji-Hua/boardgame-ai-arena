@@ -5,6 +5,15 @@ import { millions } from '../text'
 import { modelPath, runPath } from './parts'
 
 const W = 360
+/** A label cut to the room before the bars: a wide character takes 11 units, a narrow one 6. */
+function cut(text: string, room: number) {
+  let used = 0
+  for (let i = 0; i < text.length; i++) {
+    used += text.charCodeAt(i) > 0x2e7f ? 11 : 6
+    if (used > room) return `${text.slice(0, Math.max(1, i - 1))}…`
+  }
+  return text
+}
 const pathOf = (b: Bar) => (b.link ? (/^[0-9a-f]{64}$/.test(b.link.id) ? modelPath(b.link.id) : runPath(b.link.id)) : null)
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const show = (c: Chart, v: number) => (c.unit === 'rate' ? pct(v) : c.unit === 'elo' ? String(Math.round(v)) : c.unit === 'ms' ? `${v < 10 ? v.toFixed(2) : Math.round(v)}` : millions(v))
@@ -41,7 +50,7 @@ function Bars({ c }: { c: Chart }) {
   const values = [...c.bars.flatMap(b => [b.value, b.high ?? b.value]), ...c.marks.map(m => m.value)]
   const low = c.unit === 'rate' ? 0 : c.unit === 'elo' ? Math.floor((Math.min(...values) - 150) / 100) * 100 : 0
   const high = c.unit === 'rate' ? 1 : Math.max(...values) * (c.unit === 'elo' ? 1.04 : 1.15)
-  const LEFT = 118, RIGHT = 46, TOP = c.marks.length ? 14 : 0, row = groups.length > 1 ? 10 * groups.length + 8 : 22, H = TOP + labels.length * row + 6
+  const LEFT = 132, RIGHT = 46, TOP = c.marks.length ? 14 : 0, row = groups.length > 1 ? 10 * groups.length + 8 : 22, H = TOP + labels.length * row + 6
   const x = (v: number) => LEFT + ((v - low) / (high - low)) * (W - LEFT - RIGHT)
   return (
     <>
@@ -49,7 +58,7 @@ function Bars({ c }: { c: Chart }) {
         {c.reference !== null && c.reference !== undefined && <line className="reference" x1={x(c.reference)} x2={x(c.reference)} y1={TOP} y2={H} />}
         {c.marks.map(m => <g key={m.label}><line className="reference" x1={x(m.value)} x2={x(m.value)} y1={TOP} y2={H} /><text x={x(m.value)} y={10} textAnchor="middle">{m.label} {Math.round(m.value)}</text></g>)}
         {labels.map((label, i) => <g key={label}>
-          <text className="label" x={LEFT - 6} y={TOP + i * row + row / 2 + 4} textAnchor="end">{label.length > 18 ? `${label.slice(0, 17)}…` : label}</text>
+          <text className="label" x={LEFT - 6} y={TOP + i * row + row / 2 + 4} textAnchor="end">{cut(label, LEFT - 10)}<title>{label}</title></text>
           {c.bars.filter(b => b.label === label).map(b => { const g = Math.max(0, groups.indexOf(b.group ?? '')), h = groups.length > 1 ? 8 : 14, y = TOP + i * row + (groups.length > 1 ? 4 + g * 10 : 4), to = pathOf(b)
             const body = <g className={`s${g + 1}`}><rect className="bar" x={x(low)} y={y} width={Math.max(1, x(b.value) - x(low))} height={h} /><title>{[b.group, `${label} ${show(c, b.value)}`, b.detail].filter(Boolean).join(' · ')}</title>
               {b.low !== null && b.low !== undefined && b.high !== null && b.high !== undefined && <line className="whisker" x1={x(b.low)} x2={x(b.high)} y1={y + h / 2} y2={y + h / 2} />}

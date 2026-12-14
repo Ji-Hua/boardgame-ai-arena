@@ -615,27 +615,6 @@ export interface components {
             title_en?: string | null;
         };
         /**
-         * CardFact
-         * @description One model or training a direction tried, as its card in the tree has it.
-         */
-        CardFact: {
-            /** Elo */
-            elo: number | null;
-            /**
-             * Fate
-             * @enum {string}
-             */
-            fate: "kept" | "dropped" | "open" | "untested";
-            model: components["schemas"]["Link"] | null;
-            run: components["schemas"]["Link"] | null;
-            /** Search */
-            search: string | null;
-            /** Search Elo */
-            search_elo: number | null;
-            /** Title */
-            title: string;
-        };
-        /**
          * Cell
          * @description difference: to the baseline.
          */
@@ -695,6 +674,16 @@ export interface components {
              * @enum {string}
              */
             unit: "rate" | "elo" | "ms" | "count";
+        };
+        /**
+         * Choice
+         * @description Something on the roadmap to choose: a model by name or a direction by id.
+         */
+        Choice: {
+            /** Direction */
+            direction?: string | null;
+            /** Model */
+            model?: string | null;
         };
         /** Comparison */
         Comparison: {
@@ -819,22 +808,17 @@ export interface components {
              */
             verdict: "better" | "worse" | "equivalent" | "unclear";
         };
-        /**
-         * DirectionDetail
-         * @description Everything about one direction, the same for every direction.
-         */
-        DirectionDetail: {
-            /** Charts */
-            charts: components["schemas"]["Chart"][];
-            direction: components["schemas"]["MapDirection"];
-            /** Facts */
-            facts: components["schemas"]["Fact"][];
-            /** Runs */
-            runs: components["schemas"]["RunFact"][];
-            source: components["schemas"]["Link"] | null;
-            target: components["schemas"]["Link"] | null;
-            /** Tried */
-            tried: components["schemas"]["CardFact"][];
+        /** Entry */
+        Entry: {
+            choose?: components["schemas"]["Choice"] | null;
+            /** Link */
+            link?: string | null;
+            /** Text */
+            text: string;
+            /** Tone */
+            tone?: ("good" | "bad" | "soft") | null;
+            /** When */
+            when?: number | null;
         };
         /** Evaluation */
         Evaluation: {
@@ -992,14 +976,20 @@ export interface components {
             status: string;
             training: components["schemas"]["Training"] | null;
         };
-        /** Fact */
+        /**
+         * Fact
+         * @description label: value. when: a moment the page writes out; link: a page of the site; choose: something on the map.
+         */
         Fact: {
+            choose?: components["schemas"]["Choice"] | null;
             /** Label */
             label: string;
             /** Link */
             link?: string | null;
             /** Value */
             value: string;
+            /** When */
+            when?: number | null;
         };
         /** FixedPoint */
         FixedPoint: {
@@ -1364,24 +1354,6 @@ export interface components {
             /** Trained */
             trained: number | null;
         };
-        /**
-         * ModelSheet
-         * @description Everything about one model, the same for every model.
-         */
-        ModelSheet: {
-            came: components["schemas"]["MapDirection"] | null;
-            /** Charts */
-            charts: components["schemas"]["Chart"][];
-            /** Facts */
-            facts: components["schemas"]["Fact"][];
-            /** Games */
-            games: components["schemas"]["GameLine"][];
-            model: components["schemas"]["Link"];
-            /** Summary */
-            summary: string;
-            /** Total */
-            total: number;
-        };
         /** Network */
         Network: {
             /**
@@ -1673,7 +1645,7 @@ export interface components {
             /** Models */
             models: components["schemas"]["MapModel"][];
             /** Stages */
-            stages: string[];
+            stages: components["schemas"]["Stage"][];
         };
         /** Route */
         Route: {
@@ -1722,20 +1694,6 @@ export interface components {
             /** Tests */
             tests: components["schemas"]["Test"][];
             training: components["schemas"]["Training"] | null;
-        };
-        /** RunFact */
-        RunFact: {
-            /** Checked */
-            checked: number | null;
-            /** Games */
-            games: number | null;
-            /** Network */
-            network: string | null;
-            /** Parameters */
-            parameters: number | null;
-            run: components["schemas"]["Link"];
-            /** Wins */
-            wins: number | null;
         };
         /** RunLine */
         RunLine: {
@@ -1793,6 +1751,32 @@ export interface components {
             second: number;
         };
         /**
+         * Section
+         * @description A part of a sheet that answers one question: with facts, a note, charts or a table.
+         */
+        Section: {
+            /**
+             * Charts
+             * @default []
+             */
+            charts: components["schemas"]["Chart"][];
+            /**
+             * Facts
+             * @default []
+             */
+            facts: components["schemas"]["Fact"][];
+            /**
+             * Links
+             * @default []
+             */
+            links: components["schemas"]["Fact"][];
+            /** Note */
+            note?: string | null;
+            table?: components["schemas"]["Table"] | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * SeedGroup
          * @description Trainings that differ in nothing but the random seed.
          */
@@ -1841,6 +1825,25 @@ export interface components {
             value: components["schemas"]["Rate"];
         };
         /**
+         * Sheet
+         * @description Everything about a model or a direction, by one template for each kind.
+         */
+        Sheet: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "direction";
+            /** Sections */
+            sections: components["schemas"]["Section"][];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Verdict */
+            verdict: ("works" | "dead" | "open") | null;
+        };
+        /**
          * Source
          * @description Where a model got something from. card: the box in the tree.
          */
@@ -1854,6 +1857,15 @@ export interface components {
              * @enum {string}
              */
             relation: "weights" | "teacher" | "player";
+        };
+        /** Stage */
+        Stage: {
+            /** End */
+            end: number | null;
+            /** Name */
+            name: string;
+            /** Start */
+            start: number | null;
         };
         /** Status */
         Status: {
@@ -1895,6 +1907,15 @@ export interface components {
             };
             /** Simulations */
             simulations: number | null;
+        };
+        /** Table */
+        Table: {
+            /** Columns */
+            columns: string[];
+            /** Numeric */
+            numeric: boolean[];
+            /** Rows */
+            rows: components["schemas"]["Entry"][][];
         };
         /**
          * Test
@@ -2859,7 +2880,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DirectionDetail"];
+                    "application/json": components["schemas"]["Sheet"];
                 };
             };
             /** @description Validation Error */
@@ -2890,7 +2911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModelSheet"];
+                    "application/json": components["schemas"]["Sheet"];
                 };
             };
             /** @description Validation Error */

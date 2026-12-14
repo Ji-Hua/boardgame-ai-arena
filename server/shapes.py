@@ -775,10 +775,52 @@ class Chart(BaseModel):
     source: str
 
 
+class Choice(BaseModel):
+    """Something on the roadmap to choose: a model by name or a direction by id."""
+    model: str | None = None
+    direction: str | None = None
+
+
 class Fact(BaseModel):
+    """label: value. when: a moment the page writes out; link: a page of the site; choose: something on the map."""
     label: str
     value: str
-    link: str | None = None          # a page of the site that holds it
+    when: float | None = None
+    link: str | None = None
+    choose: Choice | None = None
+
+
+class Entry(BaseModel):
+    text: str
+    when: float | None = None
+    link: str | None = None
+    choose: Choice | None = None
+    tone: Literal['good', 'bad', 'soft'] | None = None
+
+
+class Table(BaseModel):
+    columns: list[str]
+    numeric: list[bool]              # for each column: whether its values are numbers, set to the right
+    rows: list[list[Entry]]
+
+
+class Section(BaseModel):
+    """A part of a sheet that answers one question: with facts, a note, charts or a table."""
+    title: str
+    note: str | None = None
+    facts: list[Fact] = []
+    charts: list['Chart'] = []
+    table: Table | None = None
+    links: list[Fact] = []           # further pages, after the rest
+
+
+class Sheet(BaseModel):
+    """Everything about a model or a direction, by one template for each kind."""
+    kind: Literal['model', 'direction']
+    title: str
+    verdict: Literal['works', 'dead', 'open'] | None
+    summary: str
+    sections: list[Section]
 
 
 class MapModel(BaseModel):
@@ -804,49 +846,15 @@ class MapDirection(BaseModel):
     summary: str
 
 
+class Stage(BaseModel):
+    name: str
+    start: float | None              # when its first and last model were trained
+    end: float | None
+
+
 class Roadmap(BaseModel):
-    stages: list[str]
+    stages: list[Stage]
     models: list[MapModel]
     directions: list[MapDirection]
 
 
-class RunFact(BaseModel):
-    run: Link
-    network: str | None
-    parameters: int | None
-    games: int | None                # training games
-    wins: int | None                 # at the last check against Random
-    checked: int | None
-
-
-class CardFact(BaseModel):
-    """One model or training a direction tried, as its card in the tree has it."""
-    title: str
-    model: Link | None
-    run: Link | None
-    fate: Literal['kept', 'dropped', 'open', 'untested']
-    elo: float | None                # played directly
-    search: str | None               # its best rated search
-    search_elo: float | None
-
-
-class DirectionDetail(BaseModel):
-    """Everything about one direction, the same for every direction."""
-    direction: MapDirection
-    source: Link | None
-    target: Link | None
-    facts: list[Fact]
-    charts: list[Chart]
-    tried: list[CardFact]
-    runs: list[RunFact]
-
-
-class ModelSheet(BaseModel):
-    """Everything about one model, the same for every model."""
-    model: Link
-    summary: str
-    came: MapDirection | None        # the direction that led to it
-    facts: list[Fact]
-    charts: list[Chart]
-    games: list[GameLine]
-    total: int

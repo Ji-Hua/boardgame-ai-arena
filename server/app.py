@@ -19,7 +19,7 @@ from .lang import LANG, localize
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, Comparison, DirectionDetail, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, ModelSheet, Opponent, PlayerLine, Points, Ranking, Review, Roadmap, RunDetail, RunLine, Series, Status, Thoughts, Tree
+from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, Roadmap, RunDetail, Sheet, RunLine, Series, Status, Thoughts, Tree
 from .views import comparison, experiments, games, matches, models, roadmap, runs, tree
 
 log = logging.getLogger('lab')
@@ -107,14 +107,14 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
         return roadmap.roadmap_view(db)
 
     @app.get('/api/roadmap/directions/{direction}')
-    def roadmap_direction(direction: str, db=Depends(read)) -> DirectionDetail:
+    def roadmap_direction(direction: str, db=Depends(read)) -> Sheet:
         try:
             return roadmap.direction_view(db, direction)
         except LookupError:
             raise HTTPException(404, 'not found') from None
 
     @app.get('/api/roadmap/models/{model}')
-    def roadmap_model(model: str, db=Depends(read)) -> ModelSheet:
+    def roadmap_model(model: str, db=Depends(read)) -> Sheet:
         try:
             return roadmap.model_view(db, model)
         except LookupError:

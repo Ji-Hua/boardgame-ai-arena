@@ -23,6 +23,10 @@ function fit(text: string, room: number) {
   return text
 }
 
+const day = (s: number) => { const d = new Date(s * 1000); return t(`${d.getMonth() + 1}月${d.getDate()}日`, d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) }
+/** When a stage's models were trained: one day, or from one to another. */
+const span = (a: number | null, b: number | null) => (!a || !b ? '' : day(a) === day(b) ? day(a) : `${day(a)} – ${day(b)}`)
+
 interface Placed { x: number; y: number }
 const columnX = (depth: number) => 80 + (depth - 1) * STEP.x
 
@@ -61,8 +65,8 @@ export function RoadMap({ map, chosen, onChoose }: { map: Roadmap; chosen: Chose
   const isDirection = (d: MapDirection) => chosen !== null && 'direction' in chosen && chosen.direction === d.id
   // a band from the first model of a stage to where the next stage begins
   const firsts = map.stages.map((_, i) => Math.min(...map.models.filter(m => m.stage === i).map(m => at.get(m.name)!.x)))
-  const stages = map.stages.map((name, i) => { const later = firsts.slice(i + 1).filter(Number.isFinite)
-    return Number.isFinite(firsts[i]) ? { name, x0: firsts[i] - 18, x1: later.length ? Math.min(...later) - 26 : width - 10 } : null })
+  const stages = map.stages.map((stage, i) => { const later = firsts.slice(i + 1).filter(Number.isFinite)
+    return Number.isFinite(firsts[i]) ? { name: `${stage.name} · ${span(stage.start, stage.end)}`, x0: firsts[i] - 18, x1: later.length ? Math.min(...later) - 26 : width - 10 } : null })
   return (
     <svg className="road-map" width={width} height={height} role="group" aria-label={t('进化路线图', 'Roadmap')}>
       {stages.map((s, i) => s && <g key={i} className="stage"><rect x={s.x0} y={2} width={s.x1 - s.x0} height={height - 4} rx={10} /><text x={s.x0 + 12} y={20}>{s.name}</text></g>)}

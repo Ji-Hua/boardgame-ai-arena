@@ -27,6 +27,22 @@ def wilson(wins, games, z=1.96):
 
 
 def goals(db):
+    out = []
+    for (id, opponent, search, rule, line, title, about, title_en, about_en), hits in measured(db):
+        reached = [h for ok, h in hits if ok]
+        out.append(Goal(id=id, title=say(title, title_en), about=say(about, about_en), opponent=opponent, book=BOOK, line=line, limit=hits.limit if rule == 'time' else None,
+                        first=min(reached, key=lambda h: (h.when, -h.rate)) if reached else None,
+                        best=max((h for ok, h in hits if ok or rule == 'rate'), key=lambda h: h.rate, default=None),
+                        reached=len({h.card for h in reached})))
+    return out
+
+
+class _Hits(list):
+    limit = None
+
+
+def measured(db):
+    """[(goal, [(crossed, GoalHit)])]: every way of playing a model measured on a goal's openings."""
     sticks = compare.fixed_opponents(db)
     from .tree import boxes
     box, _ = boxes(db)
@@ -40,8 +56,10 @@ def goals(db):
         FROM g JOIN players p ON p.id IN (g.p1, g.p2) AND p.kind = 'model' JOIN players o ON o.id = CASE WHEN g.p1 = p.id THEN g.p2 ELSE g.p1 END
         GROUP BY p.id, o.id''', (BOOK,)).fetchall()
     out = []
-    for id, opponent, search, rule, line, title, about, title_en, about_en in GOALS:
-        hits, limit = [], minimax.get(f'Minimax {opponent}')
+    for goal in GOALS:
+        id, opponent, search, rule, line = goal[:5]
+        hits, limit = _Hits(), minimax.get(f'Minimax {opponent}')
+        hits.limit = limit
         for r in rows:
             if r['opponent'] != sticks.get(opponent) or bool(r['search']) != search or r['settings'] != '{}' or r['model'] not in files:
                 continue
@@ -52,9 +70,5 @@ def goals(db):
             ok = rate >= line if rule == 'rate' else (ms is not None and limit is not None and ms <= limit and low > line)
             hits.append((ok, GoalHit(card=box.get(r['model'], r['model']), model=Link(id=m['sha256'], name=m['name']), player=r['name'], search=r['search'],
                                      simulations=r['simulations'], wins=r['wins'], games=r['games'], rate=rate, low=low, ms=ms, when=m['trained'] or 0)))
-        reached = [h for ok, h in hits if ok]
-        out.append(Goal(id=id, title=say(title, title_en), about=say(about, about_en), opponent=opponent, book=BOOK, line=line, limit=limit if rule == 'time' else None,
-                        first=min(reached, key=lambda h: (h.when, -h.rate)) if reached else None,
-                        best=max((h for ok, h in hits if ok or rule == 'rate'), key=lambda h: h.rate, default=None),
-                        reached=len({h.card for h in reached})))
+        out.append((goal, hits))
     return out

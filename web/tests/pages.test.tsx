@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, DirectionDetail, ModelSheet, Roadmap, RunDetail, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
+import type { Branch, Comparison, ExperimentDetail, Rate, Series, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, Roadmap, RunDetail, Sheet, RunLine, Training, Tree, TreeCard, TreeResult } from '../src/api'
 import { routes } from '../src/routes'
 import { budgets, progress } from '../src/ui/EloProgress'
 
@@ -342,19 +342,21 @@ test('an unknown address and a broken service are told apart', async () => {
 
 test('the home page is the roadmap: models are tiles, directions the lines between them, and either opens the same panel for all of its kind', async () => {
   const sha = (c: string) => c.repeat(64)
-  const map: Roadmap = { stages: ['DQN 强化学习'], models: [
+  const map: Roadmap = { stages: [{ name: 'DQN 强化学习', start: 1777224915, end: 1777724915 }], models: [
     { sha256: sha('a'), name: 'mlp_stable', title: 'MLP 基线', family: 'mlp', elo: 533, search: null, search_elo: null, stage: 0, replaced: true },
     { sha256: sha('c'), name: 'cnn_random_2k', title: 'CNN · 随机对手', family: 'cnn', elo: 656, search: null, search_elo: null, stage: 0, replaced: false }], directions: [
     { id: 'dqn-mlp', source: null, target: 'mlp_stable', title: 'MLP + DQN', verdict: 'works', summary: '24 次训练' },
     { id: 'mlp-wider', source: 'mlp_stable', target: null, title: '加大 MLP', verdict: 'dead', summary: '没有提高' },
     { id: 'cnn', source: 'mlp_stable', target: 'cnn_random_2k', title: '改用 CNN', verdict: 'works', summary: '6% 升到 65%' }] }
-  const bar = (label: string, value: number) => ({ label, value, low: null, high: null, wins: null, games: null, detail: null, note: null, group: null, link: null })
-  const direction: DirectionDetail = { direction: map.directions[1], source: { id: sha('a'), name: 'MLP 基线' }, target: null, facts: [{ label: '训练', value: '3', link: null }],
-    charts: [{ title: '训练结束时对随机策略的胜率', unit: 'rate', bars: [bar('MLP 256×256', 0.05), bar('MLP 512×512', 0)], lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }],
-    tried: [{ title: '结构 B · 六层卷积', model: { id: sha('b'), name: 'B-deep' }, run: null, fate: 'dropped', elo: 1627, search: null, search_elo: null }],
-    runs: [{ run: { id: 'r1', name: 'dqn_mlp512x2_1k_001' }, network: 'MLP 512×512', parameters: 519889, games: 1000, wins: 0, checked: 100 }] }
-  const sheet: ModelSheet = { model: { id: sha('a'), name: 'mlp_stable' }, summary: 'Elo 533；胜不过 Random。', came: map.directions[0], facts: [{ label: '参数量', value: '19 万', link: null }], charts: [], total: 950,
-    games: [{ id: '7', players: [{ id: 1, name: 'mlp_stable', model: sha('a') }, { id: 2, name: 'Minimax D3', model: null }], winner: 2, ending: 'goal', plies: 40, opening: 1, evaluation: null, played: null, outcome: 'loss', reviewed: false, worst: null }] }
+  const direction: Sheet = { kind: 'direction', title: '加大 MLP', verdict: 'dead', summary: '没有提高', sections: [
+    { title: '概况', note: null, charts: [], table: null, links: [], facts: [
+      { label: '起点', value: 'MLP 基线', when: null, link: null, choose: { model: 'mlp_stable', direction: null } },
+      { label: '开始', value: '', when: 1777224915, link: null, choose: null }] },
+    { title: '尝试', note: null, facts: [], charts: [], links: [], table: { columns: ['尝试', '结果', 'Elo'], numeric: [false, false, true],
+      rows: Array.from({ length: 10 }, (_, i) => [{ text: `结构 ${i}`, when: null, link: `/models/${'b'.repeat(16)}`, choose: null, tone: null }, { text: '放弃', when: null, link: null, choose: null, tone: 'soft' as const }, { text: String(1600 + i), when: null, link: null, choose: null, tone: null }]) } }] }
+  const sheet: Sheet = { kind: 'model', title: 'MLP 基线', verdict: null, summary: 'Elo 533；胜不过 Random。', sections: [
+    { title: '概况', note: null, charts: [], table: null, facts: [{ label: '参数量', value: '19 万', when: null, link: null, choose: null }],
+      links: [{ label: '模型页面', value: '完整页面', when: null, link: `/models/${'a'.repeat(16)}`, choose: null }] }] }
   const { router } = open('/', { roadmap: map, 'roadmap/directions/mlp-wider': direction, 'roadmap/models/mlp_stable': sheet })
   expect((await screen.findByRole('button', { name: 'CNN · 随机对手' })).getAttribute('class')).toContain('best')
   expect(screen.getByRole('button', { name: 'MLP 基线' }).getAttribute('class')).toContain('replaced')
@@ -363,14 +365,15 @@ test('the home page is the roadmap: models are tiles, directions the lines betwe
   expect(router.state.location.search).toBe('?direction=mlp-wider')
   expect(await screen.findByText('没有提高')).toBeTruthy()
   expect(screen.getByText('✕ 不通')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'dqn_mlp512x2_1k_001' }).getAttribute('href')).toBe('/runs/r1')
-  expect(screen.getByRole('link', { name: '结构 B · 六层卷积' }).getAttribute('href')).toBe(`/models/${'b'.repeat(16)}`)
-  expect(screen.getByText('放弃')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '结构 0' }).getAttribute('href')).toBe(`/models/${'b'.repeat(16)}`)
+  expect(screen.queryByText('结构 9')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: '显示全部 10 行' }))
+  expect(screen.getByText('结构 9')).toBeTruthy()
   await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'MLP 基线' }))
   expect(router.state.location.search).toBe('?model=mlp_stable')
   expect(await screen.findByText('Elo 533；胜不过 Random。')).toBeTruthy()
   expect(screen.getByText('19 万')).toBeTruthy()
-  expect(screen.getByRole('link', { name: /对 Minimax D3/ }).getAttribute('href')).toBe('/games/7')
+  expect(screen.getByRole('link', { name: '模型页面：完整页面 →' }).getAttribute('href')).toBe(`/models/${'a'.repeat(16)}`)
   await userEvent.click(screen.getByRole('button', { name: '关闭' }))
   expect(router.state.location.search).toBe('')
 })
