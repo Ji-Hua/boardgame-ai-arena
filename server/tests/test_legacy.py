@@ -1,7 +1,8 @@
 import gzip
 import json
 
-from server import legacy
+from server.legacy import read as legacy
+from server.record import player_key
 
 TOP1 = {'type': 'top_k', 'k': 1}
 
@@ -19,7 +20,7 @@ def spec(type, policy=TOP1, **params):
 
 
 def key(s):
-    return legacy.player_key(legacy.arena_player(s))
+    return player_key(legacy.arena_player(s))
 
 
 def test_a_player_is_its_behaviour_not_its_name_path_or_device():
@@ -53,3 +54,21 @@ def test_side_game_winner_by_seat():
     g = lambda seat, result: legacy.side_game(dict(seat=seat, result=result, op=3, moves=[1, 2]))
     assert [g(1, 1)[2], g(1, -1)[2], g(2, 1)[2], g(2, -1)[2], g(2, 0)[2]] == [1, 2, 2, 1, 0]
     assert g(2, 0)[3] == 'move_limit' and g(1, 1)[0] and not g(2, 1)[0]
+
+
+def test_curves_skip_constants_and_read_nested_numbers():
+    rows = [dict(episode=e, loss=1 / e, policy_loss=0.0, totals=dict(games=32 * e), note='x') for e in (1, 2)]
+    assert legacy.curves(rows) == ('episode', {'loss': [(1, 1.0), (2, 0.5)], 'totals.games': [(1, 32.0), (2, 64.0)]})
+    assert legacy.curves([]) == legacy.curves([{'loss': 1}]) == (None, {})
+
+
+def test_run_curves_read_fits_and_skip_unfinished_lines(tmp_path):
+    (tmp_path / 'experiment').mkdir()
+    (tmp_path / 'experiment/az-metrics.jsonl').write_text('{"episode": 1, "n": 1}\n{"episode": 2, "n": 2}\n{"episode": 3, "n"')
+    (tmp_path / 'experiment/distillation.json').write_text(json.dumps([{'student': {'name': 's1'}, 'history': [{'epoch': 0, 'kl': 2.0}, {'epoch': 1, 'kl': 1.0}]}]))
+    assert legacy.run_curves(tmp_path) == [('', 'episode', {'n': [(1, 1.0), (2, 2.0)]}), ('s1', 'epoch', {'kl': [(0, 2.0), (1, 1.0)]})]
+
+
+def test_parent_is_the_first_one_named_anywhere():
+    assert legacy.parent_of({'a': {'parent_sha256': None, 'b': [{'parent_sha256': 'x'}]}}, {'parent_sha256': 'y'}) == 'x'
+    assert legacy.parent_of({}, None, {'a': 1}) is None

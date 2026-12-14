@@ -4,7 +4,10 @@ from __future__ import annotations
 from datetime import datetime
 import gzip
 import json
+import math
 import re
+
+from ..record import describe_player
 
 ROWS = 9  # squares per side
 PAWN, HORIZONTAL, VERTICAL = 0, 81, 145  # first action id of each kind (dqn_action_v1)
@@ -33,25 +36,20 @@ IGNORED = ('checkpoint', 'device', 'sha256', 'simulations', 'depth', 'algorithm'
 
 
 def player(algo, params, policy, sha256=None):
-    """One canonical description per behaviour; two entries with the same description are the same player."""
-    settings = {k: v for k, v in (params or {}).items() if k not in IGNORED and v not in (None, False)}
+    """An old Agent definition -> record.describe_player."""
+    settings = {k: v for k, v in (params or {}).items() if k not in IGNORED}
     top1 = (policy or {}).get('type') == 'top_k' and policy.get('k') == 1
     if not top1 and algo != 'random':
         settings['policy'] = policy
     model = algo in ('dqn', 'mcts')
-    return dict(kind='model' if model else algo, model=(sha256 or params.get('sha256')) if model else None,
-                search=(params.get('algorithm') or 'puct') if algo == 'mcts' else None,
-                simulations=params.get('simulations') if algo == 'mcts' else None,
-                depth=params.get('depth', 2) if algo == 'minimax' else None,
-                deterministic=top1, settings=settings)
+    return describe_player('model' if model else algo, model=(sha256 or params.get('sha256')) if model else None,
+                           search=(params.get('algorithm') or 'puct') if algo == 'mcts' else None,
+                           simulations=params.get('simulations') if algo == 'mcts' else None,
+                           depth=params.get('depth', 2) if algo == 'minimax' else None, deterministic=top1, **settings)
 
 
 def arena_player(spec):
     return player(spec['algo']['type'], spec['algo'].get('params') or {}, spec.get('policy') or {})
-
-
-def player_key(p):
-    return json.dumps({k: p[k] for k in ('kind', 'model', 'search', 'simulations', 'depth', 'settings')}, sort_keys=True)
 
 
 # ---- side experiments ('bn-*' containers and the capacity study), which the old website never showed -------------------
@@ -106,3 +104,80 @@ def side_game(g):
     """-> (the model plays first, opening number, winner 0/1/2, ending, moves)."""
     winner = 0 if g['result'] == 0 else (g['seat'] if g['result'] == 1 else 3 - g['seat'])
     return g['seat'] == 1, g['op'], winner, 'goal' if winner else 'move_limit', bytes(g['moves'])
+
+
+# ---- curves --------------------------------------------------------------------------------------------------------------
+
+CURVE_FILES = ('metrics.jsonl', 'research-metrics.jsonl', 'az-metrics.jsonl', 'teacher-metrics.jsonl', 'distillation-metrics.jsonl', 'demo-metrics.jsonl')
+AXES = ('epoch', 'episode', 'update')
+
+
+def numbers(row, prefix=''):
+    """The finite numeric fields of a row, nested ones as 'outer.inner'. The old az-metrics wrote some numbers as text."""
+    for key, value in row.items():
+        if isinstance(value, dict):
+            yield from numbers(value, f'{prefix}{key}.')
+        elif not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value):
+            yield prefix + key, float(value)
+
+
+def curves(rows):
+    """[row] -> (axis, {metric: [(x, value)]}). A metric that never changes is left out: it has no curve."""
+    axis = next((a for a in AXES if rows and a in rows[0]), None)
+    if axis is None:
+        return None, {}
+    found = {}
+    for row in rows:
+        for metric, value in numbers(row):
+            if metric != axis:
+                found.setdefault(metric, {})[float(row[axis])] = value
+    return axis, {m: sorted(p.items()) for m, p in found.items() if len(set(p.values())) > 1}
+
+
+def lines(path):
+    """The JSON objects of a file that may hold other text and may still be written."""
+    with open(path, errors='replace') as f:
+        for line in f:
+            if line.startswith('{') and line.endswith('\n'):
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
+
+
+def run_curves(folder):
+    """One old run's folder -> [(part, axis, {metric: points})]."""
+    out = []
+    for base in (folder, folder / 'experiment'):
+        for name in CURVE_FILES:
+            if (base / name).is_file():
+                out.append(('', *curves(list(lines(base / name)))))
+        if (base / 'eval_results.jsonl').is_file():
+            opponents = {}
+            for row in lines(base / 'eval_results.jsonl'):
+                name = row.get('opponent_name') or row.get('opponent')  # the oldest runs used the shorter field name
+                if name and 'episode' in row:
+                    opponents.setdefault(name, []).append(dict(episode=row['episode'], win_rate=row['win_rate'], game_length=row['avg_game_length']))
+            out += [(f'vs {name}', *curves(rows)) for name, rows in opponents.items()]
+        # Offline fits: the per-epoch history is only in these reports, the metric file holds one row per fit.
+        for name, kind in (('distillation.json', 'policy'), ('calibration.json', 'value')):
+            if (base / name).is_file():
+                reports = load(base / name)
+                for report in reports if isinstance(reports, list) else [reports]:
+                    if report.get('history'):
+                        out.append(((report.get('student') or {}).get('name') or kind, *curves(report['history'])))
+    return [(part, axis, found) for part, axis, found in out if found]
+
+
+def parent_of(*records):
+    """The first 'parent_sha256' anywhere in the given nested records."""
+    for record in records:
+        if isinstance(record, dict):
+            if record.get('parent_sha256'):
+                return record['parent_sha256']
+            record = list(record.values())
+        if isinstance(record, list):
+            found = parent_of(*record)
+            if found:
+                return found
+    return None

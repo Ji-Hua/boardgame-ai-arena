@@ -5,7 +5,7 @@ import pytest
 
 from server import rating
 
-SCHEMA = (Path(rating.__file__).parent / 'schema.sql').read_text()
+SCHEMA = (Path(rating.__file__).parent / 'migrations/0001_initial.sql').read_text()
 
 
 @pytest.fixture

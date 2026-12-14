@@ -1,8 +1,11 @@
 -- One database holds every record; weights, training data and logs stay files that are referenced by path and SHA-256.
-CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Only server/record.py writes; server/rating.py fills the two derived tables.
+-- 'source' says where a row came from: 'lab' is this system, everything else was brought over by server/legacy.
 
 CREATE TABLE experiments (
-  id TEXT PRIMARY KEY, title TEXT NOT NULL, question TEXT, conclusion TEXT, started REAL, source TEXT NOT NULL);
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, question TEXT, conclusion TEXT,
+  baseline TEXT REFERENCES models(sha256),   -- what its results are compared with; NULL: each model with its own parent
+  source TEXT NOT NULL);
 
 -- A run is anything that was started once: training, evaluation, diagnosis, data generation.
 CREATE TABLE runs (
@@ -11,12 +14,22 @@ CREATE TABLE runs (
   source_commit TEXT, config TEXT, path TEXT, source TEXT NOT NULL);
 CREATE INDEX runs_experiment ON runs(experiment_id, created);
 
+-- Curves. One series is one metric of one run; 'part' separates several fits within a run (for example students).
+CREATE TABLE series (
+  id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), part TEXT NOT NULL DEFAULT '', metric TEXT NOT NULL,
+  axis TEXT NOT NULL,       -- what x counts: 'epoch', 'episode', 'update', 'step'
+  UNIQUE (run_id, part, metric));
+CREATE TABLE points (series_id INTEGER NOT NULL REFERENCES series(id), x REAL NOT NULL, value REAL NOT NULL, PRIMARY KEY (series_id, x)) WITHOUT ROWID;
+
 CREATE TABLE models (
   sha256 TEXT PRIMARY KEY, name TEXT NOT NULL, run_id TEXT REFERENCES runs(id),
-  experiment_id TEXT REFERENCES experiments(id), path TEXT NOT NULL, bytes INTEGER,
+  experiment_id TEXT REFERENCES experiments(id),
+  parent TEXT,              -- SHA-256 of the model it started from; may be a file that was never registered
+  path TEXT NOT NULL, bytes INTEGER,
   architecture TEXT, parameters INTEGER, input TEXT,
   output TEXT,              -- 'policy_logits', 'q_values' or NULL where the old record does not say
   trained REAL, details TEXT NOT NULL DEFAULT '{}', source TEXT NOT NULL);
+CREATE INDEX models_run ON models(run_id);
 CREATE TABLE model_names (sha256 TEXT NOT NULL REFERENCES models(sha256), name TEXT NOT NULL, PRIMARY KEY (sha256, name)) WITHOUT ROWID;
 
 -- A player is a way of choosing moves: a model with or without search, or a fixed opponent. Same behaviour, same row.
@@ -62,5 +75,6 @@ CREATE TABLE ratings (player INTEGER PRIMARY KEY REFERENCES players(id), elo REA
 -- Games people played on the website.
 CREATE TABLE human_games (id TEXT PRIMARY KEY, record TEXT NOT NULL, created REAL NOT NULL);
 
--- What the import could not bring over one to one, so that counts can be explained.
-CREATE TABLE import_notes (kind TEXT NOT NULL, item TEXT NOT NULL, detail TEXT NOT NULL);
+-- Copying from the old system (server/legacy): what was read so far, and what could not be brought over one to one.
+CREATE TABLE import_state (item TEXT PRIMARY KEY, seen TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE import_notes (kind TEXT NOT NULL, item TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY (kind, item)) WITHOUT ROWID;
