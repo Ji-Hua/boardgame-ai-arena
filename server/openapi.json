@@ -89,6 +89,10 @@
       ],
       "title": "Verdict",
       "type": "string"
+     },
+     "when": {
+      "title": "When",
+      "type": "number"
      }
     },
     "required": [
@@ -96,6 +100,7 @@
      "title",
      "route",
      "cards",
+     "when",
      "experiments",
      "verdict",
      "stated",
@@ -1739,6 +1744,168 @@
      "model"
     ],
     "title": "GamePlayer",
+    "type": "object"
+   },
+   "Goal": {
+    "description": "A line of strength the project aims at, and where in the tree it was first crossed.",
+    "properties": {
+     "about": {
+      "title": "About",
+      "type": "string"
+     },
+     "best": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GoalHit"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "book": {
+      "title": "Book",
+      "type": "string"
+     },
+     "first": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GoalHit"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit"
+     },
+     "line": {
+      "title": "Line",
+      "type": "number"
+     },
+     "opponent": {
+      "title": "Opponent",
+      "type": "string"
+     },
+     "reached": {
+      "title": "Reached",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "about",
+     "opponent",
+     "book",
+     "line",
+     "limit",
+     "first",
+     "best",
+     "reached"
+    ],
+    "title": "Goal",
+    "type": "object"
+   },
+   "GoalHit": {
+    "description": "How one way of playing one model did on the goal's openings.",
+    "properties": {
+     "card": {
+      "title": "Card",
+      "type": "string"
+     },
+     "games": {
+      "title": "Games",
+      "type": "integer"
+     },
+     "low": {
+      "title": "Low",
+      "type": "number"
+     },
+     "model": {
+      "$ref": "#/components/schemas/Link"
+     },
+     "ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ms"
+     },
+     "player": {
+      "title": "Player",
+      "type": "string"
+     },
+     "rate": {
+      "title": "Rate",
+      "type": "number"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     },
+     "when": {
+      "title": "When",
+      "type": "number"
+     },
+     "wins": {
+      "title": "Wins",
+      "type": "number"
+     }
+    },
+    "required": [
+     "card",
+     "model",
+     "player",
+     "search",
+     "simulations",
+     "wins",
+     "games",
+     "rate",
+     "low",
+     "ms",
+     "when"
+    ],
+    "title": "GoalHit",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -4607,6 +4774,13 @@
       "title": "Cards",
       "type": "array"
      },
+     "goals": {
+      "items": {
+       "$ref": "#/components/schemas/Goal"
+      },
+      "title": "Goals",
+      "type": "array"
+     },
      "main": {
       "items": {
        "type": "string"
@@ -4642,7 +4816,8 @@
      "branches",
      "opponents",
      "main",
-     "seeds"
+     "seeds",
+     "goals"
     ],
     "title": "Tree",
     "type": "object"
@@ -4716,12 +4891,6 @@
      },
      "marks": {
       "items": {
-       "enum": [
-        "best-direct",
-        "best-search",
-        "first-d3",
-        "biggest-step"
-       ],
        "type": "string"
       },
       "title": "Marks",

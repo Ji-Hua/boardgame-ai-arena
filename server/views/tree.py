@@ -7,7 +7,7 @@ import re
 from .. import compare, networks
 from ..lang import originals, say
 from ..shapes import Branch, Evidence, FixedPoint, Link, ModelLine, Point, Points, Reason, Route, Source, Tree, TreeCard, TreeResult
-from . import models, origins
+from . import goals, models, origins
 
 ROUTES = (  # id, Chinese title and description, English title and description
     ('mlp', 'MLP 强化学习', '随机初始化，DQN 训练', 'MLP reinforcement learning', 'Random initialization, DQN training'),
@@ -136,7 +136,11 @@ def tree(db):
     main = [best] if best else []
     while main and out[main[-1]].parent and out[main[-1]].parent not in main:
         main.append(out[main[-1]].parent)
-    return Tree(routes=[r for r in routes() if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge, trained, nets), opponents=_fixed(db), main=main, seeds=origins.seeds(db))
+    aims = goals.goals(db)
+    for g in aims:  # the card that first crossed a goal says so
+        if g.first and g.first.card in out:
+            out[g.first.card].marks.append(f'goal:{g.id}')
+    return Tree(routes=[r for r in routes() if any(c.route == r.id for c in order)], cards=order, branches=_branches(db, order, box, found, judge, trained, nets), opponents=_fixed(db), main=main, seeds=origins.seeds(db), goals=aims)
 
 
 def _fates(order, cards, found, judge):
@@ -199,7 +203,7 @@ def _branches(db, order, box, found, judge, trained, nets):
         since, waiting = order[-1].when - max(c.when for c in cards), any(c.id in own and c.fate == 'untested' for c in cards)
         decision = 'adopted' if used else 'stopped' if since > (SETTLED if waiting else 0) else 'open'  # the work went on without it, or it is the latest
         named = {k: title for c in cards for k, title in experiments[c.id].items()}
-        out.append(Branch(id=id, title=cards[0].comparison_title or cards[0].title, texts=stored.get(id) or dict(conclusion=None, conclusion_en=None), route=cards[0].route, cards=[c.id for c in cards], experiments=[Link(id=k, name=v) for k, v in named.items()],
+        out.append(Branch(id=id, title=cards[0].comparison_title or cards[0].title, texts=stored.get(id) or dict(conclusion=None, conclusion_en=None), route=cards[0].route, cards=[c.id for c in cards], when=max(c.when for c in cards), experiments=[Link(id=k, name=v) for k, v in named.items()],
                           verdict=(row and row['verdict']) or computed, stated=bool(row and row['verdict']), decision=(row and row['decision']) or decision, decided=bool(row and row['decision']),
                           evidence=measured, conclusion=(row and row['conclusion']) or (cards[0].note if len(cards) == 1 else None)))
     return out

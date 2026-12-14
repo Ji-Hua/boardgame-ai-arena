@@ -389,7 +389,7 @@ class TreeCard(BaseModel):
     greedy: Test | None
     fate: Literal['kept', 'dropped', 'open', 'untested']
     reason: Reason | None            # None: a person decided, or there is nothing to explain
-    marks: list[Literal['best-direct', 'best-search', 'first-d3', 'biggest-step']]
+    marks: list[str]                 # best-direct, best-search, first-d3, biggest-step, goal:<id>
     mark: str | None
     note: str | None
     texts: dict[str, str | None]     # title, note and mark as stored, each also with _en: what an edit starts from
@@ -434,6 +434,7 @@ class Branch(BaseModel):
     title: str
     route: str
     cards: list[str]
+    when: float                      # when its newest model was trained
     experiments: list[Link]          # whatever its models and runs belong to; an experiment has many branches as well
     verdict: Literal['improved', 'degraded', 'equivalent', 'unclear', 'untested']
     stated: bool                     # said by a person or a report, not decided by the games
@@ -486,6 +487,36 @@ class Comparison(BaseModel):
     seeds: list[SeedGroup]
 
 
+
+class GoalHit(BaseModel):
+    """How one way of playing one model did on the goal's openings."""
+    card: str                        # its box in the model tree
+    model: Link
+    player: str
+    search: str | None
+    simulations: int | None
+    wins: float
+    games: int
+    rate: float
+    low: float                       # lower end of the 95 % (Wilson) interval
+    ms: float | None                 # time per move, one thread
+    when: float                      # when the model was trained
+
+
+class Goal(BaseModel):
+    """A line of strength the project aims at, and where in the tree it was first crossed."""
+    id: str
+    title: str
+    about: str
+    opponent: str
+    book: str
+    line: float
+    limit: float | None              # ms per move allowed (the opponent's own), for a goal in equal time
+    first: GoalHit | None            # the earliest model that crossed the line
+    best: GoalHit | None             # the strongest result so far, crossed or not
+    reached: int                     # boxes of the tree that crossed it
+
+
 class Tree(BaseModel):
     routes: list[Route]
     cards: list[TreeCard]
@@ -493,6 +524,7 @@ class Tree(BaseModel):
     opponents: list['FixedPoint']
     main: list[str]                  # from the strongest model back to where its line began
     seeds: list[SeedGroup]           # how much is luck of the training
+    goals: list[Goal]
 
 
 class Point(BaseModel):

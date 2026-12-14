@@ -11,6 +11,7 @@ import { experimentPath, modelPath, RateText, runPath } from './parts'
 export const MODES = [['direct', t('无搜索', 'No search'), null, null], ['puct100', 'PUCT 100', 'puct', 100], ['puct400', 'PUCT 400', 'puct', 400], ['gumbel400', 'Gumbel 400', 'gumbel', 400]] as const
 export type Mode = (typeof MODES)[number][0]
 const FATE: Record<TreeCard['fate'], string> = t({ kept: '已被后续模型采用', dropped: '已淘汰', open: '未延续', untested: '未评测' }, { kept: 'used by later models', dropped: 'dropped', open: 'not continued', untested: 'not evaluated' })
+let goals = new Map<string, string>() // goal id -> title, set by the tree
 const MARKS: Record<string, string> = t({ 'best-direct': '无搜索最优', 'best-search': '搜索最优', 'first-d3': '首次超越 D3', 'biggest-step': '最大单步提升' },
   { 'best-direct': 'best without search', 'best-search': 'best with search', 'first-d3': 'first to beat D3', 'biggest-step': 'biggest single step' })
 const RELATION: Record<'weights' | 'teacher' | 'player', string> = t({ weights: '权重继承', teacher: '蒸馏教师', player: '对局数据' }, { weights: 'weights inherited', teacher: 'distillation teacher', player: 'game data' })
@@ -27,9 +28,9 @@ function strength(c: TreeCard, by: Map<string, TreeCard>, mode: Mode): { value: 
 
 function Box({ c, x, y, by, mode, chosen, look, onChoose }: { c: TreeCard; x: number; y: number; by: Map<string, TreeCard>; mode: Mode; chosen: boolean; look: string; onChoose(): void }) {
   const { value, step } = strength(c, by, mode), name = c.model?.name ?? c.run?.name ?? c.title
-  const marks = [...c.marks.map(m => MARKS[m]), ...(c.mark ? [c.mark] : [])]
+  const marks = [...c.marks.map(m => MARKS[m] ?? (m.startsWith('goal:') ? t(`达成目标：${goals.get(m.slice(5)) ?? ''}`, `Goal reached: ${goals.get(m.slice(5)) ?? ''}`) : m)), ...(c.mark ? [c.mark] : [])]
   return (
-    <button className={`box ${c.fate}${c.marks.some(m => m.startsWith('best')) ? ' best' : ''}${look}`} style={{ left: x, top: y, width: CARD.width, height: CARD.height }} aria-pressed={chosen} onClick={onChoose}
+    <button className={`box ${c.fate}${c.marks.some(m => m.startsWith('best') || m.startsWith('goal:')) ? ' best' : ''}${look}`} style={{ left: x, top: y, width: CARD.width, height: CARD.height }} aria-pressed={chosen} onClick={onChoose}
       title={`${c.title}\n${name}\n${time(c.when)} · ${value}${step !== null ? t(`（较来源模型 ${step >= 0 ? '+' : '−'}${Math.abs(step)}）`, ` (${step >= 0 ? '+' : '−'}${Math.abs(step)} over the model it came from)`) : ''}\n${FATE[c.fate]}${c.note ? `\n${c.note}` : ''}`}>
       <span className="top"><b>{c.title}</b>{c.fate === 'dropped' && <i className="cross" aria-label={t('已淘汰', 'dropped')}>✕</i>}{c.fate === 'untested' && <i aria-label={t('未评测', 'not evaluated')}>?</i>}</span>
       <span className="bottom"><span className="figure">{value}{step !== null && <em className={step >= 0 ? 'up' : 'down'}> {step >= 0 ? '+' : '−'}{Math.abs(step)}</em>}</span><small>{name}</small></span>
@@ -167,6 +168,7 @@ function Canvas({ tree, map, mode, scale, scroller, chosen = null, lit = null, c
 /** The models as a technology tree: time from left to right, one coloured block for every line of work, the main line in gold. */
 export function Tree({ tree, mode, chosen, experiment, onChoose, hideDropped }: { tree: TreeData; mode: Mode; chosen: string | null; experiment: string | null; onChoose(id: string | null): void; hideDropped: boolean }) {
   const scroller = useRef<HTMLDivElement>(null), [scale, setScale] = useState(1)
+  goals = new Map(tree.goals.map(g => [g.id, g.title]))
   const by = useMemo(() => new Map(tree.cards.map(c => [c.id, c])), [tree])
   const map = useMemo(() => layout({ ...tree, cards: hideDropped ? tree.cards.filter(c => c.fate !== 'dropped') : tree.cards }), [tree, hideDropped])
   // The line of a chosen model: everything it came from, and everything that came from it.

@@ -111,7 +111,7 @@ test('while something runs its state comes first, with the time that is left and
 const played = (elo: number, extra: Partial<TreeResult> = {}): TreeResult => ({ search: null, simulations: null, elo, error: 20, ms: null, d2: null, d3: null, sets: [], ...extra })
 const card = (id: string, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: `卡 ${id}`, model: model(id), run: null, route: 'big', when: 1e9, parent: null, relation: null, sources: [], comparison: null, comparison_title: null, texts: {}, trains: 'policy',
   results: [played(1900)], greedy: null, fate: 'kept', reason: null, marks: [], mark: null, note: null, also: [], ...extra })
-const family: Tree = { routes: [{ id: 'big', title: '大网络', about: '' }], main: ['b', 'a'], opponents: [{ name: 'Minimax D2', elo: 1882, ms: null }], branches: [], seeds: [], cards: [card('a'),
+const family: Tree = { routes: [{ id: 'big', title: '大网络', about: '' }], main: ['b', 'a'], opponents: [{ name: 'Minimax D2', elo: 1882, ms: null }], branches: [], seeds: [], goals: [], cards: [card('a'),
   card('b', { parent: 'a', relation: 'teacher', sources: [{ card: 'a', name: 'a', relation: 'teacher' }], marks: ['best-direct'], results: [played(2060), played(2200, { search: 'puct', simulations: 100 })] }),
   card('c', { parent: 'a', relation: 'weights', fate: 'dropped', reason: { kind: 'parent', against: 'a', difference: -0.05 } }), card('d', { results: [], fate: 'untested' })] }
 
@@ -169,7 +169,7 @@ test('the scatter plot leaves out what a point does not know, and a point opens 
   await waitFor(() => expect(router.state.location.pathname).toBe('/models/b'))
 })
 
-const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'improved', stated: false, decision: 'adopted', decided: false, evidence: [], texts: {}, conclusion: null, ...extra })
+const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, when: 1e9, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'improved', stated: false, decision: 'adopted', decided: false, evidence: [], texts: {}, conclusion: null, ...extra })
 // b and c were compared: that branch belongs to two experiments. a and d stand alone.
 const branched: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' || c.id === 'c' ? { ...c, comparison: '教师对照', comparison_title: '教师对照' } : c)), branches: [
   branch('a', ['a'], ['start']), branch('教师对照', ['b', 'c'], ['e', 'f'], { conclusion: 'b 更强', texts: { conclusion: 'b 更强' }, evidence: [
@@ -329,4 +329,19 @@ test('an unknown address and a broken service are told apart', async () => {
   vi.stubGlobal('fetch', async () => { throw new TypeError('offline') })
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/models'] })} />)
   await screen.findByText('数据读取失败')
+})
+
+test('the home page is the front of the tree: the goals and where they were reached, the strongest node, the latest branches', async () => {
+  const hit = { card: 'b', model: { id: 'b'.padEnd(64, '0'), name: 'b' }, player: 'b', search: null, simulations: null, wins: 461, games: 600, rate: 461 / 600, low: 0.73, ms: 44, when: 1e9 }
+  const tree: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' ? { ...c, marks: ['best-direct', 'goal:direct-d2'] } : c)),
+    branches: [branch('b', ['b'], ['e'], { title: '加入数据集 N4', conclusion: '首次达成目标', when: 2e9 })],
+    goals: [{ id: 'direct-d2', title: '无搜索胜 Minimax D2', about: '胜率 ≥ 70%', opponent: 'D2', book: 'gate-v4-d2d3', line: 0.7, limit: null, first: hit, best: hit, reached: 1 },
+      { id: 'time-d3', title: '等时击败 Minimax D3', about: '', opponent: 'D3', book: 'gate-v4-d2d3', line: 0.5, limit: 400, first: null, best: null, reached: 0 }] }
+  open('/', { status: { version: 'x', models: 1, games: 1, runs: 1, active: [], synced: null, sync_error: null }, tree })
+  const goal = (await screen.findByText(/无搜索胜 Minimax D2/)).closest('section')!
+  expect(within(goal).getByText('卡 b').getAttribute('href')).toBe('/models?view=tree&model=b')
+  expect(goal.textContent).toContain('461 / 600 局')
+  expect(screen.getByText(/等时击败/).closest('section')!.textContent).toContain('尚未达成')
+  expect(screen.getAllByRole('link', { name: '卡 b' }).length).toBeGreaterThan(1) // also the strongest
+  expect(screen.getByRole('link', { name: '加入数据集 N4' })).toBeTruthy()
 })

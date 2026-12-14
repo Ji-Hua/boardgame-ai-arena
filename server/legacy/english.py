@@ -392,8 +392,8 @@ ENGLISH: dict[str, str] = {
         "The gain of one round was not significant; weighted sampling and a larger network brought nothing more.",
     "由 w4a 标注的数据带来显著提升；剔除小网络时期数据后强度不变。":
         "Data labelled by w4a brought a significant gain; without the data of the small-network period, strength stayed the same.",
-    "加入 w5big 对弈、w4a 标注的 11.5 万个局面后，无搜索对 D2 胜率由 73.9% 升至 78.6%（15×128）与 81.8%（20×192）：开发开局 1,400 局，误差约 ±2.5，数据取自实验报告，棋局未导入。":
-        "After adding 115,000 positions from games of w5big labelled by w4a, the win rate against D2 without search rose from 73.9% to 78.6% (15×128) and 81.8% (20×192): 1,400 games on development openings, error about ±2.5; figures from the experiment report, the games were not imported.",
+    "加入 w5big 对弈、w4a 标注的 11.5 万个局面后，无搜索强度继续提升；20×192 的 w8big 在 gate-v4 验收开局集上对 D2 胜率 76.8%，首次达成“无搜索胜 D2”目标。":
+        "With 115,000 more positions from w5big's games, labelled by w4a, the strength without search rose further; w8big (20×192) won 76.8% against D2 on the gate-v4 acceptance book, the first model to reach the goal “beat Minimax D2 without search”.",
     "大规模残差网络":
         "Large residual networks",
     "扩大网络容量并增加搜索标注数据，可将无搜索强度提升到什么程度？":
