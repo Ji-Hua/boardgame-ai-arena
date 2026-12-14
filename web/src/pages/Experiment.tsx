@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
-import { ApiError, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type RunLine, type Series } from '../api'
+import { Link, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
+import { ApiError, type Branch, curvesOf, get, patch, type ExperimentDetail, type ExperimentEdit, type RunLine, type Series, type Tree } from '../api'
 import { ACTIVE, KIND } from '../text'
+import { branchesOf, Conclusions, RouteTags, RULE, VerdictCounts } from '../ui/branches'
 import { Curves, type Line } from '../ui/Curves'
 import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ProgressLine, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
 import { Page, RunRow, Sections, useLive } from '../ui/parts'
+import { LocalTree } from '../ui/Tree'
 
-export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) => get<ExperimentDetail>(`experiments/${encodeURIComponent(params.id!)}`, signal)
+export const loader = ({ params, request: { signal } }: LoaderFunctionArgs) =>
+  Promise.all([get<ExperimentDetail>(`experiments/${encodeURIComponent(params.id!)}`, signal), get<Tree>('tree', signal)]).then(([experiment, tree]) => ({ experiment, tree }))
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: { currentUrl: URL; nextUrl: URL; defaultShouldRevalidate: boolean }) =>
   currentUrl.pathname === nextUrl.pathname && currentUrl.search !== nextUrl.search ? false : defaultShouldRevalidate
 
@@ -76,8 +79,20 @@ function Runs({ title, runs }: { title: string; runs: RunLine[] }) {
     {long && <button className="more" onClick={() => setAll(!all)}>{all ? '收起' : `展开全部 ${runs.length} 项`}</button>}</>
 }
 
+/** Where the experiment stands in the model tree, and what came of each of its branches. */
+function Family({ tree, experiment, branches, branch, onBranch }: { tree: Tree; experiment: string; branches: Branch[]; branch: string | null; onBranch(id: string | null): void }) {
+  const choose = (id: string) => { onBranch(branch === id ? null : id); document.getElementById(`branch-${id}`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }) }
+  return (
+    <section className="panel family"><h2>谱系与树枝结论<small><Link to={`/models?view=tree&experiment=${encodeURIComponent(experiment)}`}>在完整进化树中高亮</Link></small></h2>
+      <LocalTree tree={tree} experiment={experiment} branches={branches} chosen={branch} onBranch={choose} />
+      <p className="muted">高亮部分为本实验的模型，半透明部分为其上游与下游模型。{RULE}</p>
+      <Conclusions tree={tree} branches={branches} chosen={branch} />
+    </section>
+  )
+}
+
 export function Component() {
-  const e = useLoaderData() as ExperimentDetail
+  const { experiment: e, tree } = useLoaderData() as Awaited<ReturnType<typeof loader>>, branches = useMemo(() => branchesOf(tree, e.id), [tree, e.id]), [branch, setBranch] = useState<string | null>(null)
   useLive(e.active > 0)
   const everything: RunLine[] = [...e.training, ...e.other], active = everything.filter(r => ACTIVE.has(r.status))
   // A run that was stopped before it did anything explains nothing about the experiment.
@@ -85,8 +100,10 @@ export function Component() {
   const how = known.map(k => k.training), models = [...new Map(e.training.flatMap(r => r.models).map(m => [m.sha256, m])).values()], strengths = models.flatMap(m => m.strengths)
   return (
     <Page title={e.title} aside={<span className="code muted">{e.id}</span>}>
+      <div className="line"><RouteTags tree={tree} branches={branches} /><VerdictCounts branches={branches} /></div>
       <Note experiment={e} field="question" label="研究问题" empty="未填写" />
       <Note experiment={e} field="conclusion" label="结论" empty="未填写" />
+      {branches.length > 0 && <Family tree={tree} experiment={e.id} branches={branches} branch={branch} onBranch={setBranch} />}
       {everything.length > 0 && <Sections first={active.length ? 'status' : null} items={[
         { id: 'data', title: '数据来源', ...dataTile(how), detail: <DataDetail trainings={how} /> },
         { id: 'model', title: '模型架构', ...modelTile(e.networks, how, strengths), detail: <ModelDetail networks={e.networks} trainings={how} strengths={strengths} /> },

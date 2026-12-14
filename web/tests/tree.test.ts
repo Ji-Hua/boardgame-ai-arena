@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest'
 import type { Tree, TreeCard } from '../src/api'
-import { CARD, layout } from '../src/ui/layout'
+import { around, CARD, layout } from '../src/ui/layout'
 
 const day = (d: number) => new Date(2026, 9, d, 12).getTime() / 1000
 const card = (id: string, when: number, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: id, model: null, run: null, route: 'one', when: day(when), parent: null, relation: null, sources: [], comparison: null, trains: null, results: [], greedy: null, fate: 'open', reason: null, marks: [], mark: null, note: null, also: [], ...extra })
 const from = (parent: string, relation: 'weights' | 'teacher' = 'weights') => ({ parent, relation })
-const tree = (cards: TreeCard[], main: string[] = []): Tree => ({ routes: [...new Set(cards.map(c => c.route))].map(id => ({ id, title: id, about: '' })), cards, main })
+const tree = (cards: TreeCard[], main: string[] = []): Tree => ({ routes: [...new Set(cards.map(c => c.route))].map(id => ({ id, title: id, about: '' })), cards, main, branches: [], opponents: [] })
 const place = (t: ReturnType<typeof layout>) => new Map(t.cards.map(c => [c.card.id, c]))
 
 test('time goes to the right, and a model stands to the right of the one it came from even on the same day', () => {
@@ -48,4 +48,18 @@ test('the header has months and days, and a long pause is told instead of drawn'
 test('a model whose origin is hidden is still drawn', () => {
   const t = layout(tree([card('b', 2, from('gone'))]))
   expect([t.cards.length, t.edges.length]).toEqual([1, 0])
+})
+
+test('a part of the tree keeps the order of the whole, without the gaps', () => {
+  // x has nothing to do with the last group; without it the group must still stand to the right of the one before it.
+  const all = tree([card('a', 1), card('x', 2, from('a')), card('m1', 3, { ...from('x'), comparison: 'M' }), card('m2', 3, { ...from('x'), comparison: 'M' }), card('n1', 3, { ...from('m1'), comparison: 'N' }), card('n2', 3, { ...from('m2'), comparison: 'N' }), card('z', 4)])
+  const { near, core } = around(all, [{ cards: ['n1', 'n2'] }])
+  expect([...core]).toEqual(['n1', 'n2'])
+  expect(around({ cards: all.cards.map(c => ({ ...c, sources: c.parent ? [{ card: c.parent, name: '', relation: 'weights' as const }] : [] })) }, [{ cards: ['n1', 'n2'] }]).near).toEqual(new Set(['n1', 'n2', 'm1', 'm2']))
+  const part = layout(all, new Set([...near, 'a', 'm2'])), by = place(part)
+  expect([...by.keys()].sort()).toEqual(['a', 'm2', 'n1', 'n2'])
+  expect(by.get('m2')!.x - by.get('a')!.x).toBe(by.get('n1')!.x - by.get('m2')!.x) // neither the column of x nor its day is left
+  expect(part.days.map(d => d.label)).toEqual(['1 日', '3 日'])
+  expect(part.frames.map(f => [f.title, f.height])).toEqual([['M', CARD.height + 17], ['N', 2 * CARD.height + 32 + 17]])
+  expect(part.edges.map(e => [e.from, e.to])).toEqual([['m2', ['n2']]])
 })

@@ -100,6 +100,35 @@ def test_the_import_renews_its_own_texts_but_not_what_a_person_wrote(lab2, clien
     db.close()
 
 
+def test_branches_and_experiments_are_linked_through_models_and_runs(lab2):
+    db = database.writer(lab2)
+    record = Recorder(db)
+    record.experiment('f', 'Another one')
+    db.execute("UPDATE runs SET experiment_id = 'f' WHERE id = 'side/w1'")  # trained b, a model of experiment e
+    db.executemany("INSERT INTO cards (id, comparison) VALUES (?, 'pair')", [(A,), (B,)])
+    branches = {b.id: b for b in tree.tree(db).branches}
+    assert set(branches) == {'pair', C} and branches['pair'].cards == [A, B]
+    assert {e.id for e in branches['pair'].experiments} == {'e', 'f'} and [e.id for e in branches[C].experiments] == ['e']
+
+
+def test_a_branch_is_effective_when_a_model_of_it_clearly_beats_the_baseline(lab2, client):
+    branches = lambda: {b['id'][0]: b for b in client.get('/api/tree').json()['branches']}
+    b = branches()
+    assert b['b']['verdict'] == 'effective' and (b['b']['evidence']['against'], b['b']['evidence']['verdict']) == (A, 'better')
+    assert b['c']['verdict'] == 'pending' and b['c']['evidence'] is None
+    db = database.writer(lab2)
+    Recorder(db).branch(A, baseline=B, conclusion='weaker')
+    db.close()
+    assert (branches()['a']['verdict'], branches()['a']['conclusion'], branches()['a']['stated']) == ('ineffective', 'weaker', False)
+    said = client.patch(f'/api/branches/{A}', json={'verdict': 'effective'})
+    assert said.status_code == 200 and (branches()['a']['verdict'], branches()['a']['stated']) == ('effective', True)
+    db = database.writer(lab2)
+    Recorder(db).branch(A, baseline=B, verdict=None, conclusion='imported again')
+    db.close()
+    assert (branches()['a']['verdict'], branches()['a']['conclusion']) == ('effective', 'weaker')
+    assert client.patch('/api/branches/nothing', json={'verdict': None}).status_code == 404
+
+
 def test_points_know_what_they_can_be_drawn_against(lab2, client):
     db = database.writer(lab2)
     Recorder(db).timing('Minimax D2', None, None, 50.0, 'one thread')

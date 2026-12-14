@@ -8,7 +8,8 @@ const GAP = { x: 44, y: 32 }, ROWS = 4, TITLE = 38, PAD = 14, BREAK = 70, LONG =
 
 export interface Placed { card: TreeCard; x: number; y: number }
 export interface Region { id: string; x: number; y: number; width: number; height: number }
-export interface Frame { title: string; x: number; y: number; width: number; height: number }
+/** id: the branch, which is the comparison the cards belong to. */
+export interface Frame { id: string; title: string; x: number; y: number; width: number; height: number }
 /** to: one card, or a whole group of compared cards that come from the same model. */
 export interface Edge { from: string; to: string[]; relation: 'weights' | 'teacher'; main: boolean; path: string }
 export interface Layout {
@@ -18,6 +19,13 @@ export interface Layout {
 
 interface Unit { route: string; title: string | null; day: string; cells: Map<string, [number, number]>; width: number; height: number; first: number }
 interface Spot { route: string; column: number; row: number }
+
+/** The cards of some branches with the models they came from and the models that came from them. */
+export function around(tree: Pick<Tree, 'cards'>, branches: { cards: string[] }[]): { near: Set<string>; core: Set<string> } {
+  const core = new Set(branches.flatMap(b => b.cards)), near = new Set(core)
+  for (const c of tree.cards) for (const s of c.sources) if (core.has(c.id)) near.add(s.card); else if (core.has(s.card)) near.add(c.id)
+  return { near, core }
+}
 
 export const dayOf = (seconds: number) => { const d = new Date(seconds * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
@@ -37,7 +45,8 @@ function unit(cards: TreeCard[], main: Set<string>): Unit {
   return { route: cards[0].route, title: ids.size > 1 ? cards[0].comparison : null, day: dayOf(cards[0].when), cells, width: column, height, first: Math.min(...cards.map(c => c.when)) }
 }
 
-export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>): Layout {
+/** only: a part of the tree. Its cards keep their order and neighbours; the empty columns and rows between them go. */
+export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>, only?: Set<string>): Layout {
   const main = new Set(tree.main), byId = new Map(tree.cards.map(c => [c.id, c]))
   const groups = new Map<string, TreeCard[]>()
   for (const c of tree.cards) { const key = `${c.route}|${dayOf(c.when)}|${c.comparison ?? c.id}`; groups.set(key, [...(groups.get(key) ?? []), c]) }
@@ -53,8 +62,9 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>): Layout {
   })
 
   // 1. Columns and rows, day by day. A card stands to the right of what it was built on.
-  const spots = new Map<string, Spot>(), taken = new Set<string>(), days = [...new Set(units.map(u => u.day))].sort()
-  const placedUnits: { unit: Unit; column: number; row: number }[] = [], dayStart = new Map<string, number>()
+  const spots = new Map<string, Spot>(), taken = new Set<string>()
+  let days = [...new Set(units.map(u => u.day))].sort()
+  const dayStart = new Map<string, number>()
   let columns = 0
   for (const day of days) {
     const start = columns
@@ -74,20 +84,32 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>): Layout {
         const row = rows[0]
         for (let x = 0; x < u.width; x++) for (let y = 0; y < u.height; y++) taken.add(`${u.route}|${column + x}|${row + y}`)
         for (const [id, [dx, dy]] of u.cells) spots.set(id, { route: u.route, column: column + dx, row: row + dy })
-        placedUnits.push({ unit: u, column, row }); columns = Math.max(columns, column + u.width)
+        columns = Math.max(columns, column + u.width)
         break
       }
     }
   }
 
+  if (only) {
+    for (const id of [...spots.keys()]) if (!only.has(id)) spots.delete(id)
+    const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b), all = [...spots.values()], kept = sorted(all.map(s => s.column))
+    const rows = new Map(tree.routes.map(r => [r.id, sorted(all.filter(s => s.route === r.id).map(s => s.row))]))
+    for (const [id, s] of spots) spots.set(id, { route: s.route, column: kept.indexOf(s.column), row: rows.get(s.route)!.indexOf(s.row) })
+    const starts = days.map(d => kept.filter(c => c < dayStart.get(d)!).length)
+    days.forEach((d, i) => dayStart.set(d, starts[i]))
+    days = days.filter((_, i) => starts[i] < (starts[i + 1] ?? kept.length)); columns = kept.length
+  }
+
   // 2. Every route is a block of its own. Two routes share a band only where a whole column lies between them, so routes that follow each other closely run in parallel.
+  // A part of the tree is small: there it is enough that they do not overlap.
+  const apart = only ? 0 : 1
   const span = new Map<string, { from: number; to: number; rows: number }>()
   for (const s of spots.values()) { const r = span.get(s.route) ?? { from: s.column, to: s.column, rows: 0 }; span.set(s.route, { from: Math.min(r.from, s.column), to: Math.max(r.to, s.column), rows: Math.max(r.rows, s.row + 1) }) }
   const bands: string[][] = [], band = new Map<string, number>()
   for (const { id } of tree.routes) {
     const me = span.get(id)
     if (!me) continue
-    let i = bands.findIndex(b => b.every(o => { const other = span.get(o)!; return other.to + 1 < me.from || me.to + 1 < other.from }))
+    let i = bands.findIndex(b => b.every(o => { const other = span.get(o)!; return other.to + apart < me.from || me.to + apart < other.from }))
     if (i < 0) i = bands.push([]) - 1
     bands[i].push(id); band.set(id, i)
   }
@@ -106,10 +128,13 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>): Layout {
   let y = HEAD
   for (const b of bands) { top.push(y); y += TITLE + Math.max(...b.map(r => span.get(r)!.rows)) * (CARD.height + GAP.y) + 10 }
   const rowY = (route: string, row: number) => top[band.get(route)!] + TITLE + GAP.y / 2 + row * (CARD.height + GAP.y)
-  const cards = tree.cards.map(card => { const s = spots.get(card.id)!; return { card, x: left[s.column], y: rowY(s.route, s.row) } })
+  const cards = tree.cards.filter(c => spots.has(c.id)).map(card => { const s = spots.get(card.id)!; return { card, x: left[s.column], y: rowY(s.route, s.row) } })
   const regions = [...span].map(([id, s]) => ({ id, x: left[s.from] - PAD, y: top[band.get(id)!], width: left[s.to] + CARD.width + PAD - (left[s.from] - PAD), height: TITLE + s.rows * (CARD.height + GAP.y) }))
-  const frames = placedUnits.filter(p => p.unit.title).map(({ unit: u, column, row }) =>
-    ({ title: u.title!, x: left[column] - 7, y: rowY(u.route, row) - 9, width: left[column + u.width - 1] + CARD.width - left[column] + 14, height: u.height * (CARD.height + GAP.y) - GAP.y + 17 }))
+  const frames = units.filter(u => u.title && [...u.cells.keys()].some(id => spots.has(id))).map((u): Frame => {
+    const inside = [...u.cells.keys()].flatMap(id => spots.get(id) ?? []), xs = inside.map(s => left[s.column]), ys = inside.map(s => rowY(u.route, s.row))
+    const x = Math.min(...xs) - 7, y = Math.min(...ys) - 9
+    return { id: u.title!, title: u.title!, x, y, width: Math.max(...xs) + CARD.width + 7 - x, height: Math.max(...ys) + CARD.height + 8 - y }
+  })
 
   // 4. Lines run in the gaps between cards and never through one.
   const at = new Map(cards.map(p => [p.card.id, p])), busy = new Set<string>()
@@ -124,7 +149,7 @@ export function layout(tree: Pick<Tree, 'cards' | 'main' | 'routes'>): Layout {
     const bundles = new Map<string, TreeCard[]>()
     for (const id of u.cells.keys()) {
       const c = byId.get(id)!
-      if (c.parent && at.has(c.parent)) { const key = u.cells.has(c.parent) ? `${c.parent}|${id}` : `${c.parent}|${c.relation}`; bundles.set(key, [...(bundles.get(key) ?? []), c]) }
+      if (c.parent && at.has(id) && at.has(c.parent)) { const key = u.cells.has(c.parent) ? `${c.parent}|${id}` : `${c.parent}|${c.relation}`; bundles.set(key, [...(bundles.get(key) ?? []), c]) }
     }
     return [...bundles.values()].map((cards): Edge => {
       const c = [...cards].sort((a, b) => Number(main.has(b.id)) - Number(main.has(a.id)) || spots.get(a.id)!.column - spots.get(b.id)!.column || spots.get(a.id)!.row - spots.get(b.id)!.row)[0]

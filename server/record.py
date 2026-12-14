@@ -109,6 +109,16 @@ class Recorder:
             raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
         self._replace('cards', ['id'], id=id, edited=1, **changes)
 
+    def branch(self, id, **row):
+        """The text of the import, like card()."""
+        if not self.db.execute('SELECT 1 FROM branches WHERE id = ? AND edited', (id,)).fetchone():
+            self._replace('branches', ['id'], id=id, **row)
+
+    def edit_branch(self, id, **changes):
+        if set(changes) - {'verdict', 'conclusion'}:
+            raise ValueError(f'cannot change {sorted(changes)}')
+        self._replace('branches', ['id'], id=id, edited=1, **changes)
+
     # ---- models and players ------------------------------------------------------------------------------------------
 
     def model(self, sha256, names, **row):

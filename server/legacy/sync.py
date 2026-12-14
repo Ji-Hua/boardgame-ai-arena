@@ -19,7 +19,7 @@ from .. import db as database, networks, rating
 from ..paths import DATABASE, IMPORTS, OLD
 from ..record import Recorder
 from . import origins, read
-from .cards import CARDS, EXPERIMENTS, HIDDEN
+from .cards import BRANCHES, CARDS, EXPERIMENTS, HIDDEN
 
 OLD_API = 'http://192.168.68.102:8790/api/v1'
 ACCEPTANCE = ('gate-v4-d2d3', 'calib-v1')
@@ -255,6 +255,8 @@ class Sync:
             if greedy:
                 value, before = greedy
                 self.record.test(id, 'games against Greedy', {'greedy': (value / 100, before / 100 if before is not None else None)})
+        for id, (baseline, verdict, conclusion) in BRANCHES.items():
+            self.record.branch(names.get(id, id), baseline=names.get(baseline), verdict=verdict, conclusion=conclusion)
         for id, texts in EXPERIMENTS.items():
             self.record.describe_experiment(id, *texts)
         for row in self.db.execute('SELECT sha256, name FROM models').fetchall():

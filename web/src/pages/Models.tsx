@@ -1,8 +1,8 @@
 import { useDeferredValue } from 'react'
-import { useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
+import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { get, type ModelLine, type Points, type RankedPlayer, type Ranking, type Tree as TreeData } from '../api'
 import { how } from '../text'
-import { ModelName, Page, RateBar } from '../ui/parts'
+import { experimentPath, ModelName, Page, RateBar } from '../ui/parts'
 import { AXES, Scatter, type Axis } from '../ui/Scatter'
 import { MODES, Tree, type Mode } from '../ui/Tree'
 import { Leaders } from './Home'
@@ -27,13 +27,16 @@ export function Component() {
   const [params, setParams] = useSearchParams()
   const set = (key: string, value: string | null) => setParams(p => { if (value) p.set(key, value); else p.delete(key); return p }, { replace: true })
   const mode = MODES.some(m => m[0] === params.get('elo')) ? params.get('elo') as Mode : 'direct', axis = (params.get('x') ?? '') in AXES ? params.get('x') as Axis : 'parameters'
+  const experiments = [...new Map((tree?.branches ?? []).flatMap(b => b.experiments).map(e => [e.id, e])).values()].reverse() // the newest first
   return (
     <Page title="模型" aside={<div className="bar switch" role="group" aria-label="视图">{VIEWS.map(([id, name]) => <button key={id} aria-pressed={view === id} onClick={() => setParams(id ? { view: id } : {})}>{name}</button>)}</div>}>
       {ranking && <List ranking={ranking} />}
       {view === 'tree' && tree && <>
         <div className="bar"><span className="muted">Elo 评测模式</span>{MODES.map(([id, name]) => <button key={id} aria-pressed={mode === id} onClick={() => set('elo', id === 'direct' ? null : id)}>{name}</button>)}
-          <label><input type="checkbox" checked={params.has('kept')} onChange={e => set('kept', e.target.checked ? '1' : null)} /> 隐藏已淘汰模型</label></div>
-        <Tree key={params.has('kept') ? 'kept' : 'all'} tree={tree} mode={mode} chosen={params.get('model')} onChoose={id => set('model', id)} hideDropped={params.has('kept')} /></>}
+          <label><input type="checkbox" checked={params.has('kept')} onChange={e => set('kept', e.target.checked ? '1' : null)} /> 隐藏已淘汰模型</label>
+          <label>实验 <select value={params.get('experiment') ?? ''} onChange={e => set('experiment', e.target.value)}><option value="">全部</option>{experiments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+          {params.get('experiment') && <Link to={experimentPath(params.get('experiment')!)}>打开实验</Link>}</div>
+        <Tree key={params.has('kept') ? 'kept' : 'all'} tree={tree} mode={mode} chosen={params.get('model')} experiment={params.get('experiment')} onChoose={id => set('model', id)} hideDropped={params.has('kept')} /></>}
       {points && tree && <Scatter data={points} axis={axis} route={params.get('route') ?? ''} routes={tree.routes} onAxis={a => set('x', a === 'parameters' ? null : a)} onRoute={r => set('route', r)} />}
     </Page>
   )

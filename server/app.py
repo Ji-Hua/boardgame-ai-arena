@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import db as database, machine
 from .paths import DATABASE
 from .record import Recorder
-from .shapes import CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, Machine, ModelDetail, Points, Ranking, RunDetail, RunLine, Series, Status, Tree
+from .shapes import BranchEdit, CardEdit, ExperimentDetail, ExperimentEdit, ExperimentLine, Machine, ModelDetail, Points, Ranking, RunDetail, RunLine, Series, Status, Tree
 from .views import experiments, models, runs, tree
 
 log = logging.getLogger('lab')
@@ -105,6 +105,18 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
                 if not (record.has('models', 'sha256', card) or record.has('cards', 'id', card)):
                     raise HTTPException(404, 'not found')
                 record.edit_card(card, **{k: v or None for k, v in edit.model_dump(exclude_unset=True).items()})
+            return tree.tree(db)
+        finally:
+            db.close()
+
+    @app.patch('/api/branches/{branch:path}')
+    def edit_branch(branch: str, edit: BranchEdit) -> Tree:
+        db = database.writer(path)
+        try:
+            with database.transaction(db):
+                if all(b.id != branch for b in tree.tree(db).branches):
+                    raise HTTPException(404, 'not found')
+                Recorder(db).edit_branch(branch, **{k: v or None for k, v in edit.model_dump(exclude_unset=True).items()})
             return tree.tree(db)
         finally:
             db.close()

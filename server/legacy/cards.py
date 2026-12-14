@@ -119,6 +119,36 @@ CARDS = [
 # Checks of the old platform, not attempts to get stronger.
 HIDDEN = ['smoke-*', 'restart-d_*', 'ui-smoke_*', 'p6-live-check_*', 'lifecycle_cpu_*']
 
+# A comparison, or the model of a card that stands alone -> the model it had to beat (None: each the one it came from), the
+# verdict where no games are left to decide it, and what came of it.
+BRANCHES = {
+    'cnn_observation_2k': ('cnn_random_2k', None, None),
+    REPAIR: (None, 'effective', 'Greedy 示范数据使对 Greedy 胜率由 0 升至 33.5%；权重续训、随机初始化重训与在线微调均无效。'),
+    TWO_STAGE: (None, 'ineffective', '分层输出头与单级输出头强度相同（对 Greedy 均为 38%），且几乎不选择放墙。'),
+    ONLINE: (None, None, '在线对局 1,000 局后，两种输出头均无提升。'),
+    DEMO: (None, None, '以 D1 或 D2 动作作为 DQN 示范，对 Greedy 胜率仅 10%–15%，弱于 Greedy 示范学习。'),
+    TEACHER: ('cnn_observation_2k', None, '直接拟合 D2 动作首次超越 Greedy（胜率 59.1%），拟合 D1 仅 32.6%。'),
+    NETWORK: ('A-baseline_seed-42', None, '加深、残差与加宽均未优于三层卷积，当时的瓶颈为数据。'),
+    AFTER: (None, None, '7 种强化微调方案均未可靠优于起点，自博弈 PPO 显著退化。'),
+    REWARD: ('cnn_ppo_shape_baseline_ep04096', None, '四种奖励函数之间无可靠差异。'),
+    'cnn_az_calibrated_ep01024': (None, 'ineffective', None),
+    'cnn_az_selfplay_fixed_ep02000': ('cnn_policy_d2_2k_update012000', None, None),
+    VALUE: ('cnn_az_calibrated_ep01024', None, '4 倍数据、开局随机化与更大的价值头均未带来搜索增益。'),
+    PATH: ('az-r2-value-4k_ep04096', None, '最短路特征使搜索首次产生显著增益；叠加网络特征无进一步收益。'),
+    PLANES: ('az-r3-distill-distance-planes_ep04096-board-lr1e-4', None, '输入加入距离特征平面后，无搜索强度提升。'),
+    SEARCH1: (None, None, '两种教师均使学生显著提升；低模拟次数下 Gumbel 教师更优。'),
+    SEARCH2: (None, None, '继续迭代一轮仍有显著提升；两种教师之间无显著差异。'),
+    SEARCH3: (None, None, '教师模拟次数增至 200，较上一轮无显著提升。'),
+    'az-r3-value-round4-search-games_ep04096': ('az-r3-gumbel-targets-iter3-sim200_ep04096-puct-lr3e-4', None, None),
+    SEARCH4: ('az-r3-gumbel-targets-iter2_ep04096-gumbel-lr1e-4', None, '得到小网络时期的最优模型 518e，无搜索时与 Minimax D2 持平；Gumbel 教师组未进行对弈评测。'),
+    SIZE: ('az-r3-policy-round4-sim200_ep04096-puct-lr3e-4', None, '扩大网络有增益，但幅度受随机种子影响；518e 的结构随机初始化即可达到相同强度。'),
+    METHOD: ('w2s1', None, '学习率退火、联合训练价值头与困难局面过采样均未优于基准方案；加入早期弱教师数据使强度下降。'),
+    N1: ('w1b-val-best', None, '加入由 518e + PUCT 400 标注的大网络对局后，强度显著提升。'),
+    N2: ('w3a', None, '单轮提升未达到显著水平；加权采样与更大的网络无额外收益。'),
+    N3: ('w4a', None, '由 w4a 标注的数据带来显著提升；剔除小网络时期数据后强度不变。'),
+    N4: ('w6a', None, None),
+}
+
 # experiment -> title, question, conclusion
 EXPERIMENTS = {
     'bignet-20261213': ('大规模残差网络', '扩大网络容量并增加搜索标注数据，可将无搜索强度提升到什么程度？', '主要增益来自较强网络生成、经搜索标注的新数据；数据量不变时，继续扩大网络无额外提升。'),

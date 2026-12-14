@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { ExperimentDetail, ModelLine, NetworkUse, Points, RankedPlayer, RunDetail, RunLine, Training, Tree, TreeCard } from '../src/api'
+import type { Branch, ExperimentDetail, ExperimentLine, ModelLine, NetworkUse, Points, RankedPlayer, RunDetail, RunLine, Training, Tree, TreeCard } from '../src/api'
 import { routes } from '../src/routes'
 
 let players = 0
@@ -30,7 +30,7 @@ function open(address: string, answers: Record<string, unknown>) {
   const calls: [string, RequestInit | undefined][] = []
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     calls.push([url, init])
-    const body = answers[url.replace('/api/', '')]
+    const body = { tree: family, ...answers }[url.replace('/api/', '')]
     return new Response(JSON.stringify(body ?? { detail: 'not found' }), { status: body === undefined ? 404 : 200 })
   })
   const router = createMemoryRouter(routes, { initialEntries: [address] })
@@ -109,7 +109,7 @@ test('while something runs its state comes first, with the time that is left and
 
 const card = (id: string, extra: Partial<TreeCard> = {}): TreeCard => ({ id, title: `卡 ${id}`, model: model(id), run: null, route: 'big', when: 1e9, parent: null, relation: null, sources: [], comparison: null, trains: 'policy',
   results: [{ search: null, simulations: null, elo: 1900, error: 20, d2: null, d3: null }], greedy: null, fate: 'kept', reason: null, marks: [], mark: null, note: null, also: [], ...extra })
-const family: Tree = { routes: [{ id: 'big', title: '大网络', about: '' }], main: ['b', 'a'], cards: [card('a'),
+const family: Tree = { routes: [{ id: 'big', title: '大网络', about: '' }], main: ['b', 'a'], opponents: [{ name: 'Minimax D2', elo: 1882, ms: null }], branches: [], cards: [card('a'),
   card('b', { parent: 'a', relation: 'teacher', sources: [{ card: 'a', name: 'a', relation: 'teacher' }], marks: ['best-direct'], results: [{ search: null, simulations: null, elo: 2060, error: 20, d2: null, d3: null }, { search: 'puct', simulations: 100, elo: 2200, error: 20, d2: null, d3: null }] }),
   card('c', { parent: 'a', relation: 'weights', fate: 'dropped', reason: { kind: 'parent', against: 'a', difference: -0.05 } }), card('d', { results: [], fate: 'untested' })] }
 
@@ -165,6 +165,78 @@ test('the scatter plot leaves out what a point does not know, and a point opens 
   await waitFor(() => expect(router.state.location.pathname).toBe('/models/b'))
 })
 
+const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'effective', stated: false, evidence: null, conclusion: null, ...extra })
+// b and c were compared: that branch belongs to two experiments. a and d stand alone.
+const branched: Tree = { ...family, cards: family.cards.map(c => (c.id === 'b' || c.id === 'c' ? { ...c, comparison: '教师对照' } : c)), branches: [
+  branch('a', ['a'], ['start']), branch('教师对照', ['b', 'c'], ['e', 'f'], { conclusion: 'b 更强', evidence: { card: 'b', against: 'a', opponent: 'D2', search: null, simulations: null, difference: 0.08, error: 0.03, openings: 544, paired: true, verdict: 'better' } }),
+  branch('d', ['d'], ['e'], { verdict: 'pending' })] }
+const about = (id: string, extra: Partial<ExperimentLine> = {}): ExperimentLine => ({ id, title: `实验 ${id}`, question: null, conclusion: null, runs: 1, active: 0, failed: 0, models: 1, latest: 1e9, best: null, ...extra })
+const names = (selector: string) => [...document.querySelectorAll(selector)].map(x => x.textContent)
+
+test('a branch of the tree opens its experiment, and asks which one when there are several', async () => {
+  const { router } = open('/models?view=tree', { tree: branched })
+  await userEvent.click(await screen.findByRole('button', { name: '树枝 教师对照，有效' }))
+  expect(names('.menu a')).toEqual(['实验 e', '实验 f'])
+  await userEvent.click(screen.getByRole('link', { name: '实验 f' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/experiments/f'))
+  cleanup()
+  const one = open('/models?view=tree', { tree: { ...branched, branches: branched.branches.map(b => ({ ...b, experiments: b.experiments.slice(0, 1) })) } })
+  await userEvent.click(await screen.findByRole('button', { name: '树枝 教师对照，有效' }))
+  await waitFor(() => expect(one.router.state.location.pathname).toBe('/experiments/e'))
+})
+
+test('a chosen experiment stands out in the tree with all of its branches', async () => {
+  const { router } = open('/models?view=tree', { tree: branched })
+  await userEvent.selectOptions(await screen.findByLabelText('实验'), 'e')
+  await waitFor(() => expect(document.querySelectorAll('.frame.focus')).toHaveLength(1))
+  expect(screen.getByText('卡 d').closest('button')!.className).toContain('focus')
+  expect([...document.querySelectorAll('.box.dim')].map(b => b.querySelector('b')!.textContent)).toEqual(['卡 a'])
+  expect(router.state.location.search).toContain('experiment=e')
+  expect(screen.getByRole('link', { name: '打开实验' }).getAttribute('href')).toBe('/experiments/e')
+})
+
+test('an experiment shows its part of the tree with the models around it, and a verdict for each branch', async () => {
+  const { router, calls } = open('/experiments/e', { 'experiments/e': experiment, tree: branched })
+  await screen.findByRole('heading', { name: /谱系与树枝结论/ })
+  expect(names('.box:not(.context) .top b').sort()).toEqual(['卡 b', '卡 c', '卡 d'])
+  expect(names('.box.context .top b')).toEqual(['卡 a'])
+  expect([...document.querySelectorAll('.conclusions li')].map(l => [l.querySelector('b')!.textContent, l.querySelector('.judged')!.textContent])).toEqual([['教师对照', '✓ 有效'], ['d', '? 待评测']])
+  expect(document.querySelector('.conclusions li')!.textContent).toContain('卡 b 对比 卡 a：无搜索，对 D2 胜率差 +8.0 ±3.0 个百分点，显著提升')
+  await userEvent.click(screen.getByRole('button', { name: '树枝 教师对照，有效' }))
+  expect(document.querySelector('.conclusions li')!.className).toContain('chosen')
+  expect(names('.menu a')).toEqual(['实验 f']) // the branch also belongs to another experiment
+  expect(router.state.location.pathname).toBe('/experiments/e')
+  await userEvent.click(screen.getByRole('button', { name: '编辑 教师对照 的结论' }))
+  await userEvent.selectOptions(screen.getByLabelText('判定'), 'ineffective')
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(calls.some(([, i]) => i?.method === 'PATCH')).toBe(true))
+  const [url, init] = calls.find(([, i]) => i?.method === 'PATCH')!
+  expect([decodeURIComponent(url), JSON.parse(init!.body as string)]).toEqual(['/api/branches/教师对照', { conclusion: 'b 更强', verdict: 'ineffective' }])
+})
+
+test('the dashboard has the figures, the progress, the latest experiments and a table that can be filtered', async () => {
+  const status = { models: 213, runs: 204, games: 1000, running: [], synced: 1, sync_error: null }
+  const { router, calls } = open('/experiments', { tree: branched, status, experiments: [about('e', { conclusion: '有效果' }), about('f', { failed: 1 }), about('platform')] })
+  await screen.findByRole('heading', { name: 'Elo 进展' })
+  expect(names('.metrics .big')).toEqual(['3', '204 次', '213 个', '1,000 局', '3 条'])
+  expect(document.querySelectorAll('.progress-chart circle')).toHaveLength(4) // a, b and c without search, b with
+  expect(names('.progress-chart .top')).toEqual(['b 2060', 'b 2200'])
+  expect(names('.experiment h3')).toEqual(['实验 e', '实验 f'])
+  expect(names('.experiment:first-child .judged')).toEqual(['? 待评测', '✓ 有效'])
+  const rows = () => names('table tbody tr td:first-child')
+  expect(rows()).toEqual(['实验 e', '实验 f', '实验 platform'])
+  await userEvent.selectOptions(screen.getByLabelText('树枝结论'), 'pending')
+  await waitFor(() => expect(rows()).toEqual(['实验 e']))
+  await userEvent.selectOptions(screen.getByLabelText('树枝结论'), '')
+  await userEvent.selectOptions(screen.getByLabelText('状态'), 'failed')
+  await waitFor(() => expect(rows()).toEqual(['实验 f']))
+  expect(router.state.location.search).toBe('?state=failed')
+  await userEvent.click(screen.getByRole('button', { name: '列表' }))
+  await waitFor(() => expect(names('.experiment-list h3 a')).toEqual(['实验 e', '实验 f', '实验 platform']))
+  expect(names('h2')).toEqual(['2001 年 9 月 2 个实验', '未关联进化树 1 个实验：平台验收、标定与评测记录'])
+  expect(calls).toHaveLength(3)
+})
+
 test('a conclusion is saved, and a failure keeps the text', async () => {
   const { calls } = open('/experiments/e', { 'experiments/e': experiment })
   await userEvent.click(await screen.findByRole('button', { name: '添加' }))
@@ -173,7 +245,7 @@ test('a conclusion is saved, and a failure keeps the text', async () => {
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   expect((await screen.findByRole('alert')).textContent).toContain('locked')
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('有用')
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { calls.push([url, init]); return new Response(JSON.stringify({ ...experiment, conclusion: '有用' })) })
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { calls.push([url, init]); return new Response(JSON.stringify(url === '/api/tree' ? family : { ...experiment, conclusion: '有用' })) })
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   await screen.findByText('有用')
   expect(calls.find(([, init]) => init?.method === 'PATCH')?.[1]?.body).toBe('{"conclusion":"有用"}')
