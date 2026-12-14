@@ -18,8 +18,8 @@ from . import db as database, machine
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, ModelDetail, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
-from .views import comparison, experiments, games, models, runs, tree
+from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
+from .views import comparison, experiments, games, matches, models, runs, tree
 
 log = logging.getLogger('lab')
 WEB = Path(__file__).resolve().parents[1] / 'web/dist'
@@ -201,6 +201,53 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
             return games.thoughts(db, work, game, ply, player)
         except LookupError as error:
             raise HTTPException(404, str(error)) from None
+
+    def playing(change):
+        """A change of a game on the play page, with its refusals as answers."""
+        try:
+            return change()
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
+        except matches.Conflict as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except Exception as error:  # the opponent could not think: the person's move is kept, and asking again continues
+            log.exception('the opponent did not answer')
+            raise HTTPException(503, f'the opponent did not answer: {type(error).__name__}') from None
+
+    @app.get('/api/play/opponents')
+    def opponent_list(db=Depends(read)) -> list[Opponent]:
+        return matches.opponents(db)
+
+    @app.post('/api/play')
+    def start_match(start: MatchStart) -> Match:
+        id = playing(lambda: matches.start(path, work, start.opponent, start.seat))
+        db = database.reader(path)
+        try:
+            return matches.show(db, id)
+        finally:
+            db.close()
+
+    @app.get('/api/play/{match}')
+    def match_state(match: str, db=Depends(read)) -> Match:
+        return playing(lambda: matches.show(db, match))
+
+    @app.post('/api/play/{match}/moves')
+    def match_move(match: str, played: MatchMove) -> Match:
+        return playing(lambda: matches.move(path, work, match, played.ply, played.move))
+
+    @app.post('/api/play/{match}/answer')
+    def match_answer(match: str) -> Match:
+        return playing(lambda: matches.answer(path, work, match))
+
+    @app.post('/api/play/{match}/takeback')
+    def match_take_back(match: str) -> Match:
+        return playing(lambda: matches.take_back(path, match))
+
+    @app.post('/api/play/{match}/resign')
+    def match_resign(match: str) -> Match:
+        return playing(lambda: matches.resign(path, match))
 
     @app.get('/api/{rest:path}', include_in_schema=False)
     def unknown(rest: str):
