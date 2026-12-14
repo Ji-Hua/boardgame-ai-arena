@@ -1,23 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useRevalidator } from 'react-router-dom'
 import { patch, type CardEdit, type Tree as TreeData, type TreeCard } from '../api'
-import { count, how, millions, percent, time } from '../text'
-import { CARD, layout } from './layout'
+import { count, how, many, percent, time } from '../text'
+import { CARD, HEAD, layout } from './layout'
 import { experimentPath, modelPath, RateText, runPath } from './parts'
 
 /** The ways of playing whose rating the boxes can show. */
-export const MODES = [['direct', '不搜索', null, null], ['puct100', 'PUCT 100', 'puct', 100], ['puct400', 'PUCT 400', 'puct', 400], ['gumbel400', 'Gumbel 400', 'gumbel', 400]] as const
+export const MODES = [['direct', '无搜索', null, null], ['puct100', 'PUCT 100', 'puct', 100], ['puct400', 'PUCT 400', 'puct', 400], ['gumbel400', 'Gumbel 400', 'gumbel', 400]] as const
 export type Mode = (typeof MODES)[number][0]
-const FATE = { kept: '被后来的模型继承', dropped: '淘汰', open: '没有继续', untested: '没有评测' } as const
-const MARKS: Record<string, string> = { 'best-direct': '不搜索最强', 'best-search': '带搜索最强', 'first-d3': '第一个赢过 D3', 'biggest-step': '最大一步' }
-const RELATION = { weights: '继承权重', teacher: '从零训练，老师是', player: '用了它下的棋' } as const
+const FATE = { kept: '已被后续模型采用', dropped: '已淘汰', open: '未延续', untested: '未评测' } as const
+const MARKS: Record<string, string> = { 'best-direct': '无搜索最优', 'best-search': '搜索最优', 'first-d3': '首次超越 D3', 'biggest-step': '最大单步提升' }
+const RELATION = { weights: '权重继承', teacher: '蒸馏教师', player: '对局数据' } as const
 
 const eloOf = (c: TreeCard | undefined, mode: Mode) => { const [, , search, simulations] = MODES.find(m => m[0] === mode)!; return c?.results.find(r => r.search === search && r.simulations === simulations)?.elo ?? null }
 
 /** What a box says about its strength: the rating, and what it gained over the model it came from. */
 function strength(c: TreeCard, by: Map<string, TreeCard>, mode: Mode): { value: string; step: number | null } {
   const elo = eloOf(c, mode), before = eloOf(by.get(c.parent ?? ''), mode)
-  if (elo === null) return { value: mode === 'direct' && c.greedy ? `对 Greedy ${percent(c.greedy.value)}%` : c.results.length || c.greedy ? '这样没测过' : '没有评测', step: null }
+  if (elo === null) return { value: mode === 'direct' && c.greedy ? `Greedy ${percent(c.greedy.value)}%` : c.results.length || c.greedy ? '无此模式评测' : '未评测', step: null }
   const frozen = mode === 'direct' && c.trains === 'value' // a new value head leaves direct play as it was
   return { value: String(Math.round(elo)), step: before === null || frozen ? null : Math.round(elo - before) }
 }
@@ -27,8 +27,8 @@ function Box({ c, x, y, by, mode, chosen, dim, onChoose }: { c: TreeCard; x: num
   const marks = [...c.marks.map(m => MARKS[m]), ...(c.mark ? [c.mark] : [])]
   return (
     <button className={`box ${c.fate}${c.marks.some(m => m.startsWith('best')) ? ' best' : ''}${dim ? ' dim' : ''}`} style={{ left: x, top: y, width: CARD.width, height: CARD.height }} aria-pressed={chosen} onClick={onChoose}
-      title={`${c.title}\n${name}\n${time(c.when)} · ${value}${step !== null ? `（比上一个 ${step >= 0 ? '+' : '−'}${Math.abs(step)}）` : ''}\n${FATE[c.fate]}${c.note ? `\n${c.note}` : ''}`}>
-      <span className="top"><b>{c.title}</b>{c.fate === 'dropped' && <i className="cross" aria-label="淘汰">✕</i>}{c.fate === 'untested' && <i aria-label="没有评测">?</i>}</span>
+      title={`${c.title}\n${name}\n${time(c.when)} · ${value}${step !== null ? `（较来源模型 ${step >= 0 ? '+' : '−'}${Math.abs(step)}）` : ''}\n${FATE[c.fate]}${c.note ? `\n${c.note}` : ''}`}>
+      <span className="top"><b>{c.title}</b>{c.fate === 'dropped' && <i className="cross" aria-label="已淘汰">✕</i>}{c.fate === 'untested' && <i aria-label="未评测">?</i>}</span>
       <span className="bottom"><span className="figure">{value}{step !== null && <em className={step >= 0 ? 'up' : 'down'}> {step >= 0 ? '+' : '−'}{Math.abs(step)}</em>}</span><small>{name}</small></span>
       {marks.length > 0 && <span className="badge">{marks.join(' · ')}</span>}
     </button>
@@ -38,7 +38,7 @@ function Box({ c, x, y, by, mode, chosen, dim, onChoose }: { c: TreeCard; x: num
 function Reason({ c, by }: { c: TreeCard; by: Map<string, TreeCard> }) {
   if (!c.reason) return null
   const other = by.get(c.reason.against)
-  return <p>{c.reason.kind === 'sibling' ? `同一组对照里，“${other?.title}”更好` : `没有比“${other?.title}”更好`}：在相同的开局上，胜率差 {percent(Math.abs(c.reason.difference))} 个百分点。</p>
+  return <p>{c.reason.kind === 'sibling' ? `同组对照中显著弱于“${other?.title}”` : `相对来源模型“${other?.title}”无显著提升`}：相同开局下胜率差 {percent(Math.abs(c.reason.difference))} 个百分点。</p>
 }
 
 /** Change what people see about a model: its name on the map, what came of it, a mark, whether it counts as dropped. */
@@ -46,15 +46,15 @@ function Edit({ c, onDone }: { c: TreeCard; onDone(): void }) {
   const [draft, setDraft] = useState<CardEdit>({ title: c.title, note: c.note, mark: c.mark }), [problem, setProblem] = useState('')
   const { revalidate } = useRevalidator()
   const save = async () => {
-    try { await patch(`tree/${encodeURIComponent(c.id)}`, draft); await revalidate(); onDone() } catch (e) { setProblem(`没有保存：${(e as Error).message}`) }
+    try { await patch(`tree/${encodeURIComponent(c.id)}`, draft); await revalidate(); onDone() } catch (e) { setProblem(`保存失败：${(e as Error).message}`) }
   }
   return (
     <form className="note" onSubmit={e => { e.preventDefault(); void save() }}>
-      <label>图上的名字<input value={draft.title ?? ''} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+      <label>显示名称<input value={draft.title ?? ''} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
       <label>说明<textarea rows={4} value={draft.note ?? ''} onChange={e => setDraft({ ...draft, note: e.target.value })} /></label>
-      <label>特殊标记<input value={draft.mark ?? ''} onChange={e => setDraft({ ...draft, mark: e.target.value })} placeholder="例如：转折点" /></label>
-      <label>结局 <select value={draft.fate === undefined ? 'same' : draft.fate ?? 'auto'} onChange={e => { const { fate: _, ...rest } = draft, v = e.target.value; setDraft(v === 'same' ? rest : { ...rest, fate: v === 'auto' ? null : v as 'kept' | 'dropped' }) }}>
-        <option value="same">不改动</option><option value="auto">由对局结果决定</option><option value="kept">保留</option><option value="dropped">淘汰</option></select></label>
+      <label>标记<input value={draft.mark ?? ''} onChange={e => setDraft({ ...draft, mark: e.target.value })} placeholder="例如：转折点" /></label>
+      <label>状态 <select value={draft.fate === undefined ? 'same' : draft.fate ?? 'auto'} onChange={e => { const { fate: _, ...rest } = draft, v = e.target.value; setDraft(v === 'same' ? rest : { ...rest, fate: v === 'auto' ? null : v as 'kept' | 'dropped' }) }}>
+        <option value="same">保持不变</option><option value="auto">按评测结果自动判定</option><option value="kept">保留</option><option value="dropped">淘汰</option></select></label>
       <div className="bar"><button type="submit">保存</button><button type="button" onClick={onDone}>取消</button></div>
       {problem && <p className="error" role="alert">{problem}</p>}
     </form>
@@ -69,22 +69,22 @@ function Detail({ c, by, onChoose, onClose }: { c: TreeCard; by: Map<string, Tre
     <aside className="detail" aria-label="模型详情">
       <div className="page"><h2>{c.title}</h2><button onClick={onClose} aria-label="关闭">✕</button></div>
       <p className="code">{c.model ? <Link to={modelPath(c.model.sha256)}>{c.model.name}</Link> : c.run && <Link to={runPath(c.run.id)}>{c.run.name}</Link>}</p>
-      <p className="muted">{[time(c.when), c.model?.parameters && `${millions(c.model.parameters)}参数`, FATE[c.fate]].filter(Boolean).join(' · ')}</p>
+      <p className="muted">{[time(c.when), c.model?.parameters && many(c.model.parameters, '参数'), FATE[c.fate]].filter(Boolean).join(' · ')}</p>
       {editing ? <Edit c={c} onDone={() => setEditing(false)} /> : <>{c.note && <p>{c.note}</p>}<Reason c={c} by={by} /></>}
-      {c.results.length > 0 && <table><thead><tr><th>下法</th><th>Elo</th><th>对 D2</th><th>对 D3</th></tr></thead>
+      {c.results.length > 0 && <table><thead><tr><th>推理方式</th><th>Elo</th><th>对 D2</th><th>对 D3</th></tr></thead>
         <tbody>{c.results.map(r => <tr key={`${r.search}${r.simulations}`}><td>{how(r)}</td><td className="figure">{r.elo === null ? '—' : Math.round(r.elo)}{r.error !== null && <small> ±{Math.round(r.error)}</small>}</td><td><RateText value={r.d2} /></td><td><RateText value={r.d3} /></td></tr>)}</tbody></table>}
-      {c.greedy && <p>对 Greedy 赢 {percent(c.greedy.value)}%{c.greedy.before !== null && `，出发时的模型是 ${percent(c.greedy.before)}%`}。<small>旧报告里的数字，对局没有保存。</small></p>}
-      {c.sources.length > 0 && <><h3>它从哪里来</h3><ul>{c.sources.map(s => <li key={s.card}>{RELATION[s.relation]} <button className="plain" onClick={() => onChoose(s.card)}>{by.get(s.card)?.title ?? s.name}</button></li>)}</ul></>}
-      {children.length > 0 && <><h3>后来用到它的</h3><ul>{children.map(x => <li key={x.id}><button className="plain" onClick={() => onChoose(x.id)}>{x.title}</button> <small>{RELATION[x.sources.find(s => s.card === c.id)!.relation].replace('从零训练，老师是', '它是老师')}</small></li>)}</ul></>}
-      {c.also.length > 0 && <details><summary>放在同一张卡里的 {c.also.length} 个模型</summary><ul>{c.also.map(m => <li key={m.id} className="code"><Link to={modelPath(m.id)}>{m.name}</Link></li>)}</ul></details>}
-      <p className="bar">{c.run && <Link to={runPath(c.run.id)}>这次训练</Link>}{c.model?.experiment && <Link to={experimentPath(c.model.experiment.id)}>所属实验</Link>}{!editing && <button onClick={() => setEditing(true)}>修改说明</button>}</p>
+      {c.greedy && <p>对 Greedy 胜率 {percent(c.greedy.value)}%{c.greedy.before !== null && `（初始化模型 ${percent(c.greedy.before)}%）`}<small> 来源：历史报告，原始对局未保存</small></p>}
+      {c.sources.length > 0 && <><h3>来源模型</h3><ul>{c.sources.map(s => <li key={s.card}><button className="plain" onClick={() => onChoose(s.card)}>{by.get(s.card)?.title ?? s.name}</button> <small>{RELATION[s.relation]}</small></li>)}</ul></>}
+      {children.length > 0 && <><h3>衍生模型</h3><ul>{children.map(x => <li key={x.id}><button className="plain" onClick={() => onChoose(x.id)}>{x.title}</button> <small>{RELATION[x.sources.find(s => s.card === c.id)!.relation]}</small></li>)}</ul></>}
+      {c.also.length > 0 && <details><summary>同组变体 {c.also.length} 个</summary><ul>{c.also.map(m => <li key={m.id} className="code"><Link to={modelPath(m.id)}>{m.name}</Link></li>)}</ul></details>}
+      <p className="bar">{c.run && <Link to={runPath(c.run.id)}>训练记录</Link>}{c.model?.experiment && <Link to={experimentPath(c.model.experiment.id)}>所属实验</Link>}{!editing && <button onClick={() => setEditing(true)}>编辑</button>}</p>
     </aside>
   )
 }
 
 /** The models as a technology tree: time from left to right, one coloured block for every line of work, the main line in gold. */
 export function Tree({ tree, mode, chosen, onChoose, hideDropped }: { tree: TreeData; mode: Mode; chosen: string | null; onChoose(id: string | null): void; hideDropped: boolean }) {
-  const scroller = useRef<HTMLDivElement>(null), [scale, setScale] = useState(1)
+  const scroller = useRef<HTMLDivElement>(null), slider = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; moved: boolean } | null>(null), [scale, setScale] = useState(1)
   const by = useMemo(() => new Map(tree.cards.map(c => [c.id, c])), [tree])
   const map = useMemo(() => layout({ ...tree, cards: hideDropped ? tree.cards.filter(c => c.fate !== 'dropped') : tree.cards }), [tree, hideDropped])
   // The line of a chosen model: everything it came from, and everything that came from it.
@@ -103,17 +103,41 @@ export function Tree({ tree, mode, chosen, onChoose, hideDropped }: { tree: Tree
   }, [chosen])
   const routes = tree.routes.map((r, i) => ({ ...r, colour: `s${(i % 8) + 1}`, region: map.regions.find(g => g.id === r.id) })).filter(r => r.region)
   const pick = (id: string) => { const p = map.cards.find(x => x.card.id === id); if (p) show(p.x - 200); onChoose(id) }
+  // The bar and the map move each other. A move that only answers the other one is not answered again: that would stop a smooth scroll.
+  const answer = useRef(new Map<HTMLElement, number>())
+  const follow = (from: HTMLDivElement | null, to: HTMLDivElement | null) => {
+    if (!from || !to || Math.abs((answer.current.get(from) ?? -9) - from.scrollLeft) <= 1) return
+    answer.current.delete(from)
+    if (Math.abs(from.scrollLeft - to.scrollLeft) > 1) { to.scrollLeft = from.scrollLeft; answer.current.set(to, to.scrollLeft) }
+  }
+  const pull = {
+    onPointerDown: (e: ReactPointerEvent) => { drag.current = e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false } : null },
+    onPointerMove: (e: ReactPointerEvent) => {
+      const d = drag.current, box = scroller.current
+      if (!d || !box || !(e.buttons & 1) || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return
+      if (!d.moved) box.setPointerCapture?.(e.pointerId) // from here on it is not a click on a card
+      box.scrollLeft -= e.clientX - d.x; box.scrollTop -= e.clientY - d.y
+      drag.current = { x: e.clientX, y: e.clientY, moved: true }
+    },
+    onClickCapture: (e: ReactMouseEvent) => { if (drag.current?.moved) e.stopPropagation(); drag.current = null },
+  }
+  const part = (v: number, of: number) => `${(100 * v) / of}%`
   return (
     <div className="wide">
-      <div className="bar routes"><span className="muted">跳到路线</span>{routes.map(r => <button key={r.id} className={r.colour} title={r.about} onClick={() => show(r.region!.x)}><i />{r.title}</button>)}
-        <label>大小 <select value={scale} onChange={e => setScale(Number(e.target.value))}><option value={1}>100%</option><option value={0.7}>70%</option><option value={0.4}>40%</option></select></label></div>
+      <div className="bar routes"><span className="muted">技术路线</span>{routes.map(r => <button key={r.id} className={r.colour} title={r.about} onClick={() => show(r.region!.x)}><i />{r.title}</button>)}
+        <label>缩放 <select value={scale} onChange={e => setScale(Number(e.target.value))}><option value={1}>100%</option><option value={0.7}>70%</option><option value={0.4}>40%</option></select></label></div>
       <div className="map">
-        <div className="scroller" ref={scroller} tabIndex={0} aria-label="模型进化树，可以左右滚动">
+        <div className="view">
+          <div className="overview" aria-hidden="true" title="点击定位" onClick={e => { const r = e.currentTarget.getBoundingClientRect(), box = scroller.current!; box.scrollTo?.({ left: ((e.clientX - r.left) / r.width) * box.scrollWidth - box.clientWidth / 2, behavior: 'smooth' }) }}>
+            {routes.map(r => <i key={r.id} className={r.colour} style={{ left: part(r.region!.x, map.width), top: part(r.region!.y - HEAD, map.height - HEAD), width: part(r.region!.width, map.width), height: part(r.region!.height, map.height - HEAD) }} />)}</div>
+          <div className="slider" ref={slider} onScroll={() => follow(slider.current, scroller.current)} tabIndex={-1} aria-hidden="true"><div style={{ width: map.width * scale }} /></div>
+          <div className="scroller" ref={scroller} onScroll={() => follow(scroller.current, slider.current)} tabIndex={0} aria-label="模型进化树，可横向滚动或拖动" {...pull}>
           <div style={{ width: map.width * scale, height: map.height * scale }}>
-            <div className="canvas" style={{ width: map.width, height: map.height, transform: `scale(${scale})` }}>
+            <div className="axis" style={{ height: HEAD * scale }}><div className="canvas" style={{ width: map.width, height: HEAD, transform: `scale(${scale})` }}>
               {map.months.map(m => <div key={m.x} className="month" style={{ left: m.x, width: m.width }}><span>{m.label}</span></div>)}
-              {map.days.map(d => <div key={d.x} className="day" style={{ left: d.x }}>{d.label}</div>)}
-              {map.breaks.map(b => <div key={b.x} className="break" style={{ left: b.x, height: map.height - 24 }}><span>隔 {b.days} 天</span></div>)}
+              {map.days.map(d => <div key={d.x} className="day" style={{ left: d.x }}>{d.label}</div>)}</div></div>
+            <div className="canvas" style={{ width: map.width, height: map.height, marginTop: -HEAD * scale, transform: `scale(${scale})` }}>
+              {map.breaks.map(b => <div key={b.x} className="break" style={{ left: b.x, height: map.height - 24 }}><span>间隔 {b.days} 天</span></div>)}
               {routes.map(r => <section key={r.id} className={`region ${r.colour}`} style={{ left: r.region!.x, top: r.region!.y, width: r.region!.width, height: r.region!.height }}><h3 title={r.about}>{r.title}</h3></section>)}
               {map.frames.map(f => <div key={`${f.x}|${f.y}`} className="frame" style={{ left: f.x, top: f.y, width: f.width, height: f.height }}><span title={f.title} style={{ maxWidth: f.width - 16 }}>{f.title}</span></div>)}
               <svg width={map.width} height={map.height} aria-hidden="true">
@@ -123,12 +147,13 @@ export function Tree({ tree, mode, chosen, onChoose, hideDropped }: { tree: Tree
               {map.cards.map(({ card, x, y }) => <Box key={card.id} c={card} x={x} y={y} by={by} mode={mode} chosen={chosen === card.id} dim={line !== null && !line.has(card.id)} onChoose={() => onChoose(chosen === card.id ? null : card.id)} />)}
             </div>
           </div>
+          </div>
         </div>
         {chosen && by.has(chosen) && <Detail c={by.get(chosen)!} by={by} onChoose={pick} onClose={() => onChoose(null)} />}
       </div>
-      <ul className="legend key"><li><svg width="34" height="10"><path className="edge main" d="M0 5H34" /></svg>主线：通向现在不搜索最强的模型</li><li><svg width="34" height="10"><path className="edge weights" d="M0 5H34" /></svg>继承权重</li>
-        <li><svg width="34" height="10"><path className="edge teacher" d="M0 5H34" /></svg>从零训练，学习那个模型（带搜索）标出的着法</li><li><b className="cross">✕</b> 淘汰</li><li><b>?</b> 没有评测</li><li><span className="sample" />同一组对照，只画一条线连到整组</li></ul>
-      <p className="muted">共 {count(tree.cards.reduce((n, c) => n + 1 + c.also.length, 0))} 个模型，同一次训练的检查点、学习率和随机种子放在一张卡里。只画有记录的继承关系。把鼠标放在卡片上看完整名字，点击看详情。不同日期的评测之间，Elo 可能相差几十分；淘汰与否看相同开局上的胜率。</p>
+      <ul className="legend key"><li><svg width="34" height="10"><path className="edge main" d="M0 5H34" /></svg>主干：当前无搜索最优模型的谱系</li><li><svg width="34" height="10"><path className="edge weights" d="M0 5H34" /></svg>权重继承</li>
+        <li><svg width="34" height="10"><path className="edge teacher" d="M0 5H34" /></svg>知识蒸馏（随机初始化）</li><li><b className="cross">✕</b> 已淘汰</li><li><b>?</b> 未评测</li><li><span className="sample" />同组对照实验</li></ul>
+      <p className="muted">共 {count(tree.cards.reduce((n, c) => n + 1 + c.also.length, 0))} 个模型；同一训练的检查点、学习率与随机种子变体合并为一张卡片。仅展示有记录的继承关系。淘汰判定依据相同开局下的胜率差；不同批次评测的 Elo 可能存在数十分的系统偏差。</p>
     </div>
   )
 }

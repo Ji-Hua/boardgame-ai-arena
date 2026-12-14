@@ -19,7 +19,7 @@ from .. import db as database, networks, rating
 from ..paths import DATABASE, IMPORTS, OLD
 from ..record import Recorder
 from . import origins, read
-from .cards import CARDS, HIDDEN
+from .cards import CARDS, EXPERIMENTS, HIDDEN
 
 OLD_API = 'http://192.168.68.102:8790/api/v1'
 ACCEPTANCE = ('gate-v4-d2d3', 'calib-v1')
@@ -83,7 +83,7 @@ class Sync:
                 continue
             found = re.search(r'/experiments/([^/]+)', path)
             experiment = self.record.experiment(found[1], source='early') if found else \
-                self.record.experiment('early-dqn', 'Early DQN runs', source='early')
+                self.record.experiment('early-dqn', source='early')
             created = read.timestamp(run['created_at']) or read.timestamp(run['modified_at'])
             self.record.run(run['run_id'], experiment_id=experiment, name=run.get('run_name') or run['run_id'], kind='training',
                             status=OLD_STATUS[run['status']], created=created, finished=read.timestamp(run['modified_at']),
@@ -136,8 +136,8 @@ class Sync:
 
     def side(self):
         """The capacity study and the big-network experiments -> {the name their files use: SHA-256}."""
-        self.record.experiment(read.STUDY, 'Capacity study', 'Does a larger network help without search?', 'side')
-        self.record.experiment(read.BIG, 'Big networks', 'How far do larger networks and more search-labelled games lift play without search?', 'side')
+        self.record.experiment(read.STUDY, source='side')
+        self.record.experiment(read.BIG, source='side')
         names = dict(read.KNOWN)
         # The final weights come before '-best', so that where both are one file the plain name is the main one.
         for w in sorted(read.load(self.imports / 'side-weights.json'), key=lambda w: (w['file'].removesuffix('.pt').removesuffix('-best'), w['file'].endswith('-best.pt'))):
@@ -241,20 +241,22 @@ class Sync:
                 self.record.progress(run['id'], done=r['completed_blocks'], total=r['expected_blocks'], unit='openings', updated=report.stat().st_mtime)
 
     def cards(self):
-        """What the reports say about the old models, once; later changes belong to the website."""
+        """What the reports say about the old models. A card that somebody has edited on the website stays as it is."""
         names = {r['name']: r['sha256'] for r in self.db.execute('SELECT name, sha256 FROM models ORDER BY trained')}
         for card in map(dict, CARDS):
             model, run, also, greedy = (card.pop(k, None) for k in ('model', 'run', 'also', 'greedy'))
             id = names.get(model) if model else (self.db.execute('SELECT id FROM runs WHERE name = ?', (run,)).fetchone() or [None])[0]
-            if id is None or self.record.has('cards', 'id', id):
+            if id is None:
                 continue
-            self.record.card(id, **card)
+            self.record.card(id, **dict.fromkeys(('title', 'route', 'comparison', 'note', 'mark', 'fate')) | card)
             for name, sha in names.items():
                 if sha != id and any(fnmatchcase(name, pattern) for pattern in also or ()):
                     self.db.execute('UPDATE models SET card = ? WHERE sha256 = ?', (id, sha))
             if greedy:
                 value, before = greedy
                 self.record.test(id, 'games against Greedy', {'greedy': (value / 100, before / 100 if before is not None else None)})
+        for id, texts in EXPERIMENTS.items():
+            self.record.describe_experiment(id, *texts)
         for row in self.db.execute('SELECT sha256, name FROM models').fetchall():
             if any(fnmatchcase(row['name'], pattern) for pattern in HIDDEN):
                 self.record.card(row['sha256'], hidden=1)
@@ -290,7 +292,7 @@ class Sync:
             book, openings = self.record.book(gate or folder.name, 'acceptance' if gate in ACCEPTANCE else 'retired', self.openings(m['book']))
             run = self.db.execute('SELECT name, experiment_id, finished FROM runs WHERE id = ?', (folder.name,)).fetchone()
             experiment = run['experiment_id'] if run else self.record.experiment(folder.name, source='early') if (self.old / 'experiments' / folder.name).is_dir() \
-                else self.record.experiment('early-arena', 'Early arena matrices', source='early')
+                else self.record.experiment('early-arena', source='early')
             self.record.evaluation(folder.name, run_id=folder.name if run else None, experiment_id=experiment, title=run['name'] if run else folder.name, book_id=book,
                                    finished=run['finished'] if run else (folder / 'report.json').stat().st_mtime, source='arena',
                                    conditions=json.dumps(dict(gate=gate, pairs=m['pairs'], max_plies=m.get('max_plies'), versions=m.get('versions'),

@@ -15,9 +15,9 @@ function Frame() {
   return (
     <>
       <nav className="site" aria-label="主导航">
-        <NavLink to="/" end>首页</NavLink><NavLink to="/experiments">实验</NavLink><NavLink to="/models">模型</NavLink>
+        <Link className="brand" to="/">QUORIDOR<i>LAB</i></Link><NavLink to="/" end>首页</NavLink><NavLink to="/experiments">实验</NavLink><NavLink to="/models">模型</NavLink>
         <a href={`${OLD}/matches`} target="_blank" rel="noreferrer">复盘（旧站）</a><a href={`${OLD}/play`} target="_blank" rel="noreferrer">对战（旧站）</a>
-        <span className={busy ? 'busy on' : 'busy'} role="status">{busy ? '正在读取…' : ''}</span>
+        <span className={busy ? 'busy on' : 'busy'} role="status">{busy ? '加载中…' : ''}</span>
       </nav>
       <Outlet />
     </>
@@ -28,15 +28,15 @@ function Problem() {
   const error = useRouteError()
   const missing = (error instanceof ApiError || isRouteErrorResponse(error)) && error.status === 404
   return (
-    <main><h1>{missing ? '没有找到这一页' : '没能读取数据'}</h1>
-      <p>{missing ? '地址可能写错了，或者这条记录还没有同步过来。' : `服务没有正常回答：${error instanceof Error ? error.message : '原因未知'}。刷新页面再试一次。`}</p>
-      <p><Link to="/">回到首页</Link></p></main>
+    <main><h1>{missing ? '页面不存在' : '数据读取失败'}</h1>
+      <p>{missing ? '地址有误，或该记录尚未同步。' : `服务响应异常：${error instanceof Error ? error.message : '原因未知'}。请刷新重试。`}</p>
+      <p><Link to="/">返回首页</Link></p></main>
   )
 }
 
 /** Every page is a module with a `loader` (its data) and a `Component`; the address holds all of its state. */
 export const routes: RouteObject[] = [{
-  element: <Frame />, errorElement: <Problem />, hydrateFallbackElement: <p className="first">正在读取…</p>,
+  element: <Frame />, errorElement: <Problem />, hydrateFallbackElement: <p className="first">加载中…</p>,
   children: [{
     errorElement: <Problem />,
     children: [

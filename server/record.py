@@ -48,7 +48,11 @@ class Recorder:
         if set(changes) - allowed:
             raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
         for column, value in changes.items():
-            self.db.execute(f'UPDATE experiments SET {column} = ? WHERE id = ?', (value, id))
+            self.db.execute(f'UPDATE experiments SET {column} = ?, edited = 1 WHERE id = ?', (value, id))
+
+    def describe_experiment(self, id, title, question=None, conclusion=None):
+        """The texts of the import. Never changes an experiment that a person has edited."""
+        self.db.execute('UPDATE experiments SET title = ?, question = ?, conclusion = ? WHERE id = ? AND NOT edited', (title, question, conclusion, id))
 
     def run(self, id, **row):
         """Add a run, or bring an existing one up to date (status, times, error)."""
@@ -95,14 +99,15 @@ class Recorder:
         self._replace('timings', ['network', 'search', 'simulations'], network=network, search=search or '', simulations=simulations or 0, ms=ms, setup=setup)
 
     def card(self, id, **row):
-        """Never overwrites an existing one: what it says belongs to the person who wrote it."""
-        self._insert('cards', 'ON CONFLICT DO NOTHING', id=id, **row)
+        """The text of the import. Never changes a card that a person has edited."""
+        if not self.db.execute('SELECT 1 FROM cards WHERE id = ? AND edited', (id,)).fetchone():
+            self._replace('cards', ['id'], id=id, **row)
 
     def edit_card(self, id, **changes):
         allowed = {'title', 'route', 'comparison', 'note', 'mark', 'fate', 'hidden'}
         if set(changes) - allowed:
             raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
-        self._replace('cards', ['id'], id=id, **changes)
+        self._replace('cards', ['id'], id=id, edited=1, **changes)
 
     # ---- models and players ------------------------------------------------------------------------------------------
 
