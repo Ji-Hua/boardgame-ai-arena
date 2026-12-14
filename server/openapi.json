@@ -1828,6 +1828,151 @@
     "title": "Machine",
     "type": "object"
    },
+   "Match": {
+    "description": "A game of a person on this website. legal: the person's moves now, empty while the opponent is to move or the game is over.\nbefore: the position before the last move. value: the opponent's own chance to win after its last move. ending None: still going.",
+    "properties": {
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Position"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created": {
+      "title": "Created",
+      "type": "number"
+     },
+     "ending": {
+      "anyOf": [
+       {
+        "enum": [
+         "goal",
+         "resigned",
+         "ply_limit"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ending"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "legal": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Legal",
+      "type": "array"
+     },
+     "moves": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Moves",
+      "type": "array"
+     },
+     "opponent": {
+      "$ref": "#/components/schemas/GamePlayer"
+     },
+     "position": {
+      "$ref": "#/components/schemas/Position"
+     },
+     "seat": {
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Seat",
+      "type": "integer"
+     },
+     "takebacks": {
+      "title": "Takebacks",
+      "type": "integer"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     },
+     "winner": {
+      "title": "Winner",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "opponent",
+     "seat",
+     "moves",
+     "position",
+     "before",
+     "legal",
+     "winner",
+     "ending",
+     "takebacks",
+     "value",
+     "created"
+    ],
+    "title": "Match",
+    "type": "object"
+   },
+   "MatchMove": {
+    "properties": {
+     "move": {
+      "maximum": 208.0,
+      "minimum": 0.0,
+      "title": "Move",
+      "type": "integer"
+     },
+     "ply": {
+      "minimum": 0.0,
+      "title": "Ply",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ply",
+     "move"
+    ],
+    "title": "MatchMove",
+    "type": "object"
+   },
+   "MatchStart": {
+    "properties": {
+     "opponent": {
+      "title": "Opponent",
+      "type": "integer"
+     },
+     "seat": {
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Seat",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "opponent",
+     "seat"
+    ],
+    "title": "MatchStart",
+    "type": "object"
+   },
    "ModelDetail": {
     "properties": {
      "architecture": {
@@ -2242,6 +2387,83 @@
      "models"
     ],
     "title": "NetworkUse",
+    "type": "object"
+   },
+   "Opponent": {
+    "description": "A recorded player that a person can play against; it answers as it plays in the evaluations. elo: None without rated games.",
+    "properties": {
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "model",
+       "minimax",
+       "greedy"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "simulations": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simulations"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "model",
+     "search",
+     "simulations",
+     "elo"
+    ],
+    "title": "Opponent",
     "type": "object"
    },
    "Play": {
@@ -5374,6 +5596,271 @@
      }
     },
     "summary": "Model Detail"
+   }
+  },
+  "/api/play": {
+   "post": {
+    "operationId": "start_match_api_play_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MatchStart"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Match"
+   }
+  },
+  "/api/play/opponents": {
+   "get": {
+    "operationId": "opponent_list_api_play_opponents_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Opponent"
+         },
+         "title": "Response Opponent List Api Play Opponents Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Opponent List"
+   }
+  },
+  "/api/play/{match}": {
+   "get": {
+    "operationId": "match_state_api_play__match__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "match",
+      "required": true,
+      "schema": {
+       "title": "Match",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Match State"
+   }
+  },
+  "/api/play/{match}/answer": {
+   "post": {
+    "operationId": "match_answer_api_play__match__answer_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "match",
+      "required": true,
+      "schema": {
+       "title": "Match",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Match Answer"
+   }
+  },
+  "/api/play/{match}/moves": {
+   "post": {
+    "operationId": "match_move_api_play__match__moves_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "match",
+      "required": true,
+      "schema": {
+       "title": "Match",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MatchMove"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Match Move"
+   }
+  },
+  "/api/play/{match}/resign": {
+   "post": {
+    "operationId": "match_resign_api_play__match__resign_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "match",
+      "required": true,
+      "schema": {
+       "title": "Match",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Match Resign"
+   }
+  },
+  "/api/play/{match}/takeback": {
+   "post": {
+    "operationId": "match_take_back_api_play__match__takeback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "match",
+      "required": true,
+      "schema": {
+       "title": "Match",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Match Take Back"
    }
   },
   "/api/players": {

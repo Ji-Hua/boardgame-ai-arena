@@ -65,6 +65,10 @@ and after that has proved itself the result returns to GitHub as one pull reques
   serious one. The page names the loser's biggest mistake and the move after which its chance stayed below one half.
 - The judge is not perfect: against a player that is stronger than it, its verdict is only a hint, and the page says so.
 - Any recorded player can be asked what it thinks of a position. It answers as it plays, with its own network and search.
+- A person can play against any recorded player whose choices can be repeated and whose files are here; it answers with the
+  same code as on the review page, so exactly as it played in the evaluations. A game (`matches`) is stored after every move,
+  so the page can be closed and opened again; a move made on a position that is no longer the newest is refused. Taking back
+  a move is allowed and counted. Games on this page are never rated; they appear with the old site's games under review.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
 ### Where things are
@@ -78,10 +82,10 @@ and after that has proved itself the result returns to GitHub as one pull reques
 | `server/play/` | playing strength: `rules.py` positions and moves by the Rust engine, `nets.py` every network from its file alone, `think.py` what a player thinks of a position, `review.py` the judge, `worker.py` the processes that compute |
 | `server/machine.py` | how busy the training machine is, from the monitoring |
 | `server/rating.py` | everything computed from games: results, ratings, scores per opening |
-| `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer |
+| `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer; `views/matches.py` the games of the play page |
 | `server/app.py` | the web addresses; serves the built website too |
 | `server/legacy/` | everything that knows the old system; removed as a whole after the switch |
-| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go, for the whole or a part of it; `branches.tsx`: branches, their routes and verdicts; `Board.tsx`, `Track.tsx`, `moves.ts`: the board, the charts over the moves of a game and the names of moves |
+| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state. `src/ui/origins.tsx`: the six questions; `layout.ts`: where the boxes and lines of the model tree go, for the whole or a part of it; `branches.tsx`: branches, their routes and verdicts; `Board.tsx`, `Track.tsx`, `moves.ts`: the board (also to play on), the charts over the moves of a game and the names of moves |
 | `deploy/lab/` | the container on Dev, port 8890 |
 
 A changed answer shape: edit `server/shapes.py`, run `python -m server.openapi` and `npm run api-types --workspace web`;
@@ -131,7 +135,7 @@ The final PR follows after a week of use without going back to the old site.
 | 2b | six questions per experiment and run; models as list, tree and scatter plot | | done |
 | 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
 | 3 | review page: games, the judge, what any player thinks | | done |
-| 4 | play (home is done) | old website and its services, with replay and lab | next |
+| 4 | play (home is done) | old website and its services, with replay and lab | play done; removal next |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
 

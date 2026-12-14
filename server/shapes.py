@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 Verdict = Literal['better', 'worse', 'equivalent', 'unclear']  # equivalent: the whole interval is within the margin of server/compare.py
 Set = Literal['daily', 'acceptance', 'retired']  # what a book of openings is for: choosing models, the final test, no longer used
@@ -658,3 +658,41 @@ class Thoughts(BaseModel):
     value: float | None
     moves: list[Candidate]
     rank: int | None
+
+
+class Opponent(BaseModel):
+    """A recorded player that a person can play against; it answers as it plays in the evaluations. elo: None without rated games."""
+    id: int
+    name: str
+    kind: Literal['model', 'minimax', 'greedy']
+    model: str | None
+    search: str | None
+    simulations: int | None
+    elo: float | None
+
+
+class MatchStart(BaseModel):
+    opponent: int
+    seat: Literal[1, 2]  # the person's side; 1 moves first
+
+
+class MatchMove(BaseModel):
+    ply: int = Field(ge=0)  # how many moves the person has seen; a move on an older position is refused
+    move: int = Field(ge=0, le=208)
+
+
+class Match(BaseModel):
+    """A game of a person on this website. legal: the person's moves now, empty while the opponent is to move or the game is over.
+    before: the position before the last move. value: the opponent's own chance to win after its last move. ending None: still going."""
+    id: str
+    opponent: GamePlayer
+    seat: Literal[1, 2]
+    moves: list[int]
+    position: Position
+    before: Position | None
+    legal: list[int]
+    winner: int
+    ending: Literal['goal', 'resigned', 'ply_limit'] | None
+    takebacks: int
+    value: float | None
+    created: float

@@ -9,7 +9,7 @@ from ..play import review, rules
 from ..shapes import Game, GameDetail, GameLine, GameList, GamePlayer, Judge, Link, PlayerLine, Position, Review, Thoughts
 
 PAGE = 30
-PLAYED = 'play-'  # games with a person, kept in the table human_games, have ids with this beginning
+PLAYED = 'play-'  # games with a person, kept in the tables matches and human_games, have ids with this beginning
 
 
 def players(db):
@@ -68,13 +68,21 @@ def _person_game(db, row):
     return who, moves, record['winner'] or 0, 'goal' if rules.winner(rules.states(moves)[-1]) else 'stopped'
 
 
+def _match(db, row):
+    """A game of the play page -> (players, moves, winner, ending)"""
+    from . import matches  # it asks this module how players play
+    return matches.players(db, row), list(row['moves']), row['winner'], row['ending'] or 'stopped'
+
+
 def with_people(db):
-    """Games played on the website, the newest first. Those that were left after a few moves are not worth a line."""
+    """Games played on the website, the newest first: on this one (matches) and on the old one (human_games).
+    Those that were left after a few moves are not worth a line."""
     out, done = [], {tuple(r) for r in db.execute('SELECT game FROM reviews WHERE judge = ?', (review.KEY,))}
-    for row in db.execute('SELECT * FROM human_games ORDER BY created DESC'):
-        who, moves, winner, ending = _person_game(db, row)
+    found = [(row['created'], row, _match) for row in db.execute('SELECT * FROM matches')] + [(row['created'], row, _person_game) for row in db.execute('SELECT * FROM human_games')]
+    for created, row, read in sorted(found, key=lambda f: -f[0]):
+        who, moves, winner, ending = read(db, row)
         if len(moves) >= 10:
-            out.append(GameLine(id=PLAYED + row['id'], players=who, winner=winner, ending=ending, plies=len(moves), opening=None, evaluation=None, played=row['created'], outcome=None,
+            out.append(GameLine(id=PLAYED + row['id'], players=who, winner=winner, ending=ending, plies=len(moves), opening=None, evaluation=None, played=created, outcome=None,
                                 reviewed=(PLAYED + row['id'],) in done, worst=None))
     return GameList(games=out, total=len(out), counts={}, page=1, pages=1)
 
@@ -82,10 +90,13 @@ def with_people(db):
 def game(db, id):
     """The bare game -> Game or None"""
     if id.startswith(PLAYED):
-        row = db.execute('SELECT * FROM human_games WHERE id = ?', (id.removeprefix(PLAYED),)).fetchone()
+        key = id.removeprefix(PLAYED)
+        row, read = db.execute('SELECT * FROM matches WHERE id = ?', (key,)).fetchone(), _match
+        if row is None:
+            row, read = db.execute('SELECT * FROM human_games WHERE id = ?', (key,)).fetchone(), _person_game
         if row is None:
             return None
-        who, moves, winner, ending = _person_game(db, row)
+        who, moves, winner, ending = read(db, row)
         return Game(id=id, players=who, winner=winner, ending=ending, opening=0, book=None, evaluation=None, played=row['created'], moves=moves)
     row = db.execute('''SELECT g.*, o.moves before, o.number, o.book_id, e.title, e.finished FROM games g JOIN evaluations e ON e.id = g.evaluation_id
                         LEFT JOIN openings o ON o.id = g.opening_id WHERE g.id = ?''', (int(id) if id.isdecimal() else -1,)).fetchone()

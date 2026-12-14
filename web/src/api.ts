@@ -53,6 +53,8 @@ export type Position = S['Position']
 export type Review = S['Review']
 export type Candidate = S['Candidate']
 export type Thoughts = S['Thoughts']
+export type Opponent = S['Opponent']
+export type Match = S['Match']
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
@@ -68,6 +70,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const get = <T,>(path: string, signal?: AbortSignal) => call<T>(path, { signal })
+export const post = <T,>(path: string, body?: unknown) =>
+  call<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 export const patch = <T,>(path: string, body: unknown) =>
   call<T>(path, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 

@@ -30,6 +30,16 @@ def number(kind, x, y):
     return x * 9 + y if kind == 'pawn' else {'horizontal': 81, 'vertical': 145}[kind] + x * 8 + y
 
 
+def of(a):
+    """The number of an engine action."""
+    return number('pawn' if a.kind == 'MovePawn' else a.coordinate_kind.lower(), a.target_x, a.target_y)
+
+
+def legal(state):
+    """The moves the rules allow here, in increasing order."""
+    return sorted(of(a) for a in ENGINE.legal_actions(state))
+
+
 def side(state):
     """1 or 2: whose turn it is."""
     return 1 if state.current_player == Player.P1 else 2

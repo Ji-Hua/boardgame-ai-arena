@@ -150,5 +150,5 @@ def greedy(state):
     i, before, out = rules.side(state) - 1, rules.paths(state), []
     for a in rules.ENGINE.legal_actions(state):
         gain = [x - y for x, y in zip(rules.paths(rules.ENGINE.apply_action(state, a)), before)]
-        out.append((rules.number('pawn' if a.kind == 'MovePawn' else a.coordinate_kind.lower(), a.target_x, a.target_y), float(gain[1 - i] - gain[i])))
+        out.append((rules.of(a), float(gain[1 - i] - gain[i])))
     return ranked(out)
