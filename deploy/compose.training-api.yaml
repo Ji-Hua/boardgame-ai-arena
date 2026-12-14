@@ -1,3 +1,4 @@
+x-rebuild-copy: ${QUORIDOR_LEGACY_OK:?refused, the old services run only from the original repository}
 # P5 Training: compute and evidence only. The gateway publishes the API listener (8792); 8790 redirects
 # to the Dev entry. Platform and Lab are unchanged from P4; the gameplay service moved to Dev.
 services:

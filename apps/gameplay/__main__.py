@@ -30,6 +30,8 @@ def build(env=os.environ):
 
 
 def main():
+    if os.environ.get('QUORIDOR_LEGACY_OK') != '1':
+        raise SystemExit('refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)')
     uvicorn.run(build(), host=os.environ.get('GAMEPLAY_HOST', '127.0.0.1'),
                 port=int(os.environ.get('GAMEPLAY_PORT', '18797')), log_level='info')
 

@@ -2,6 +2,7 @@
 # Foreground supervisor. The caller may detach this whole process with its own
 # log redirection; no production service, catalog, alias, or port is changed.
 set -euo pipefail
+[ "${QUORIDOR_LEGACY_OK:-}" = 1 ] || { echo "refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)" >&2; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ORIGINAL_ROOT="/home/jihua/workspace/boardgame-ai-arena"
 PYTHON="${QUORIDOR_PYTHON:-$ORIGINAL_ROOT/.venv/bin/python}"

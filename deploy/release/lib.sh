@@ -7,6 +7,7 @@
 #   SYNC_COMMAND     run by the controller after each model store refresh (one command line; may contain spaces)
 #   LAB_CATALOG      Lab model catalog path (Training release.env LAB_MODEL_CATALOG); empty keeps the current one
 #   JOBS_IMAGE       GPU Job image (sha256:... of quoridor-train-gpu:<commit>, holds the compiled engine); empty keeps the current one
+[ "${QUORIDOR_LEGACY_OK:-}" = 1 ] || { echo "refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)" >&2; exit 1; }
 B=$(cd "$(dirname "$0")" && pwd)
 . "$B/release.env"
 DEV=jihua@192.168.68.102

@@ -1,3 +1,4 @@
+x-rebuild-copy: ${QUORIDOR_LEGACY_OK:?refused, the old services run only from the original repository}
 # P5 single entry on Dev: SPA gateway and the gameplay service. The research API, Lab and Jobs stay on
 # Training and are reached through its API listener (192.168.68.88:8792). Gameplay reads the read-only
 # mirror of /home/jihua/quoridor-data kept by quoridor-mirror.timer and writes only games/.
