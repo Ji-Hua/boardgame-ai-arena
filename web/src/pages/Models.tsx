@@ -5,7 +5,7 @@ import { t } from '../lang'
 import { how } from '../text'
 import { Compare } from '../ui/Compare'
 import { comparePath, experimentPath, ModelName, MOST, Page, RateBar } from '../ui/parts'
-import { AXES, Scatter, type Axis } from '../ui/Scatter'
+import { AXES, Scatter, type Axis, type Way } from '../ui/Scatter'
 import { MODES, Tree, type Mode } from '../ui/Tree'
 import { Leaders } from './Home'
 
@@ -34,10 +34,11 @@ export function Component() {
   const { view, ranking, comparison, tree, points } = useLoaderData() as Awaited<ReturnType<typeof loader>>
   const [params, setParams] = useSearchParams()
   const set = (key: string, value: string | null) => setParams(p => { if (value) p.set(key, value); else p.delete(key); return p }, { replace: true })
-  const mode = MODES.some(m => m[0] === params.get('elo')) ? params.get('elo') as Mode : 'direct', axis = (params.get('x') ?? '') in AXES ? params.get('x') as Axis : 'parameters'
+  const mode = MODES.some(m => m[0] === params.get('elo')) ? params.get('elo') as Mode : 'direct', axis = (params.get('x') ?? '') in AXES ? params.get('x') as Axis : 'order'
+  const way: Way = params.get('elo') === 'all' ? 'all' : mode
   const experiments = [...new Map((tree?.branches ?? []).flatMap(b => b.experiments).map(e => [e.id, e])).values()].reverse() // the newest first
   return (
-    <Page title={t('模型', 'Models')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{VIEWS.map(([id, name]) => <button key={id} aria-pressed={view === id} onClick={() => setParams(p => { const next = new URLSearchParams(id ? { view: id } : {}); for (const key of ['m', 'base']) p.getAll(key).forEach(v => next.append(key, v)); return next })}>{name}</button>)}</div>}>
+    <Page title={t('模型', 'Models')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{VIEWS.map(([id, name]) => <button key={id} aria-pressed={view === id} onClick={() => setParams(p => { const next = new URLSearchParams(id ? { view: id } : {}); for (const key of ['m', 'base', 'model', 'experiment', 'elo', 'route']) p.getAll(key).forEach(v => next.append(key, v)); return next })}>{name}</button>)}</div>}>
       {ranking && view === 'compare' && <Compare c={comparison} ranking={ranking} onChange={(models, base) => setParams(new URL(comparePath(models, base ?? undefined), location.origin).searchParams)} />}
       {ranking && !view && <List ranking={ranking} />}
       {view === 'tree' && tree && <>
@@ -46,7 +47,8 @@ export function Component() {
           <label>{t('实验', 'Experiment')} <select value={params.get('experiment') ?? ''} onChange={e => set('experiment', e.target.value)}><option value="">{t('全部', 'All')}</option>{experiments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
           {params.get('experiment') && <Link to={experimentPath(params.get('experiment')!)}>{t('打开实验', 'Open the experiment')}</Link>}</div>
         <Tree key={params.has('kept') ? 'kept' : 'all'} tree={tree} mode={mode} chosen={params.get('model')} experiment={params.get('experiment')} onChoose={id => set('model', id)} hideDropped={params.has('kept')} /></>}
-      {points && tree && <Scatter data={points} axis={axis} route={params.get('route') ?? ''} routes={tree.routes} onAxis={a => set('x', a === 'parameters' ? null : a)} onRoute={r => set('route', r)} />}
+      {points && tree && <Scatter data={points} tree={tree} axis={axis} way={way} route={params.get('route') ?? ''} chosen={params.get('model')} experiment={params.get('experiment')}
+        onAxis={a => set('x', a === 'order' ? null : a)} onWay={w => set('elo', w === 'direct' ? null : w)} onRoute={r => set('route', r)} onChoose={id => set('model', id)} />}
     </Page>
   )
 }

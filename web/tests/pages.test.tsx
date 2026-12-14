@@ -156,17 +156,26 @@ test('a card is changed from its details', async () => {
   expect(JSON.parse(init!.body as string)).toMatchObject({ title: '卡 b', mark: '转折点', mark_en: 'turning point' })
 })
 
-test('the scatter plot leaves out what a point does not know, and a point opens its model', async () => {
+test('the scatter plot is a slice of the tree: one point a node, lines to where it came from, and the choice shared with the tree', async () => {
   const point = (id: string, extra: object) => ({ model: { id, name: id }, card: id, route: 'big', network: 'ResNet', search: null, simulations: null, elo: 1900, error: 20, parameters: 1e6, positions: null, seconds: null, ms: null, ...extra })
   const points: Points = { points: [point('a', {}), point('b', { parameters: 5e6, positions: 4e5, elo: 2060 }), point('b', { search: 'puct', simulations: 100, parameters: 5e6, positions: 4e5, elo: 2200 })], opponents: [{ name: 'Minimax D2', elo: 1882, ms: 50 }], setup: null }
   const { router } = open('/models?view=points', { tree: family, points })
+  await waitFor(() => expect(document.querySelectorAll('circle')).toHaveLength(2)) // without search, one point a node
+  expect(document.querySelectorAll('svg[role=img] line.edge-line.main')).toHaveLength(1) // b came from a, both on the main line
+  await userEvent.click(screen.getByRole('button', { name: '全部' }))
   await waitFor(() => expect(document.querySelectorAll('circle')).toHaveLength(3))
   await userEvent.selectOptions(screen.getByLabelText('横轴'), 'positions')
   await waitFor(() => expect(document.querySelectorAll('circle')).toHaveLength(2))
-  expect(screen.getByText(/另有 1 个数据点缺少“训练局面数”记录/)).toBeTruthy()
+  expect(screen.getByText(/另有 1 个缺少“训练局面数”记录/)).toBeTruthy()
   expect(router.state.location.search).toContain('x=positions')
-  await userEvent.click(screen.getByLabelText('b，无搜索，Elo 2060'))
-  await waitFor(() => expect(router.state.location.pathname).toBe('/models/b'))
+  await userEvent.click(screen.getByRole('button', { name: '无搜索' }))
+  await userEvent.click(screen.getByLabelText('卡 b（b），无搜索，Elo 2060'))
+  const node = await screen.findByRole('complementary', { name: '节点详情' })
+  expect(node.textContent).toContain('来自 卡 a +160')
+  expect(router.state.location.search).toContain('model=b')
+  await userEvent.click(screen.getByRole('button', { name: '进化树' }))
+  await waitFor(() => expect(router.state.location.search).toContain('view=tree'))
+  expect(router.state.location.search).toContain('model=b')
 })
 
 const branch = (id: string, cards: string[], experiments: string[], extra: Partial<Branch> = {}): Branch => ({ id, title: id, route: 'big', cards, when: 1e9, experiments: experiments.map(e => ({ id: e, name: `实验 ${e}` })), verdict: 'improved', stated: false, decision: 'adopted', decided: false, evidence: [], texts: {}, conclusion: null, ...extra })
