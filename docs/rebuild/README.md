@@ -19,7 +19,8 @@ and after that has proved itself the result returns to GitHub as one pull reques
   path and SHA-256.
 - A *player* is a way of choosing moves (model, search, simulations). The same behaviour is the same player under any name.
 - An identical game between the same players counts once. Win rates carry a 95 % interval computed over openings.
-- Opening books have a purpose: `daily` for choosing between models, `acceptance` for final checks only.
+- Opening books have a purpose: `daily` for choosing between models, `acceptance` for final checks only. The first daily
+  book (the side experiments' 700 generated openings) holds 544 different positions; repeated ones count once.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
 ## Ready to switch when
@@ -52,4 +53,4 @@ python -m server.load             # rebuilds the database, about 25 s
 python -m server.check            # compares it with the old system
 ```
 
-Not imported: 2,400 games of one-off decision rules (listed in `import_notes`). Metrics and curves follow with step 2.
+Not imported: 3,200 games of one-off decision rules (listed in `import_notes`). Metrics and curves follow with step 2.
