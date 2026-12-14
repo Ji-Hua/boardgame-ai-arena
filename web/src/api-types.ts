@@ -1181,6 +1181,16 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * Level
+         * @description A fixed opponent's Elo on the unified ladder: a height line on the roadmap.
+         */
+        Level: {
+            /** Elo */
+            elo: number;
+            /** Name */
+            name: string;
+        };
         /** Line */
         Line: {
             /** Label */
@@ -1642,6 +1652,8 @@ export interface components {
         Roadmap: {
             /** Directions */
             directions: components["schemas"]["MapDirection"][];
+            /** Levels */
+            levels: components["schemas"]["Level"][];
             /** Models */
             models: components["schemas"]["MapModel"][];
             /** Stages */

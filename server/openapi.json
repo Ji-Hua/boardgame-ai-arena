@@ -2352,6 +2352,25 @@
     "title": "Layer",
     "type": "object"
    },
+   "Level": {
+    "description": "A fixed opponent's Elo on the unified ladder: a height line on the roadmap.",
+    "properties": {
+     "elo": {
+      "title": "Elo",
+      "type": "number"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "elo"
+    ],
+    "title": "Level",
+    "type": "object"
+   },
    "Line": {
     "properties": {
      "label": {
@@ -3959,6 +3978,13 @@
       "title": "Directions",
       "type": "array"
      },
+     "levels": {
+      "items": {
+       "$ref": "#/components/schemas/Level"
+      },
+      "title": "Levels",
+      "type": "array"
+     },
      "models": {
       "items": {
        "$ref": "#/components/schemas/MapModel"
@@ -3976,6 +4002,7 @@
     },
     "required": [
      "stages",
+     "levels",
      "models",
      "directions"
     ],

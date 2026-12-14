@@ -146,27 +146,6 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 
 #root:has(.home-map) { max-width: none }
 .home-map { display: flex; gap: 20px; align-items: flex-start; padding-top: 16px; --gold: light-dark(#b8780f, #e0aa3e) }
 .map-column { flex: 1; min-width: 0 }
-.map-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 12.5px; color: var(--soft); margin: 0 0 10px }
-.map-key svg { vertical-align: -3px; margin-right: 6px } .map-key .hint { margin-left: auto }
-.map-area { overflow: auto; max-height: calc(100vh - 130px); cursor: grab; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px }
-.map-area:active { cursor: grabbing }
-.road-map { display: block; user-select: none }
-.road-map .stage rect { fill: color-mix(in srgb, var(--quiet) 6%, transparent) } .road-map .stage:nth-child(even) rect { fill: color-mix(in srgb, var(--quiet) 11%, transparent) }
-.road-map .stage .name { font-size: 13px; font-weight: 600; fill: var(--ink) } .road-map .stage .date { font-size: 12px; fill: var(--soft) }
-.road-map .origin { fill: var(--card); stroke: var(--quiet); stroke-width: 2 }
-.direction { cursor: pointer } .direction .hit { fill: none; stroke: transparent; stroke-width: 18 }
-.direction .line { fill: none; stroke: var(--good); stroke-width: 2.5; stroke-linecap: round; transition: stroke-width .12s }
-.direction.dead .line { stroke: var(--quiet); stroke-width: 1.8; stroke-dasharray: 5 5 } .direction.open .line { stroke: var(--quiet); stroke-width: 1.8; stroke-dasharray: 1 5 }
-.direction .end circle { fill: var(--card); stroke: var(--line); stroke-width: 1.5 } .direction.dead .end path { stroke: var(--bad); stroke-width: 2.2; stroke-linecap: round } .direction .end text { font-size: 13px; fill: var(--soft) }
-.direction:hover .line { stroke-width: 4.5 } .direction.dead:hover .line, .direction.open:hover .line { stroke: var(--soft) } .direction:hover .end circle { stroke: var(--soft) }
-.direction.chosen .line { stroke: var(--mark); stroke-width: 4.5 } .direction.chosen .end circle { stroke: var(--mark); stroke-width: 2.5 } .direction:focus { outline: none }
-.tile { cursor: pointer } .tile > rect.body { fill: var(--card); stroke: var(--line); stroke-width: 1.2; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .08)); transition: stroke .12s }
-.tile .badge { fill: color-mix(in srgb, var(--fam) 14%, var(--card)) } .tile .glyph rect, .tile .glyph circle { fill: var(--fam) } .tile .glyph path { stroke: var(--fam); stroke-width: 2 }
-.tile.mlp { --fam: var(--s2) } .tile.cnn { --fam: var(--s1) } .tile.residual { --fam: var(--s7) } .tile { --fam: var(--quiet) }
-.tile .name { font-size: 13.5px; font-weight: 600; fill: var(--ink) } .tile .elo { font-size: 12px; fill: var(--soft); font-variant-numeric: tabular-nums }
-.tile.replaced > rect.body { fill: color-mix(in srgb, var(--page) 60%, var(--card)) } .tile.replaced .name { fill: var(--soft) }
-.tile.best > rect.body { stroke: var(--gold); stroke-width: 2 } .tile .star { fill: var(--gold); font-size: 13px }
-.tile:hover > rect.body { stroke: var(--soft) } .tile.chosen > rect.body { stroke: var(--mark); stroke-width: 2.5 } .tile:focus { outline: none }
 .sheet { flex: 0 0 620px; max-height: calc(100vh - 100px); overflow: auto; position: sticky; top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 22px 22px; box-shadow: 0 6px 24px rgb(0 0 0 / .06) }
 .sheet header { display: flex; justify-content: space-between; align-items: center }
 .sheet header small { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px }
@@ -194,5 +173,38 @@ button.link { border: 0; background: none; padding: 0; color: var(--link); curso
 .small-chart .s1 { --c: var(--s1) } .small-chart .s2 { --c: var(--s2) }
 .legend-line { display: flex; gap: 14px; font-size: 12px; margin: 2px 0 } .legend-line i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 4px }
 @media (max-width: 1100px) { .home-map { flex-direction: column } .sheet { flex-basis: auto; width: 100%; position: static; max-height: none } .map-area { max-height: none } }
-.map-key .direction { cursor: default } .key-chip i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--fam); margin-right: 6px; vertical-align: -1px }
-.key-chip.mlp { --fam: var(--s2) } .key-chip.cnn { --fam: var(--s1) } .key-chip.residual { --fam: var(--s7) } .key-star { color: var(--gold); font-weight: 400 }
+/* the tree */
+.st0 { --st: #c8955e } .st1 { --st: #e0c95c } .st2 { --st: #5fd38d } .st3 { --st: #4fd6ec }
+.map-key { margin: 0 0 10px; font-size: 12.5px; color: var(--soft) } .map-key p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0 0 4px }
+.map-key svg { vertical-align: -2px; margin-right: 6px } .map-key .hint { margin-left: auto } .map-key small { color: var(--quiet); margin-left: 2px }
+.key-stage { color: var(--ink) } .key-stage i { display: inline-block; width: 20px; height: 5px; border-radius: 3px; background: var(--st); margin-right: 7px; vertical-align: 2px; box-shadow: 0 0 6px var(--st) }
+.map-key .direction.dead .line { stroke: #8f8273; stroke-width: 2; fill: none }
+.key-chip i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: var(--fam); margin-right: 6px; vertical-align: -1px }
+.key-chip.mlp, .tile.mlp { --fam: #f08a50 } .key-chip.cnn, .tile.cnn { --fam: #5aa6f2 } .key-chip.residual, .tile.residual { --fam: #a594f5 } .key-star { color: var(--gold); font-weight: 400 }
+.map-area { overflow: auto; max-height: calc(100vh - 150px); cursor: grab; background: #060a14; border-radius: 14px; box-shadow: 0 10px 40px rgb(0 0 0 / .25), inset 0 0 0 1px rgb(255 255 255 / .04) }
+.map-area:active { cursor: grabbing } .map-area::-webkit-scrollbar { width: 10px; height: 10px } .map-area::-webkit-scrollbar-thumb { background: #243149; border-radius: 5px } .map-area::-webkit-scrollbar-track { background: transparent }
+.road-map { display: block; margin: 0 auto; user-select: none; font-family: inherit }
+.road-map .star-dot { fill: #d4e2ff }
+.road-map .level path { stroke: rgb(255 255 255 / .16); stroke-dasharray: 3 7 } .road-map .level text { font-size: 11.5px; fill: #8796ad; letter-spacing: .02em } .road-map .level .value { fill: #c9d5e6; font-variant-numeric: tabular-nums }
+.road-map .level.top path { stroke: rgb(245 196 81 / .55); stroke-dasharray: 6 5 } .road-map .level.top text { fill: #e9c46a } .road-map .beyond-name { font-size: 11.5px; fill: #e9c46a; opacity: .85; letter-spacing: .04em }
+.road-map .horizon { stroke: #8a6440; stroke-width: 2; filter: url(#glow) } .road-map .roots path { fill: none; stroke: #4c3828; stroke-width: 3; stroke-linecap: round } .road-map .ground-name { font-size: 12px; fill: #a68c72 }
+.road-map .seed { fill: #c8955e; filter: url(#glow) }
+.direction { cursor: pointer } .direction .hit { fill: none; stroke: transparent; stroke-width: 18 } .direction:focus { outline: none }
+.road-map .direction .line { fill: none; stroke: var(--st); stroke-linecap: round; opacity: .92 } .road-map .direction.works .line { filter: url(#glow) }
+.road-map .direction.dead .line, .road-map .direction.open .line { stroke: #6f6559; opacity: .9 }
+.road-map .direction .end circle { fill: #15110e; stroke: #6f6559; stroke-width: 1.5 } .road-map .direction.dead .end path { stroke: #e46a61; stroke-width: 2.2; stroke-linecap: round } .road-map .direction .end text { font-size: 13px; fill: #a99d8f }
+.road-map .direction:hover .line { opacity: 1; stroke: color-mix(in srgb, var(--st) 70%, white) } .road-map .direction.dead:hover .line { stroke: #a89a89 } .road-map .direction:hover .end circle { stroke: #a89a89 }
+.road-map .direction.chosen .line { stroke: #ffffff; opacity: 1; filter: url(#glow) } .road-map .direction.chosen .end circle { stroke: #ffffff; stroke-width: 2.5 }
+.tile { cursor: pointer } .tile:focus { outline: none } .tile .hit { fill: transparent }
+.tile .ring { fill: #0b1322; stroke: var(--st); stroke-width: 2.5; transition: stroke-width .12s } .tile.unrated .ring { stroke-dasharray: 4 3 }
+.tile .glyph rect, .tile .glyph circle { fill: var(--fam, #8796ad) } .tile .glyph path { stroke: var(--fam, #8796ad); stroke-width: 1.8 }
+.tile .name { font-size: 13.5px; font-weight: 600; fill: #e9eff8; paint-order: stroke; stroke: #060a14; stroke-width: 4px; stroke-linejoin: round }
+.tile .elo { font-size: 11.5px; fill: #8fa0b8; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #060a14; stroke-width: 4px; stroke-linejoin: round }
+.tile.replaced .name { fill: #b9c5d6 } .tile.replaced .ring { stroke-opacity: .75 } .tile .star { fill: #f5c451 } .tile.best .ring { stroke: #f5c451; stroke-width: 3 }
+.tile:hover .ring { stroke-width: 4 } .tile:hover .name { fill: #fff }
+.tile.chosen .ring { stroke: #ffffff; stroke-width: 3.5; filter: url(#glow-ring) } .tile.chosen .name { fill: #fff }
+.road-map .grow { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: grow .8s cubic-bezier(.3, .7, .4, 1) var(--d, 0s) forwards }
+.road-map .pop { opacity: 0; transform: scale(.25); animation: pop .5s cubic-bezier(.3, 1.5, .5, 1) var(--d, 0s) forwards }
+.road-map .level { opacity: 0; animation: fade 1s ease var(--d, 0s) forwards }
+@keyframes grow { to { stroke-dashoffset: 0 } } @keyframes pop { to { opacity: 1; transform: none } } @keyframes fade { to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .road-map .grow, .road-map .pop, .road-map .level { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0 } }

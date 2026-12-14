@@ -70,17 +70,42 @@ export function Component() {
   const area = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const down = (e: PointerEvent) => { if (area.current && e.button === 0) drag.current = { x: e.clientX, y: e.clientY, left: area.current.scrollLeft, top: area.current.scrollTop } }
   const move = (e: PointerEvent) => { const d = drag.current; if (d && area.current) { area.current.scrollLeft = d.left - (e.clientX - d.x); area.current.scrollTop = d.top - (e.clientY - d.y) } }
+  const [room, setRoom] = useState(0)
+  useEffect(() => {  // the tree fills the width it has
+    const box = area.current
+    if (!box || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => setRoom(box.clientWidth))
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [])
   const key = chosen === null ? '' : 'model' in chosen ? `m:${chosen.model}` : `d:${chosen.direction}`
   useEffect(() => {  // what is chosen comes into view
     const box = area.current, it = box?.querySelector('[aria-pressed="true"]')
     if (!box || !it || !it.getBoundingClientRect) return
     const a = box.getBoundingClientRect(), b = it.getBoundingClientRect()
     if (b.left < a.left || b.right > a.right) box.scrollLeft += b.left - a.left - (a.width - b.width) / 2
+    if (b.top < a.top || b.bottom > a.bottom) box.scrollTop += b.top - a.top - (a.height - b.height) / 2
   }, [key])
+  useEffect(() => {  // opened with nothing chosen: start at the ground and rise with the tree as it grows
+    const box = area.current
+    if (!box || chosen !== null || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return
+    const from = (box.scrollTop = box.scrollHeight), begin = performance.now(), length = map.directions.length * 110 + 700
+    let frame = 0, held = false
+    const hold = () => { held = true }
+    const step = (now: number) => {
+      if (held) return
+      const k = Math.min(1, (now - begin) / length)
+      box.scrollTop = from * (1 - k * k * (3 - 2 * k))
+      if (k < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    box.addEventListener('wheel', hold); box.addEventListener('pointerdown', hold)
+    return () => { cancelAnimationFrame(frame); box.removeEventListener('wheel', hold); box.removeEventListener('pointerdown', hold) }
+  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <main className="home-map">
-      <div className="map-column"><MapKey />
-      <div className="map-area" ref={area} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerLeave={() => { drag.current = null }}><RoadMap map={map} chosen={chosen} onChoose={choose} /></div></div>
+      <div className="map-column"><MapKey map={map} />
+      <div className="map-area" ref={area} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerLeave={() => { drag.current = null }}><RoadMap map={map} chosen={chosen} onChoose={choose} room={room} /></div></div>
       {sheet && <SheetPanel sheet={sheet} choose={choose} />}
     </main>
   )
