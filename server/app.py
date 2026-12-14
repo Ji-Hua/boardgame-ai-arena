@@ -19,8 +19,8 @@ from .lang import LANG, localize
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, RunDetail, RunLine, Series, Status, Thoughts, Tree
-from .views import comparison, experiments, games, matches, models, runs, tree
+from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, Roadmap, RunDetail, RunLine, Series, Status, Thoughts, Tree
+from .views import comparison, experiments, games, matches, models, roadmap, runs, tree
 
 log = logging.getLogger('lab')
 WEB = Path(__file__).resolve().parents[1] / 'web/dist'
@@ -101,6 +101,10 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/models')
     def model_ranking(db=Depends(read)) -> Ranking:
         return models.ranking(db)
+
+    @app.get('/api/roadmap')
+    def model_roadmap(db=Depends(read)) -> Roadmap:
+        return roadmap.roadmap_view(db)
 
     @app.get('/api/tree')
     def model_tree(db=Depends(read)) -> Tree:

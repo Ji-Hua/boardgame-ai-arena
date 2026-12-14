@@ -741,3 +741,63 @@ class Match(BaseModel):
     takebacks: int
     value: float | None
     created: float
+
+
+class Bar(BaseModel):
+    """One measured value of a chart, with its interval where it has one."""
+    label: str
+    group: str | None = None         # bars of the same label side by side, one for each group
+    note: str | None = None
+    value: float
+    low: float | None = None
+    high: float | None = None
+    wins: float | None = None
+    games: int | None = None
+    detail: str | None = None
+    link: Link | None = None         # the run or model it was measured on
+
+
+class Line(BaseModel):
+    label: str
+    points: list[list[float]]        # [x, value]
+    link: Link | None = None
+
+
+class Chart(BaseModel):
+    """A small chart that answers one question."""
+    title: str
+    unit: Literal['rate', 'elo', 'ms', 'count']
+    bars: list[Bar]
+    lines: list[Line]
+    reference: float | None = None   # a line to read against, such as 50 %
+    marks: list[Bar] = []            # fixed values drawn as lines, such as the rating of Random
+    axis: str | None = None          # what the x of the lines counts
+    source: str
+
+
+class Fact(BaseModel):
+    label: str
+    value: str
+
+
+class RoadModel(BaseModel):
+    """A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced."""
+    model: Link
+    against: Link | None
+    charts: list[Chart]
+    facts: list[Fact]
+
+
+class RoadNode(BaseModel):
+    """One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it."""
+    id: str
+    parent: str | None
+    title: str
+    verdict: Literal['dead', 'works', 'stub']
+    conclusion: str
+    charts: list[Chart]
+    models: list[RoadModel]
+
+
+class Roadmap(BaseModel):
+    nodes: list[RoadNode]

@@ -20,7 +20,7 @@ test('the English page says the same in English and asks the service for English
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/play/m1'] })} />)
   await screen.findByRole('heading', { name: 'You resigned' })
   expect(screen.getByRole('button', { name: '切换到中文' }).textContent).toBe('中文')
-  expect([...document.querySelectorAll('nav.site a')].map(a => a.textContent)).toEqual(['QUORIDORLAB', 'Home', 'Experiments', 'Models', 'Review', 'Play'])
+  expect([...document.querySelectorAll('nav.site a')].map(a => a.textContent)).toEqual(['QUORIDORLAB', 'Home', 'Roadmap', 'Experiments', 'Models', 'Review', 'Play'])
   expect(document.body.textContent!.replace('中文', '')).not.toMatch(/[\u4e00-\u9fa5]/)  // only the switch back is in Chinese
   expect(headers).toEqual(['en'])
   expect(document.documentElement.lang).toBe('en')

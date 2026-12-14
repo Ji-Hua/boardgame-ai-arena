@@ -1,6 +1,112 @@
 {
  "components": {
   "schemas": {
+   "Bar": {
+    "description": "One measured value of a chart, with its interval where it has one.",
+    "properties": {
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "games": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Games"
+     },
+     "group": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Group"
+     },
+     "high": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "low": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     },
+     "wins": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wins"
+     }
+    },
+    "required": [
+     "label",
+     "value"
+    ],
+    "title": "Bar",
+    "type": "object"
+   },
    "Branch": {
     "description": "One question of the model tree: the cards of a controlled comparison, or a card that stands alone.",
     "properties": {
@@ -417,6 +523,82 @@
      "what"
     ],
     "title": "Changed",
+    "type": "object"
+   },
+   "Chart": {
+    "description": "A small chart that answers one question.",
+    "properties": {
+     "axis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Axis"
+     },
+     "bars": {
+      "items": {
+       "$ref": "#/components/schemas/Bar"
+      },
+      "title": "Bars",
+      "type": "array"
+     },
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/Line"
+      },
+      "title": "Lines",
+      "type": "array"
+     },
+     "marks": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Bar"
+      },
+      "title": "Marks",
+      "type": "array"
+     },
+     "reference": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "unit": {
+      "enum": [
+       "rate",
+       "elo",
+       "ms",
+       "count"
+      ],
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "unit",
+     "bars",
+     "lines",
+     "source"
+    ],
+    "title": "Chart",
     "type": "object"
    },
    "Comparison": {
@@ -1424,6 +1606,24 @@
     "title": "ExperimentRun",
     "type": "object"
    },
+   "Fact": {
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "value"
+    ],
+    "title": "Fact",
+    "type": "object"
+   },
    "FixedPoint": {
     "properties": {
      "elo": {
@@ -2027,6 +2227,40 @@
      "parameters"
     ],
     "title": "Layer",
+    "type": "object"
+   },
+   "Line": {
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "points": {
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "title": "Points",
+      "type": "array"
+     }
+    },
+    "required": [
+     "label",
+     "points"
+    ],
+    "title": "Line",
     "type": "object"
    },
    "Link": {
@@ -3451,6 +3685,124 @@
      "defeat"
     ],
     "title": "Review",
+    "type": "object"
+   },
+   "RoadModel": {
+    "description": "A model that stands for a node: how strong, fast and big it is and how it was trained, against the model it replaced.",
+    "properties": {
+     "against": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "charts": {
+      "items": {
+       "$ref": "#/components/schemas/Chart"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "facts": {
+      "items": {
+       "$ref": "#/components/schemas/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+     },
+     "model": {
+      "$ref": "#/components/schemas/Link"
+     }
+    },
+    "required": [
+     "model",
+     "against",
+     "charts",
+     "facts"
+    ],
+    "title": "RoadModel",
+    "type": "object"
+   },
+   "RoadNode": {
+    "description": "One step of the roadmap: a line of work or a change tried on it, its conclusion and the evidence for it.",
+    "properties": {
+     "charts": {
+      "items": {
+       "$ref": "#/components/schemas/Chart"
+      },
+      "title": "Charts",
+      "type": "array"
+     },
+     "conclusion": {
+      "title": "Conclusion",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/RoadModel"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "verdict": {
+      "enum": [
+       "dead",
+       "works",
+       "stub"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "parent",
+     "title",
+     "verdict",
+     "conclusion",
+     "charts",
+     "models"
+    ],
+    "title": "RoadNode",
+    "type": "object"
+   },
+   "Roadmap": {
+    "properties": {
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/RoadNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "nodes"
+    ],
+    "title": "Roadmap",
     "type": "object"
    },
    "Route": {
@@ -6206,6 +6558,24 @@
      }
     },
     "summary": "Model Points"
+   }
+  },
+  "/api/roadmap": {
+   "get": {
+    "operationId": "model_roadmap_api_roadmap_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Roadmap"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Model Roadmap"
    }
   },
   "/api/runs": {
