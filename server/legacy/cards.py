@@ -97,12 +97,12 @@ CARDS = [
     dict(model='capacity res6x64', title='ResNet 6×64', route='big', comparison=SIZE, note='6 个残差块，64 通道，无全局池化。'),
     dict(model='capacity res6x64-pool', title='ResNet 6×64 + 全局池化', route='big', comparison=SIZE, note='增加全局池化，使每个位置可获取全盘信息。'),
     dict(model='capacity res10x96-pool', title='ResNet 10×96', route='big', comparison=SIZE, note='10 个残差块，96 通道，含全局池化。'),
-    dict(model='capacity res15x128-pool', title='ResNet 15×128', route='big', comparison=SIZE, note='相同数据下强于 518e，首次证明网络容量有效。数据集 N1 由其对弈生成。'),
+    dict(model='capacity res15x128-pool', title='ResNet 15×128', route='big', comparison=SIZE, note='相同数据下强于 518e，首次证明网络容量有效；但增益受随机种子影响：三次训练对 D2 胜率约 55%–61%，518e 约 51%。数据集 N1 由其对弈生成。'),
     dict(model='w1a-cos', title='仅策略头', route='big', comparison=METHOD, note='学习率余弦退火，权重取 EMA。'),
     dict(model='w1b-val-best', title='策略 + 价值联合训练', route='big', comparison=METHOD, note='联合训练价值头，策略强度未受影响。'),
     dict(model='w1c-all-best', title='全部 5 轮历史数据', route='big', comparison=METHOD, note='数据量增至 2.2 倍，但早期教师较弱，性能下降。'),
     dict(model='w1d-hard', title='困难局面过采样', route='big', comparison=METHOD, note='对搜索修正动作的局面提高采样概率。与基准方案无显著差异。数据集 N2 由其对弈生成。'),
-    dict(model='w2s1', title='基准方案复现', route='big', comparison=METHOD, also=['w2s2*'], note='恒定学习率、无 EMA 的对照，两个随机种子。'),
+    dict(model='w2s1', title='基准方案复现', route='big', comparison=METHOD, also=['w2s2*'], note='ResNet 15×128 以另外两个随机种子重新训练（恒定学习率、无 EMA），用于估计随机种子的影响。'),
     dict(model='w3a', title='N1 · ResNet 15×128', route='big', comparison=N1, also=['w3a2*'], note='由 518e + PUCT 400 标注大网络的对局。单步提升约 70 Elo，两个随机种子结论一致。'),
     dict(model='w3small', title='N1 · 518e 结构', route='big', comparison=N1, note='相同数据，网络规模与 518e 相同。'),
     dict(model='w3res6', title='N1 · ResNet 6×64', route='big', comparison=N1, note='相同数据，6 个残差块。'),
@@ -122,7 +122,7 @@ HIDDEN = ['smoke-*', 'restart-d_*', 'ui-smoke_*', 'p6-live-check_*', 'lifecycle_
 # experiment -> title, question, conclusion
 EXPERIMENTS = {
     'bignet-20261213': ('大规模残差网络', '扩大网络容量并增加搜索标注数据，可将无搜索强度提升到什么程度？', '主要增益来自较强网络生成、经搜索标注的新数据；数据量不变时，继续扩大网络无额外提升。'),
-    'capacity-20261213': ('网络容量研究', '在相同数据下，扩大网络能否提升无搜索强度？', 'ResNet 15×128 显著强于 518e；相同结构随机初始化即可达到 518e 的强度。'),
+    'capacity-20261213': ('网络容量研究', '在相同数据下，扩大网络能否提升无搜索强度？', '扩大网络有增益，但幅度受随机种子影响：ResNet 15×128 的三次训练对 D2 胜率约 55%–61%，518e 约 51%。518e 的结构随机初始化即可达到相同强度。'),
     'alphazero-lite-r3': ('最短路价值头与搜索蒸馏', '可靠的价值头与搜索蒸馏能否使无搜索网络达到 Minimax D2 的强度？', '最短路特征使搜索首次产生显著增益；四轮蒸馏后，无搜索强度与 D2 持平。'),
     'calibration': ('Elo 标定', '各模型与 Minimax 在统一标尺下的强度如何？', None),
     'alphazero-lite-r2': ('价值头容量与数据量', '搜索无增益是否源于价值头容量或训练数据不足？', '4 倍训练数据与更大的价值头均未改善搜索增益，瓶颈在于网络缺少距离信息。'),
