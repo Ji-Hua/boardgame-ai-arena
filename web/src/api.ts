@@ -1,0 +1,42 @@
+import type { components } from './api-types'
+
+/** The shapes the service answers with. Generated: change server/shapes.py, never these. */
+type S = components['schemas']
+export type Rate = S['Rate']
+export type Strength = S['Strength']
+export type Difference = S['Difference']
+export type Change = S['Change']
+export type ModelLine = S['ModelLine']
+export type RankedPlayer = S['RankedPlayer']
+export type Ranking = S['Ranking']
+export type ModelDetail = S['ModelDetail']
+export type TrainedModel = S['TrainedModel']
+export type ExperimentLine = S['ExperimentLine']
+export type ExperimentDetail = S['ExperimentDetail']
+export type ExperimentEdit = S['ExperimentEdit']
+export type ExperimentRun = S['ExperimentRun']
+export type RunLine = S['RunLine']
+export type RunDetail = S['RunDetail']
+export type ResultLine = S['ResultLine']
+export type Series = S['Series']
+export type Status = S['Status']
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const answer = await fetch(`/api/${path}`, init)
+  if (!answer.ok) {
+    const detail = await answer.json().then(b => b?.detail, () => null)
+    throw new ApiError(answer.status, typeof detail === 'string' ? detail : answer.statusText)
+  }
+  return answer.json() as Promise<T>
+}
+
+export const get = <T,>(path: string, signal?: AbortSignal) => call<T>(path, { signal })
+export const patch = <T,>(path: string, body: unknown) =>
+  call<T>(path, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const curvesOf = (runs: string[], signal?: AbortSignal) =>
+  get<Record<string, Series[]>>(`curves?${runs.map(r => `run=${encodeURIComponent(r)}`).join('&')}`, signal)

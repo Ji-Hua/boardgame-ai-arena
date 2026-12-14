@@ -1,0 +1,25 @@
+name: quoridor-next
+services:
+  lab:
+    image: quoridor-next:${VERSION:?use release.sh}
+    container_name: quoridor-next
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 3
+    mem_limit: 2g
+    ports: ["8890:8890"]
+    environment:
+      LAB_SYNC_SECONDS: "600"
+      TZ: America/New_York
+    volumes:  # the same paths as on the host, because old records contain them
+      - /home/jihua/quoridor-next-data:/home/jihua/quoridor-next-data
+      - /home/jihua/quoridor-data:/home/jihua/quoridor-data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8890/api/status', timeout=5)"]
+      interval: 60s
+      timeout: 8s
+      start_period: 20s

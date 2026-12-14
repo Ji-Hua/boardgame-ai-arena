@@ -1,0 +1,117 @@
+"""The only code that writes records.
+
+Everything that produces results goes through here: the copy from the old system now, the website's own changes, and
+later the worker on the Training machine. Adding something that is already there changes nothing, so every caller can
+simply repeat itself after an interruption.
+"""
+from __future__ import annotations
+
+import json
+
+SEARCHES = ('puct', 'gumbel')
+
+
+def describe_player(kind, model=None, search=None, simulations=None, depth=None, deterministic=True, **settings):
+    """A way of choosing moves. Only what changes the moves belongs here; leave out names, paths and devices."""
+    if (kind == 'model') != (model is not None) or (search is not None) != (simulations is not None):
+        raise ValueError('a model player needs a model, a search needs its number of simulations')
+    if search is not None and search not in SEARCHES:
+        raise ValueError(f'unknown search {search!r}')
+    return dict(kind=kind, model=model, search=search, simulations=simulations, depth=depth, deterministic=bool(deterministic),
+                settings={k: v for k, v in settings.items() if v not in (None, False)})
+
+
+def player_key(p):
+    return json.dumps({k: p[k] for k in ('kind', 'model', 'search', 'simulations', 'depth', 'settings')}, sort_keys=True)
+
+
+class Recorder:
+    def __init__(self, db):
+        self.db = db
+        self._players = {r['key']: r['id'] for r in db.execute('SELECT key, id FROM players')}
+
+    def _insert(self, table, on_conflict='', **row):
+        return self.db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))}) {on_conflict}", list(row.values()))
+
+    def has(self, table, key, value):
+        return self.db.execute(f'SELECT 1 FROM {table} WHERE {key} = ?', (value,)).fetchone() is not None
+
+    # ---- experiments and runs ----------------------------------------------------------------------------------------
+
+    def experiment(self, id, title=None, question=None, source='lab'):
+        """Never overwrites an existing one: its question and conclusion belong to the person who wrote them."""
+        self._insert('experiments', 'ON CONFLICT DO NOTHING', id=id, title=title or id, question=question, source=source)
+        return id
+
+    def edit_experiment(self, id, **changes):
+        allowed = {'title', 'question', 'conclusion', 'baseline'}
+        if set(changes) - allowed:
+            raise ValueError(f'cannot change {sorted(set(changes) - allowed)}')
+        for column, value in changes.items():
+            self.db.execute(f'UPDATE experiments SET {column} = ? WHERE id = ?', (value, id))
+
+    def run(self, id, **row):
+        """Add a run, or bring an existing one up to date (status, times, error)."""
+        row.setdefault('source', 'lab')
+        updates = ', '.join(f'{k} = excluded.{k}' for k in row)
+        self._insert('runs', f'ON CONFLICT (id) DO UPDATE SET {updates}', id=id, **row)
+        return id
+
+    def curve(self, run, metric, points, axis, part=''):
+        """points: [(x, value)]. New points are added; a point that is already there keeps its value."""
+        if not points:
+            return
+        self._insert('series', 'ON CONFLICT DO NOTHING', run_id=run, part=part, metric=metric, axis=axis)
+        series = self.db.execute('SELECT id FROM series WHERE (run_id, part, metric) = (?, ?, ?)', (run, part, metric)).fetchone()[0]
+        self.db.executemany('INSERT OR IGNORE INTO points VALUES (?, ?, ?)', [(series, x, v) for x, v in points])
+
+    # ---- models and players ------------------------------------------------------------------------------------------
+
+    def model(self, sha256, names, **row):
+        """The file's SHA-256 is the identity; a second name for the same file is only a name."""
+        row.setdefault('source', 'lab')
+        self._insert('models', 'ON CONFLICT DO NOTHING', sha256=sha256, name=names[0], **row)
+        self.db.executemany('INSERT OR IGNORE INTO model_names VALUES (?, ?)', [(sha256, n) for n in names])
+        return sha256
+
+    def player(self, p):
+        key = player_key(p)
+        if key not in self._players:
+            row = dict(p, settings=json.dumps(p['settings'], sort_keys=True), deterministic=int(p['deterministic']))
+            self._players[key] = self._insert('players', key=key, name=self._player_name(p), **row).lastrowid
+        return self._players[key]
+
+    def _player_name(self, p):
+        if p['kind'] == 'model':
+            name = self.db.execute('SELECT name FROM models WHERE sha256 = ?', (p['model'],)).fetchone()[0]
+            if p['search']:
+                name += f" · {p['search'].upper()} {p['simulations']}"
+        else:
+            name = {'minimax': f"Minimax D{p['depth']}", 'greedy': 'Greedy', 'random': 'Random'}[p['kind']]
+        extra = [k if v is True else f'{k}={v.get("type") if isinstance(v, dict) else str(v)[:8]}' for k, v in sorted(p['settings'].items())]
+        return f"{name} ({', '.join(extra)})" if extra else name
+
+    # ---- evaluations ---------------------------------------------------------------------------------------------------
+
+    def book(self, id, purpose, openings):
+        """openings: [dict(number, position, state, moves, seed)] -> {number: opening id}. The same positions in the same
+        order are one book, whatever name they come with."""
+        content = [o['position'] for o in openings]
+        for b in self.db.execute('SELECT id FROM books WHERE size = ?', (len(openings),)).fetchall():
+            rows = self.db.execute('SELECT number, id, position FROM openings WHERE book_id = ? ORDER BY id', (b['id'],)).fetchall()
+            if [r['position'] for r in rows] == content:
+                return b['id'], {r['number']: r['id'] for r in rows}
+        self._insert('books', id=id, purpose=purpose, size=len(openings))
+        return id, {o['number']: self._insert('openings', book_id=id, number=o['number'], position=o['position'], state=json.dumps(o['state'], sort_keys=True),
+                                              moves=o.get('moves'), seed=o.get('seed')).lastrowid for o in openings}
+
+    def evaluation(self, id, **row):
+        row.setdefault('source', 'lab')
+        updates = ', '.join(f'{k} = excluded.{k}' for k in row)
+        self._insert('evaluations', f'ON CONFLICT (id) DO UPDATE SET {updates}', id=id, **row)
+        return id
+
+    def games(self, evaluation, rows):
+        """rows: [(first player, second player, opening id or None, winner 0/1/2, ending, moves as bytes)]."""
+        self.db.executemany('INSERT INTO games (evaluation_id, p1, p2, opening_id, winner, ending, moves) VALUES (?,?,?,?,?,?,?)',
+                            [(evaluation, *r) for r in rows])

@@ -16,16 +16,20 @@ SCALE = 400 / math.log(10)
 PRIOR = 1 / math.log(10) ** 2  # a prior standard deviation of 400 Elo, as in the old ladder
 
 
+def spread(means):
+    """Independent values -> (their mean, half-width of its 95 % interval or None)."""
+    values = np.fromiter(means, float)
+    n, mean = len(values), float(values.mean())
+    if n < 2:
+        return mean, None
+    deviation = float(values.std(ddof=1))
+    # With no variation at all (for example 100 of 100) it says nothing; fall back to the rule of three.
+    return mean, 1.96 * deviation / math.sqrt(n) if deviation else 3 / n
+
+
 def summarize(scores):
     """scores: {opening: [1, 0.5 or 0 for each game]} -> (rate, half-width of the 95 % interval or None)."""
-    means = [sum(v) / len(v) for v in scores.values()]
-    n = len(means)
-    rate = sum(means) / n
-    if n < 2:
-        return rate, None
-    spread = math.sqrt(sum((m - rate) ** 2 for m in means) / (n - 1))
-    # With no variation at all (for example 100 of 100) the spread says nothing; fall back to the rule of three.
-    return rate, 1.96 * spread / math.sqrt(n) if spread else 3 / n
+    return spread([sum(v) / len(v) for v in scores.values()])
 
 
 def fit(pairs, anchor):
@@ -66,14 +70,20 @@ def fit(pairs, anchor):
                 1.96 * math.sqrt(max(cov[i, i] + cov[a, a] - 2 * cov[i, a], 0.0)) * SCALE) for k, i in at.items()}
 
 
+def fixed_opponents(db):
+    """{'D2': player id, 'D3': player id}, the two measuring sticks."""
+    return {f'D{depth}': id for id, depth in
+            db.execute("SELECT id, depth FROM players WHERE kind = 'minimax' AND depth IN (2, 3) AND settings = '{}'")}
+
+
 def compute(db):
-    """Fill games.repeat_of, results and ratings."""
+    """Fill everything that is derived from games: games.repeat_of, results, ratings and opening_scores."""
     db.execute('UPDATE games SET repeat_of = NULL')
     db.execute('''UPDATE games SET repeat_of = d.first FROM (
         SELECT g.id, min(g.id) OVER (PARTITION BY g.p1, g.p2, coalesce(o.position, ''), g.moves) AS first
         FROM games g LEFT JOIN openings o ON o.id = g.opening_id) d WHERE d.id = games.id AND d.first < games.id''')
-    db.execute('DELETE FROM results')
-    db.execute('DELETE FROM ratings')
+    for table in ('results', 'ratings', 'opening_scores'):
+        db.execute(f'DELETE FROM {table}')
     scopes = defaultdict(lambda: defaultdict(list))  # (player, opponent, scope) -> opening -> scores
     query = '''SELECT g.p1, g.p2, g.winner, g.evaluation_id, g.repeat_of, o.position FROM games g
                JOIN openings o ON o.id = g.opening_id WHERE g.p1 != g.p2'''
@@ -82,12 +92,16 @@ def compute(db):
         for scope in (evaluation,) if repeat else (evaluation, 'all'):
             scopes[p1, p2, scope][position].append(score)
             scopes[p2, p1, scope][position].append(1 - score)
+    first = {position: id for position, id in db.execute('SELECT position, min(id) FROM openings GROUP BY position')}
+    fixed = set(fixed_opponents(db).values())
     rows, pairs, totals = [], {}, defaultdict(int)
     for (a, b, scope), openings in scopes.items():
         flat = [s for v in openings.values() for s in v]
         rate, error = summarize(openings)
         rows.append((a, b, scope, len(flat), len(openings), flat.count(1.0), flat.count(0.5), flat.count(0.0), rate, error))
         if scope == 'all':
+            if b in fixed:
+                db.executemany('INSERT INTO opening_scores VALUES (?, ?, ?, ?)', [(a, b, first[k], sum(v) / len(v)) for k, v in openings.items()])
             totals[a] += len(flat)
             if a < b:
                 pairs[a, b] = (sum(flat), len(flat))

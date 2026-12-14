@@ -1,17 +1,14 @@
 import sqlite3
-from pathlib import Path
 
 import pytest
 
-from server import rating
-
-SCHEMA = (Path(rating.__file__).parent / 'schema.sql').read_text()
+from server import db as database, rating
 
 
 @pytest.fixture
 def db():
-    db = sqlite3.connect(':memory:')
-    db.executescript(SCHEMA)
+    db = sqlite3.connect(':memory:', isolation_level=None)
+    database.migrate(db)
     db.execute("INSERT INTO books VALUES ('b', 'daily', 2)")
     for i in (1, 2):
         db.execute("INSERT INTO openings (id, book_id, number, position, state) VALUES (?, 'b', ?, ?, '{}')", (i, i, f'p{i}'))

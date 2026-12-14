@@ -2,6 +2,7 @@
   "name": "quoridor-monorepo",
   "private": true,
   "workspaces": [
+    "web",
     "apps/web",
     "packages/board-ui"
   ],

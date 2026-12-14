@@ -1,0 +1,6 @@
+# The web service. Tests additionally need pytest and httpx.
+fastapi==0.168.0
+numpy==2.5.5
+pydantic==2.14.4
+PyYAML==6.0.4
+uvicorn==0.56.0

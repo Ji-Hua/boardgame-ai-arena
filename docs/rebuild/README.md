@@ -15,20 +15,50 @@ and after that has proved itself the result returns to GitHub as one pull reques
 
 ## Design
 
-- One SQLite database (`server/schema.sql`) is the only record. Weights, training data and logs stay files, referenced by
-  path and SHA-256.
+- One SQLite database is the only record. Weights, training data and logs stay files, referenced by path and SHA-256.
 - A *player* is a way of choosing moves (model, search, simulations). The same behaviour is the same player under any name.
 - An identical game between the same players counts once. Win rates carry a 95 % interval computed over openings.
 - Opening books have a purpose: `daily` for choosing between models, `acceptance` for final checks only. The first daily
   book (the side experiments' 700 generated openings) holds 544 different positions; repeated ones count once.
+- "Better", "worse" or "cannot tell" is decided by one rule (`server/compare.py`) on every page: against the same fixed
+  opponent, opening by opening where that is more precise. A model is compared with its experiment's baseline, or else
+  with the model it started from.
 - One server process and one website with five pages: home, experiments, models, review, play.
+
+### Where things are
+
+| Part | Job |
+|---|---|
+| `server/migrations/` | the tables; numbered files, applied once and never edited afterwards |
+| `server/db.py` | opening the database, migrations, transactions, one snapshot a day (7 kept) |
+| `server/record.py` | the only code that writes records: the import, the website and later the training worker use it |
+| `server/rating.py` | everything computed from games: results, ratings, scores per opening |
+| `server/views/`, `server/shapes.py` | what the pages show, and the exact shape of every answer |
+| `server/app.py` | the web addresses; serves the built website too |
+| `server/legacy/` | everything that knows the old system; removed as a whole after the switch |
+| `web/` | the website. A page is a file in `src/pages/` with a `loader` (its data) and a `Component`; the address holds its state |
+| `deploy/lab/` | the container on Dev, port 8890 |
+
+A changed answer shape: edit `server/shapes.py`, run `python -m server.openapi` and `npm run api-types --workspace web`;
+the website then no longer compiles where it does not fit.
+
+### Release
+
+```sh
+deploy/lab/release.sh             # builds the committed HEAD and starts it; keeps the version before it
+deploy/lab/release.sh 1a2b3c4     # goes back to that version
+```
+
+The old data root is mounted read only. While both systems run, the server copies new jobs, models, curves and games
+from the old one every ten minutes. Results of containers that the old system does not know (`bn-*`) come only with
+`server/legacy/fetch.sh`, by hand.
 
 ## Ready to switch when
 
 1. These questions are each answered on one page: which model is strongest with and without search, and how often does it
    beat D2 and D3; did the last experiment help; where was this game lost; repeat a run with one setting changed.
 2. Pages open within one second, also while Training is fully loaded.
-3. Models, games and runs match the old system, with every difference explained (`python -m server.check`).
+3. Models, games and runs match the old system, with every difference explained (`python -m server.legacy.check`).
 4. Training and evaluation through the new system are as strong as before, within the error.
 
 The final PR follows after a week of use without going back to the old site.
@@ -38,19 +68,25 @@ The final PR follows after a week of use without going back to the old site.
 | Step | New | Then removed here | State |
 |---|---|---|---|
 | 0 | separate copy, database, import | | done |
-| 1 | models page | ladder, models | sketch for the owner |
-| 2 | experiments page with curves | projects, experiments, training, jobs pages | |
-| 3 | review page | replay, lab | |
-| 4 | home and play | old website and its services | |
-| 5 | running jobs and evaluations | old job service, MLflow | |
+| 1 | models page | ladder, models | done |
+| 2 | experiments and runs with curves and settings | projects, experiments, training, arena pages | done |
+| 3 | review page | replay, lab | next |
+| 4 | play (home is done) | old website and its services | |
+| 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
+
+Not carried over: the promotion panel. It was used once, for a drill (`promotions.jsonl`); which model is strongest now
+follows from the results.
+
+For step 5: changes are accepted only from the website's own address, which is enough for text; starting jobs needs a
+fixed list of allowed host names as well.
 
 ## Import
 
 ```sh
-server/legacy_tools/fetch.sh      # snapshots of the old API and the side experiments (reads Training)
-python -m server.load             # rebuilds the database, about 25 s
-python -m server.check            # compares it with the old system
+server/legacy/fetch.sh            # snapshots of the old API and the side experiments (reads Training)
+python -m server.legacy.sync      # adds what is new; 25 s on an empty database, 0.1 s when nothing changed
+python -m server.legacy.check     # compares everything with the old system
 ```
 
-Not imported: 3,200 games of one-off decision rules (listed in `import_notes`). Metrics and curves follow with step 2.
+Not imported: 3,200 games of one-off decision rules (listed in `import_notes`).
