@@ -424,6 +424,89 @@
     "title": "CardEdit",
     "type": "object"
    },
+   "CardFact": {
+    "description": "One model or training a direction tried, as its card in the tree has it.",
+    "properties": {
+     "elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elo"
+     },
+     "fate": {
+      "enum": [
+       "kept",
+       "dropped",
+       "open",
+       "untested"
+      ],
+      "title": "Fate",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "search_elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search Elo"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "model",
+     "run",
+     "fate",
+     "elo",
+     "search",
+     "search_elo"
+    ],
+    "title": "CardFact",
+    "type": "object"
+   },
    "Cell": {
     "description": "difference: to the baseline.",
     "properties": {
@@ -1040,6 +1123,13 @@
         "type": "null"
        }
       ]
+     },
+     "tried": {
+      "items": {
+       "$ref": "#/components/schemas/CardFact"
+      },
+      "title": "Tried",
+      "type": "array"
      }
     },
     "required": [
@@ -1048,6 +1138,7 @@
      "target",
      "facts",
      "charts",
+     "tried",
      "runs"
     ],
     "title": "DirectionDetail",
@@ -2467,7 +2558,7 @@
     "type": "object"
    },
    "MapModel": {
-    "description": "A node of the roadmap. replaced: a direction from it led to a better model.",
+    "description": "A node of the roadmap. replaced: a direction from it led to a better model. title: of its card in the tree.",
     "properties": {
      "elo": {
       "anyOf": [
@@ -2499,6 +2590,28 @@
       "title": "Replaced",
       "type": "boolean"
      },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "search_elo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search Elo"
+     },
      "sha256": {
       "title": "Sha256",
       "type": "string"
@@ -2506,13 +2619,20 @@
      "stage": {
       "title": "Stage",
       "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
      "sha256",
      "name",
+     "title",
      "family",
      "elo",
+     "search",
+     "search_elo",
      "stage",
      "replaced"
     ],

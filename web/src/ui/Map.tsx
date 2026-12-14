@@ -4,7 +4,7 @@ import { t } from '../lang'
 /** Where something is chosen on the map: a model by name or a direction by id. */
 export type Chosen = { model: string } | { direction: string } | null
 
-const TILE = { w: 176, h: 58 }, STEP = { x: 250, y: 84 }, ORIGIN = 14, TOP = 34, END = 13
+const TILE = { w: 214, h: 54 }, STEP = { x: 258, y: 70 }, ORIGIN = 14, TOP = 34, END = 13
 
 /** A small picture of the kind of network: layers for an MLP, a grid for a CNN, a grid with a skip for a residual network. */
 function Glyph({ family, x, y }: { family: string | null; x: number; y: number }) {
@@ -13,26 +13,40 @@ function Glyph({ family, x, y }: { family: string | null; x: number; y: number }
   return <g className="glyph" transform={`translate(${x} ${y})`}><circle cx={13} cy={13} r={9} /></g>
 }
 
+/** The text cut to about the given width: a wide character takes 14 pixels, a narrow one 8. */
+function fit(text: string, room: number) {
+  let used = 0
+  for (let i = 0; i < text.length; i++) {
+    used += text.charCodeAt(i) > 0x2e7f ? 14 : 8
+    if (used > room) return `${text.slice(0, i - 1)}…`
+  }
+  return text
+}
+
 interface Placed { x: number; y: number }
 const columnX = (depth: number) => 80 + (depth - 1) * STEP.x
 
-/** Lays the map out as a tree from the left: one column for each direction taken, one row for each line that ends. */
+/** Lays the map out from the left, one column for each direction taken. The line that goes furthest stays on one row;
+ * directions that led nowhere stack on the rows beside their model, away from that line, and so do other lines. */
 function layout(map: Roadmap) {
   const at = new Map<string, Placed>(), ends = new Map<string, Placed>()
-  let row = 0
   const from = (source: string | null) => map.directions.filter(d => d.source === source)
-  const walk = (key: string, source: string | null, depth: number): number => {
-    const ys: number[] = []
-    for (const d of from(source)) {
-      if (d.target) ys.push(walk(d.target, d.target, depth + 1))
-      else { const y = row++ * STEP.y; ends.set(d.id, { x: (source ? columnX(depth) + TILE.w : ORIGIN * 2) + 70, y: y + TILE.h / 2 }); ys.push(y) }
+  const reach = (name: string): number => 1 + Math.max(0, ...from(name).filter(d => d.target).map(d => reach(d.target!)))
+  const place = (key: string, source: string | null, depth: number, row: number, away: number) => {
+    at.set(key, { x: key ? columnX(depth) : 0, y: row * STEP.y })
+    const next = from(source), main = next.filter(d => d.target).sort((a, b) => reach(b.target!) - reach(a.target!))[0]
+    let side = 0
+    for (const d of next) {
+      if (d === main) continue
+      side += 1
+      if (d.target) place(d.target, d.target, depth + 1, row - away * side, away)
+      else ends.set(d.id, { x: (source ? columnX(depth) + TILE.w : ORIGIN * 2) + 70, y: (row - away * side) * STEP.y + TILE.h / 2 })
     }
-    const y = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : row++ * STEP.y
-    at.set(key, { x: key ? columnX(depth) : 0, y })
-    return y
+    if (main) place(main.target!, main.target, depth + 1, row, away)
   }
-  walk('', null, 0)
-  for (const p of [...at.values(), ...ends.values()]) p.y += TOP
+  place('', null, 0, 0, 1)
+  const top = Math.min(...[...at.values()].map(p => p.y), ...[...ends.values()].map(p => p.y - TILE.h / 2))
+  for (const p of [...at.values(), ...ends.values()]) p.y += TOP - top
   return { at, ends }
 }
 
@@ -45,7 +59,10 @@ export function RoadMap({ map, chosen, onChoose }: { map: Roadmap; chosen: Chose
   const finish = (d: MapDirection) => (d.target ? { x: at.get(d.target)!.x, y: at.get(d.target)!.y + TILE.h / 2 } : { x: ends.get(d.id)!.x - END, y: ends.get(d.id)!.y })
   const isModel = (m: MapModel) => chosen !== null && 'model' in chosen && chosen.model === m.name
   const isDirection = (d: MapDirection) => chosen !== null && 'direction' in chosen && chosen.direction === d.id
-  const stages = map.stages.map((name, i) => { const xs = map.models.filter(m => m.stage === i).map(m => at.get(m.name)!.x); return xs.length ? { name, x0: Math.min(...xs) - 30, x1: Math.max(...xs) + TILE.w + 30 } : null })
+  // a band from the first model of a stage to where the next stage begins
+  const firsts = map.stages.map((_, i) => Math.min(...map.models.filter(m => m.stage === i).map(m => at.get(m.name)!.x)))
+  const stages = map.stages.map((name, i) => { const later = firsts.slice(i + 1).filter(Number.isFinite)
+    return Number.isFinite(firsts[i]) ? { name, x0: firsts[i] - 18, x1: later.length ? Math.min(...later) - 26 : width - 10 } : null })
   return (
     <svg className="road-map" width={width} height={height} role="group" aria-label={t('进化路线图', 'Roadmap')}>
       {stages.map((s, i) => s && <g key={i} className="stage"><rect x={s.x0} y={2} width={s.x1 - s.x0} height={height - 4} rx={10} /><text x={s.x0 + 12} y={20}>{s.name}</text></g>)}
@@ -62,11 +79,12 @@ export function RoadMap({ map, chosen, onChoose }: { map: Roadmap; chosen: Chose
       })}
       {[...at.entries()].filter(([k]) => k).map(([name, p]) => { const m = models.get(name)!
         return (
-          <g key={name} className={`tile${m.replaced ? ' replaced' : ''}${m.elo === best ? ' best' : ''}${isModel(m) ? ' chosen' : ''}`} role="button" tabIndex={0} aria-label={m.name} aria-pressed={isModel(m)}
+          <g key={name} className={`tile${m.replaced ? ' replaced' : ''}${m.elo === best ? ' best' : ''}${isModel(m) ? ' chosen' : ''}`} role="button" tabIndex={0} aria-label={m.title} aria-pressed={isModel(m)}
             transform={`translate(${p.x} ${p.y})`} onClick={() => onChoose(isModel(m) ? null : { model: m.name })} onKeyDown={e => e.key === 'Enter' && onChoose({ model: m.name })}>
             <rect width={TILE.w} height={TILE.h} rx={8} /><Glyph family={m.family} x={10} y={16} />
-            <text className="name" x={46} y={25}>{m.name.length > 17 ? `${m.name.slice(0, 16)}…` : m.name}</text>
-            <text className="elo" x={46} y={43}>{m.elo !== null ? `Elo ${Math.round(m.elo)}` : t('未评分', 'not rated')}</text>
+            <title>{m.name}</title>
+            <text className="name" x={44} y={25}>{fit(m.title, TILE.w - 52)}</text>
+            <text className="elo" x={44} y={43}>{m.elo !== null ? `Elo ${Math.round(m.elo)}` : m.search_elo !== null ? `${m.search} · Elo ${Math.round(m.search_elo)}` : t('未评分', 'not rated')}</text>
           </g>)
       })}
     </svg>

@@ -343,27 +343,30 @@ test('an unknown address and a broken service are told apart', async () => {
 test('the home page is the roadmap: models are tiles, directions the lines between them, and either opens the same panel for all of its kind', async () => {
   const sha = (c: string) => c.repeat(64)
   const map: Roadmap = { stages: ['DQN 强化学习'], models: [
-    { sha256: sha('a'), name: 'mlp_stable', family: 'mlp', elo: 533, stage: 0, replaced: true },
-    { sha256: sha('c'), name: 'cnn_random_2k', family: 'cnn', elo: 656, stage: 0, replaced: false }], directions: [
+    { sha256: sha('a'), name: 'mlp_stable', title: 'MLP 基线', family: 'mlp', elo: 533, search: null, search_elo: null, stage: 0, replaced: true },
+    { sha256: sha('c'), name: 'cnn_random_2k', title: 'CNN · 随机对手', family: 'cnn', elo: 656, search: null, search_elo: null, stage: 0, replaced: false }], directions: [
     { id: 'dqn-mlp', source: null, target: 'mlp_stable', title: 'MLP + DQN', verdict: 'works', summary: '24 次训练' },
     { id: 'mlp-wider', source: 'mlp_stable', target: null, title: '加大 MLP', verdict: 'dead', summary: '没有提高' },
     { id: 'cnn', source: 'mlp_stable', target: 'cnn_random_2k', title: '改用 CNN', verdict: 'works', summary: '6% 升到 65%' }] }
   const bar = (label: string, value: number) => ({ label, value, low: null, high: null, wins: null, games: null, detail: null, note: null, group: null, link: null })
-  const direction: DirectionDetail = { direction: map.directions[1], source: { id: sha('a'), name: 'mlp_stable' }, target: null, facts: [{ label: '训练', value: '3', link: null }],
+  const direction: DirectionDetail = { direction: map.directions[1], source: { id: sha('a'), name: 'MLP 基线' }, target: null, facts: [{ label: '训练', value: '3', link: null }],
     charts: [{ title: '训练结束时对随机策略的胜率', unit: 'rate', bars: [bar('MLP 256×256', 0.05), bar('MLP 512×512', 0)], lines: [], reference: 0.5, marks: [], axis: null, source: '来源：日志' }],
+    tried: [{ title: '结构 B · 六层卷积', model: { id: sha('b'), name: 'B-deep' }, run: null, fate: 'dropped', elo: 1627, search: null, search_elo: null }],
     runs: [{ run: { id: 'r1', name: 'dqn_mlp512x2_1k_001' }, network: 'MLP 512×512', parameters: 519889, games: 1000, wins: 0, checked: 100 }] }
   const sheet: ModelSheet = { model: { id: sha('a'), name: 'mlp_stable' }, summary: 'Elo 533；胜不过 Random。', came: map.directions[0], facts: [{ label: '参数量', value: '19 万', link: null }], charts: [], total: 950,
     games: [{ id: '7', players: [{ id: 1, name: 'mlp_stable', model: sha('a') }, { id: 2, name: 'Minimax D3', model: null }], winner: 2, ending: 'goal', plies: 40, opening: 1, evaluation: null, played: null, outcome: 'loss', reviewed: false, worst: null }] }
   const { router } = open('/', { roadmap: map, 'roadmap/directions/mlp-wider': direction, 'roadmap/models/mlp_stable': sheet })
-  expect((await screen.findByRole('button', { name: 'cnn_random_2k' })).getAttribute('class')).toContain('best')
-  expect(screen.getByRole('button', { name: 'mlp_stable' }).getAttribute('class')).toContain('replaced')
+  expect((await screen.findByRole('button', { name: 'CNN · 随机对手' })).getAttribute('class')).toContain('best')
+  expect(screen.getByRole('button', { name: 'MLP 基线' }).getAttribute('class')).toContain('replaced')
   expect(document.querySelectorAll('.direction.dead .end').length).toBe(1)
   await userEvent.click(screen.getByRole('button', { name: '加大 MLP' }))
   expect(router.state.location.search).toBe('?direction=mlp-wider')
   expect(await screen.findByText('没有提高')).toBeTruthy()
   expect(screen.getByText('✕ 不通')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'dqn_mlp512x2_1k_001' }).getAttribute('href')).toBe('/runs/r1')
-  await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'mlp_stable' }))
+  expect(screen.getByRole('link', { name: '结构 B · 六层卷积' }).getAttribute('href')).toBe(`/models/${'b'.repeat(16)}`)
+  expect(screen.getByText('放弃')).toBeTruthy()
+  await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'MLP 基线' }))
   expect(router.state.location.search).toBe('?model=mlp_stable')
   expect(await screen.findByText('Elo 533；胜不过 Random。')).toBeTruthy()
   expect(screen.getByText('19 万')).toBeTruthy()

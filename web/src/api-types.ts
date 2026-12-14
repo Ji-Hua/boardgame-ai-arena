@@ -615,6 +615,27 @@ export interface components {
             title_en?: string | null;
         };
         /**
+         * CardFact
+         * @description One model or training a direction tried, as its card in the tree has it.
+         */
+        CardFact: {
+            /** Elo */
+            elo: number | null;
+            /**
+             * Fate
+             * @enum {string}
+             */
+            fate: "kept" | "dropped" | "open" | "untested";
+            model: components["schemas"]["Link"] | null;
+            run: components["schemas"]["Link"] | null;
+            /** Search */
+            search: string | null;
+            /** Search Elo */
+            search_elo: number | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * Cell
          * @description difference: to the baseline.
          */
@@ -812,6 +833,8 @@ export interface components {
             runs: components["schemas"]["RunFact"][];
             source: components["schemas"]["Link"] | null;
             target: components["schemas"]["Link"] | null;
+            /** Tried */
+            tried: components["schemas"]["CardFact"][];
         };
         /** Evaluation */
         Evaluation: {
@@ -1220,7 +1243,7 @@ export interface components {
         };
         /**
          * MapModel
-         * @description A node of the roadmap. replaced: a direction from it led to a better model.
+         * @description A node of the roadmap. replaced: a direction from it led to a better model. title: of its card in the tree.
          */
         MapModel: {
             /** Elo */
@@ -1231,10 +1254,16 @@ export interface components {
             name: string;
             /** Replaced */
             replaced: boolean;
+            /** Search */
+            search: string | null;
+            /** Search Elo */
+            search_elo: number | null;
             /** Sha256 */
             sha256: string;
             /** Stage */
             stage: number;
+            /** Title */
+            title: string;
         };
         /**
          * Match

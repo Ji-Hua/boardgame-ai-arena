@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
 import { Link, useLoaderData, useSearchParams, type LoaderFunctionArgs } from 'react-router-dom'
 import { get, type Chart, type DirectionDetail, type Fact, type MapDirection, type ModelSheet, type Roadmap } from '../api'
 import { t } from '../lang'
@@ -17,6 +17,7 @@ export async function loader({ request: { url, signal } }: LoaderFunctionArgs) {
 }
 
 const VERDICT: Record<MapDirection['verdict'], string> = t({ works: '✓ 走通', dead: '✕ 不通', open: '… 未定' }, { works: '✓ worked', dead: '✕ did not work', open: '… open' })
+const FATE: Record<DirectionDetail['tried'][number]['fate'], string> = t({ kept: '保留', dropped: '放弃', open: '待定', untested: '未评测' }, { kept: 'kept', dropped: 'dropped', open: 'open', untested: 'untested' })
 const OUTCOME = t({ win: '胜', draw: '和', loss: '负' }, { win: 'W', draw: 'D', loss: 'L' })
 const pct = (wins: number, games: number) => `${Math.round((wins / games) * 100)}%`
 
@@ -51,11 +52,16 @@ function ModelPanel({ s, choose }: { s: ModelSheet; choose(c: Chosen): void }) {
   )
 }
 
-function DirectionPanel({ d, choose }: { d: DirectionDetail; choose(c: Chosen): void }) {
+function DirectionPanel({ d, choose, nameOf }: { d: DirectionDetail; choose(c: Chosen): void; nameOf(sha: string): string }) {
   return (
     <Sheet kind={t('实验方向', 'Direction')} title={d.direction.title} mark={<span className={`verdict-mark ${d.direction.verdict}`}>{VERDICT[d.direction.verdict]}</span>} summary={d.direction.summary} facts={d.facts} charts={d.charts} onClose={() => choose(null)}>
-      <p className="from">{d.source ? <button className="link" onClick={() => choose({ model: d.source!.name })}>{d.source.name}</button> : t('从零开始', 'From scratch')}{' → '}
-        {d.target ? <button className="link" onClick={() => choose({ model: d.target!.name })}>{d.target.name}</button> : d.direction.verdict === 'dead' ? '✕' : '…'}</p>
+      <p className="from">{d.source ? <button className="link" onClick={() => choose({ model: nameOf(d.source!.id) })}>{d.source.name}</button> : t('从零开始', 'From scratch')}{' → '}
+        {d.target ? <button className="link" onClick={() => choose({ model: nameOf(d.target!.id) })}>{d.target.name}</button> : d.direction.verdict === 'dead' ? '✕' : '…'}</p>
+      {d.tried.length > 0 && <section><h3>{t('尝试', 'Tries')}</h3>
+        <table className="sheet-runs"><thead><tr><th>{t('模型或训练', 'Model or training')}</th><th>{t('结果', 'Outcome')}</th><th className="num">Elo</th><th className="num">{t('搜索 Elo', 'Search Elo')}</th></tr></thead>
+          <tbody>{d.tried.map(c => <tr key={c.title}><td>{c.model ? <Link to={modelPath(c.model.id)} title={c.model.name}>{c.title}</Link> : c.run ? <Link to={runPath(c.run.id)}>{c.title}</Link> : c.title}</td>
+            <td><span className={`fate ${c.fate}`}>{FATE[c.fate]}</span></td><td className="num">{c.elo !== null ? Math.round(c.elo) : '—'}</td>
+            <td className="num" title={c.search ?? undefined}>{c.search_elo !== null ? Math.round(c.search_elo) : '—'}</td></tr>)}</tbody></table></section>}
       {d.runs.length > 0 && <section><h3>{t('训练', 'Trainings')}</h3>
         <table className="sheet-runs"><thead><tr><th>{t('训练', 'Training')}</th><th>{t('网络', 'Network')}</th><th className="num">{t('局数', 'Games')}</th><th className="num">{t('对随机', 'vs Random')}</th></tr></thead>
           <tbody>{d.runs.map(r => <tr key={r.run.id}><td><Link to={runPath(r.run.id)}>{r.run.name}</Link></td><td>{r.network ?? '—'}</td><td className="num">{r.games?.toLocaleString() ?? '—'}</td>
@@ -70,11 +76,21 @@ export function Component() {
   const [params, setParams] = useSearchParams()
   const chosen: Chosen = params.get('model') ? { model: params.get('model')! } : params.get('direction') ? { direction: params.get('direction')! } : null
   const choose = (c: Chosen) => setParams(c === null ? {} : 'model' in c ? { model: c.model } : { direction: c.direction })
+  const area = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const down = (e: PointerEvent) => { if (area.current && e.button === 0) drag.current = { x: e.clientX, y: e.clientY, left: area.current.scrollLeft, top: area.current.scrollTop } }
+  const move = (e: PointerEvent) => { const d = drag.current; if (d && area.current) { area.current.scrollLeft = d.left - (e.clientX - d.x); area.current.scrollTop = d.top - (e.clientY - d.y) } }
+  const key = chosen === null ? '' : 'model' in chosen ? `m:${chosen.model}` : `d:${chosen.direction}`
+  useEffect(() => {  // what is chosen comes into view
+    const box = area.current, it = box?.querySelector('[aria-pressed="true"]')
+    if (!box || !it || !it.getBoundingClientRect) return
+    const a = box.getBoundingClientRect(), b = it.getBoundingClientRect()
+    if (b.left < a.left || b.right > a.right) box.scrollLeft += b.left - a.left - (a.width - b.width) / 2
+  }, [key])
   return (
     <main className="home-map">
-      <div className="map-area"><RoadMap map={map} chosen={chosen} onChoose={choose} /></div>
+      <div className="map-area" ref={area} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerLeave={() => { drag.current = null }}><RoadMap map={map} chosen={chosen} onChoose={choose} /></div>
       {sheet && <ModelPanel s={sheet} choose={choose} />}
-      {detail && <DirectionPanel d={detail} choose={choose} />}
+      {detail && <DirectionPanel d={detail} choose={choose} nameOf={sha => map.models.find(m => m.sha256 === sha)?.name ?? sha} />}
     </main>
   )
 }
