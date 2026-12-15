@@ -318,3 +318,44 @@ The distillation targets carry little learnable signal beyond the teacher's own 
 network's choice in about 10% of positions, often among near-equal visit counts. Offline top-1 proxies have
 saturated, and arena results across rounds rose only 45% → 48% against D2. Goal 1 needs a change in what the
 network can see or compute, not in the loss.
+
+## 2026-12-13 — residual tower trained on its own games: no-search play beats Minimax D2 and D3
+
+Side experiment outside the Job system (Training `~/bignet-20261213`: code, data, games, logs; report `README.md`).
+New CNN variant `tower` (`model.py`): residual blocks with BatchNorm, global pooling in every third block, and a value
+head on the tower that also reads the path features.
+
+| Model `w8big` | |
+|---|---|
+| Network | 20 blocks x 192 channels, 14.86 M parameters, 11 input planes |
+| Platform checkpoint SHA-256 | `6a0cbdea5ed9e81c1c47ef368cb7dd90f96222ec9411001ab70a36f02f2ebdfd` (converted from `models/w8big.pt`, `92be4ea5...`; policy and value bit-identical on 3,072 positions) |
+| Data | policy rounds 3 and 4 plus four new sets N1-N4 (423k positions): the student plays Minimax D2 (N1 also D3) and itself, a PUCT400 teacher labels its positions (from N2 on mostly undecided ones); N3 and N4 were labelled by an earlier tower |
+| Training | from scratch, 20 epochs, AdamW 1e-3 with cosine decay, batch 512, weight average 0.999, policy cross-entropy + 0.5 x value error |
+
+Results without search (both seats of each opening, 95 % intervals over openings):
+
+| Opponent | gate-v4-d2d3 (600 games, run once after the choice) | own test openings (D2 1,400 games, D3 400) | `518e` on the same test openings |
+|---|---|---|---|
+| Minimax D2 | 76.8 % +-3.2 | 80.9 % +-2.0 | 52.4 % +-2.6 |
+| Minimax D3 | 65.2 % +-3.9 | 65.0 % +-4.7 | - |
+
+The goal "no search, at least 70 % against D2" is met. The platform's match runner repeats the 600 D2 games with the
+converted checkpoint on the CPU: 461 wins again, 599 games identical move by move. Models were chosen on 700 other
+openings; gate-v4, calib-v1 and the test openings were excluded from the training openings with all their reflections.
+
+What moved the D2 result on the 700 development openings (1,400 games, +-2.5):
+
+- New data mattered most: the 15 x 128 tower went 57 (mean of three seeds, old data only), 66, 70, 74, 79 % with each new set.
+- Size helps too: on the same data (N1) the old three-layer network reached 59 %, 6 x 64 65 %, 15 x 128 66 %.
+- No gain from three older rounds of data, from sampling contested positions more often, or from learning-rate decay alone.
+- One training run differs from its repetition by several points. A single 61.6 % for a larger network on the old data
+  was partly luck (57.6 and 52.6 % with other seeds).
+- Held-out top-1 agreement cannot rank models above about 0.83: the PUCT200 teacher agrees with itself on the mirrored
+  position only that often. Play on balanced openings is the yardstick.
+
+With PUCT100 (300 development games) `w8big` scores 89.7 % against D3 (`518e` with PUCT400: 76.3 %). Replacing only the
+policy of `518e` had not moved that number, so its limit was the value head.
+
+Limits: about 60 % of the new positions come from games against D2; strength against `518e` or people is not measured.
+One move costs 21 ms on one Training CPU thread (`518e` 0.25 ms) and about 90 ms on Dev, where PUCT100 needs 8-9 s per
+move, so on the site it should play without search. The equal-time comparison with D3 was not repeated.
