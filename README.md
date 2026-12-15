@@ -27,16 +27,16 @@ management, and decision analysis.
 One web entry for training, diagnosis and play ([design](documents/system/design/unified-rl-platform.md)):
 
 - **Engine** (`engine/`) - Rust rule engine with Python bindings (PyO3/maturin); the only rule authority, including all path geometry (shortest paths, distance maps) used by agents, training and analysis.
-- **Web** (`apps/web`, shared board in `packages/board-ui`) - the single React app: overview, experiments,
-  training, Jobs, ladder, models, Lab, play. `training-dashboard/frontend` is a compatibility symlink.
+- **Web** (`web/`) and **server** (`server/`) - the rebuilt website and its one service
+  ([docs/rebuild/README.md](docs/rebuild/README.md)). The old React app, its play service and the old game
+  backend are removed; what follows is the rest of the old system, kept until it is replaced.
 - **Platform API** (`training-dashboard/`) - `/api/v1` research API: model index, experiments, runs, seasons,
   diagnoses, Lab proxy (`platform_entry.py`).
 - **Jobs** (`apps/jobs`) - host controller for training, evaluation, gate and diagnosis containers on the GPU;
   MLflow logging, verified model store, merged model index, promotion log.
-- **Gameplay** (`apps/gameplay`) - durable human/agent games (`/api/v1/play`).
 - **Agent System** (`agent_system/`) - AgentSpec, runtime, training, evaluation, probe suites, decision analysis.
 - **Decision Lab** (`agent_system/analysis`, static assets in `decision-lab/web`) - position analysis behind `/api/v1/lab`.
-- **Backend library** (`backend-server/`) - engine adapter and replay helpers imported by the services above.
+- **Backend library** (`backend-server/`) - the engine adapter imported by evaluation, games and training.
 - **Model Management** (`model-management/`) - MLflow server and catalog tooling.
 
 ## Services
@@ -56,9 +56,9 @@ on Training (Dev keeps a read-only mirror). Status and history:
 ## Development
 
 Workspace layout and every test command: [docs/WORKSPACES.md](docs/WORKSPACES.md). In short, at the
-repository root: `npm ci`, `npm run typecheck`, `npm run test:ui`, `npm run build`; Python suites run with
-`PYTHONPATH=training-dashboard:.:backend-server:engine`. `scripts/verify_stack.sh` starts an isolated
-loopback stack for browser tests (set `VERIFY_JOBS_DATA` while the live Job controller runs).
+repository root: `npm ci`, `npm test`, `npm run build` (Node 22) for the website and
+`python -m pytest -q server/tests` for its service; the old Python suites run with
+`PYTHONPATH=.:backend-server:engine` (`training-dashboard` first for the old API's own tests).
 
 ## Decision analysis
 

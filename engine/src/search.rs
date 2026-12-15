@@ -480,6 +480,38 @@ impl SearchBatch {
         Ok(SearchBatch { params, engine, trees, pending: Vec::new(), phase: Phase::Roots, distance, path, root_noise: vec![None; n] })
     }
 
+    /// The weight the finished search gives every root action, and the actions ordered as the player prefers them: the first
+    /// one is played. PUCT: the share of visits, then prior, then id. Gumbel: the winner of Sequential Halving, then the
+    /// improved policy. The same order as `ranked_indices` in puct.py and gumbel.py.
+    pub fn decision(&self, tree: usize) -> (Vec<f64>, Vec<usize>) {
+        let root = self.trees[tree].root();
+        let mut order: Vec<usize> = (0..root.ids.len()).collect();
+        if root.terminal || !root.expanded {
+            return (Vec::new(), Vec::new());
+        }
+        let by = |weight: &[f64], a: usize, b: usize| {
+            weight[b].total_cmp(&weight[a]).then(root.prior[b].total_cmp(&root.prior[a])).then(root.ids[a].cmp(&root.ids[b]))
+        };
+        let weight = match self.params.algorithm {
+            Algorithm::Puct { .. } => {
+                let total = root.total_visits().max(1) as f64;
+                let weight: Vec<f64> = root.visits.iter().map(|&n| n as f64 / total).collect();
+                order.sort_by(|&a, &b| by(&weight, a, b));
+                weight
+            }
+            Algorithm::Gumbel(c) => {
+                let none = vec![0.0; root.ids.len()];
+                let gumbel = if self.trees[tree].gumbel.is_empty() { &none } else { &self.trees[tree].gumbel };
+                let most = root.visits.iter().copied().max().unwrap_or(0);
+                let played = argmax(&root.root_scores(gumbel, &c, most));
+                let weight = root.improved_policy(&c);
+                order.sort_by(|&a, &b| (b == played).cmp(&(a == played)).then(by(&weight, a, b)));
+                weight
+            }
+        };
+        (weight, order)
+    }
+
     pub fn root_action_counts(&self) -> Vec<usize> {
         self.trees.iter().map(|t| t.root().ids.len()).collect()
     }

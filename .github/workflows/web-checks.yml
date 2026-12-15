@@ -1,4 +1,4 @@
-name: Unified web checks
+name: Web checks
 on: [push, pull_request]
 jobs:
   web:
@@ -10,7 +10,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run typecheck
-      - run: npm run test:ui
-      - run: npm test --workspace apps/web
+      - run: npm test
       - run: npm run build
