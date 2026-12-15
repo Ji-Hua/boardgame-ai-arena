@@ -3,11 +3,8 @@ FROM node:22-bookworm-slim AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY web/package.json web/
-COPY apps/web/package.json apps/web/
-COPY packages/board-ui/package.json packages/board-ui/
 RUN npm ci --workspace web --include-workspace-root --ignore-scripts --no-audit --no-fund
 COPY web web
-COPY packages/board-ui packages/board-ui
 RUN npm run build --workspace web
 
 FROM python:3.12-slim AS engine
