@@ -6,6 +6,7 @@ import { ACTIVE, duration, KIND, metricName, PURPOSE, time } from '../text'
 import { changes, flatten } from '../ui/config'
 import { Curves } from '../ui/Curves'
 import { CostDetail, costTile, DataDetail, dataTile, MethodDetail, methodTile, ModelDetail, modelTile, ResultDetail, resultTile, Running, statusTile } from '../ui/origins'
+import { Output, RunActions } from '../ui/RunActions'
 import { Counts, experimentPath, Page, RateText, runPath, RunStatus, Sections, useLive } from '../ui/parts'
 
 export async function loader({ params, request: { signal, url } }: LoaderFunctionArgs) {
@@ -50,8 +51,10 @@ export function Component() {
     <Page title={run.name}>
       <p className="line"><RunStatus run={run} /><span className="muted">{[KIND[run.kind], time(run.created), duration(run.started, run.finished)].filter(Boolean).join(' · ')}</span>
         {run.experiment && <Link to={experimentPath(run.experiment.id)}>{run.experiment.name}</Link>}</p>
+      <RunActions run={run} />
       {run.error && <p className="error">{t('错误信息：', 'Error: ')}{run.error}</p>}
       {run.question && <p className="about">{run.question}</p>}
+      <Output run={run} />
 
       {run.kind === 'training' && <Sections first={ACTIVE.has(run.status) ? 'status' : null} items={[
         { id: 'data', title: t('数据来源', 'Data'), ...dataTile(how), detail: <DataDetail trainings={how} /> },

@@ -572,6 +572,68 @@ class Status(BaseModel):
     synced: float | None
     sync_error: str | None
 
+class JobRange(BaseModel):
+    low: float
+    high: float
+
+
+class JobEntry(BaseModel):
+    """One kind of run the controller can start."""
+    id: str
+    title: str
+    about: str | None
+    kind: str  # train, evaluate, collect
+    gpu: bool
+    format: Literal['json', 'yaml']
+    templates: list[str]  # configuration files kept with the code
+    follow_ups: bool  # whether steps can follow a success
+    cpus: float
+    memory_gb: float
+    timeout_h: float
+
+
+class JobOptions(BaseModel):
+    writes: bool  # whether the controller accepts changes at all
+    source: str | None  # the commit new runs take their code from
+    gpu: str | None
+    cpu_runs: int | None  # how many runs without GPU go at once
+    ranges: dict[str, JobRange]
+    entries: list[JobEntry]
+
+
+class JobDraft(BaseModel):
+    """What a run is started with."""
+    model_config = ConfigDict(extra='forbid')
+    entry: str = Field(max_length=80)
+    name: str = Field(max_length=80)
+    experiment: str | None = Field(default=None, max_length=80)
+    config: str = Field(max_length=200_000)
+    format: Literal['json', 'yaml'] = 'json'
+    cpus: float
+    memory_gb: float
+    timeout_h: float
+    on_success: list[str] = Field(default=[], max_length=5)
+    priority: int = Field(default=0, ge=-10, le=10)
+
+
+class JobStart(JobDraft):
+    token: str = Field(max_length=200)
+
+
+class JobCancel(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: str = Field(max_length=200)
+
+
+class JobStarted(BaseModel):
+    id: str
+    known: bool  # whether the run is already in the records, so that its page can be opened
+
+
+class JobLog(BaseModel):
+    text: str
+
+
 class PlayerLine(BaseModel):
     id: int
     name: str

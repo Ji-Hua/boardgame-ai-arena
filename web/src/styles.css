@@ -208,3 +208,10 @@ button.link { border: 0; background: none; padding: 0; color: var(--link); curso
 .road-map .level { opacity: 0; animation: fade 1s ease var(--d, 0s) forwards }
 @keyframes grow { to { stroke-dashoffset: 0 } } @keyframes pop { to { opacity: 1; transform: none } } @keyframes fade { to { opacity: 1 } }
 @media (prefers-reduced-motion: reduce) { .road-map .grow, .road-map .pop, .road-map .level { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0 } }
+
+/* Starting and stopping runs */
+.job { max-width: 980px } .job input:not([type=checkbox]) { width: 100%; margin-top: 4px } .job label > .muted { display: block; font-size: 12.5px; margin-top: 3px }
+.job .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px } .job .pair.three { grid-template-columns: repeat(4, minmax(0, 1fr)) } @media (max-width: 720px) { .job .pair, .job .pair.three { grid-template-columns: 1fr } }
+.job textarea { resize: vertical; tab-size: 2; white-space: pre; overflow-wrap: normal; overflow-x: auto } .job [aria-invalid=true] { border-color: var(--bad) } .job caption { text-align: left; color: var(--soft); padding-bottom: 4px }
+.bar.switch a.new { margin-left: 12px } .actions { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline } .actions form { flex-basis: 100% } .stop { margin: 10px 0; max-width: 620px } .stop input { width: 100%; margin-top: 4px } .stop label > .muted { display: block; font-size: 12.5px }
+.output { margin: 10px 0 } .output pre { max-height: 420px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap }

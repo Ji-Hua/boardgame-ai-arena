@@ -152,6 +152,11 @@ Rules that follow:
   same code as on the review page, so exactly as it played in the evaluations. A game (`matches`) is stored after every move,
   so the page can be closed and opened again; a move made on a position that is no longer the newest is refused. Taking back
   a move is allowed and counted. Games on this page are never rated; they appear with the old site's games under review.
+- A run is started from the website (`/runs/new`): from one kind of run and its example, from an earlier run with a change
+  (the page lists what differs before it is sent), or from a model, to rate it on the ladder. A run that is queued or
+  going can be stopped, and what it printed can be read. For now `server/jobs.py` only asks the old Job controller, which
+  checks and decides; its refusals are shown in its own words. The controller wants the platform token for every change:
+  the visitor types it, the browser keeps it, the server hands it on and never stores it.
 - One server process and one website with five pages: home, experiments, models, review, play.
 
 ### Where things are
@@ -220,7 +225,7 @@ Until then the old entry (8790) stays up: the import reads the old API through i
 | 3 | review page: games, the judge, what any player thinks | | done |
 | 4 | play (home is done) | old website and its services, with replay and lab | play done; old web app, play service and game backend removed 2026-12-15, the rest as listed below |
 | 4b | every view a slice of the tree (T1–T8 above) | | T1, T4, T6 done; others in part |
-| 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
+| 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | 5a done 2026-12-15: runs are started, started again with a change and stopped from the website, through the old Job controller (`server/jobs.py`); running them without it is open |
 | 6 | training code | old training code | |
 
 Still here from the old website, because code of steps 5 and 6 uses it:

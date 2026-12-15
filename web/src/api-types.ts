@@ -158,6 +158,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Job */
+        post: operations["start_job_api_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Draft
+         * @description What the form starts from: an earlier run, a model to put on the ladder, or one kind of run with an example.
+         */
+        get: operations["job_draft_api_jobs_draft_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Options */
+        get: operations["job_options_api_jobs_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Job */
+        post: operations["cancel_job_api_jobs__job__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Log */
+        get: operations["job_log_api_jobs__job__log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/machine": {
         parameters: {
             query?: never;
@@ -1138,6 +1226,149 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** JobCancel */
+        JobCancel: {
+            /** Token */
+            token: string;
+        };
+        /**
+         * JobDraft
+         * @description What a run is started with.
+         */
+        JobDraft: {
+            /** Config */
+            config: string;
+            /** Cpus */
+            cpus: number;
+            /** Entry */
+            entry: string;
+            /** Experiment */
+            experiment?: string | null;
+            /**
+             * Format
+             * @default json
+             * @enum {string}
+             */
+            format: "json" | "yaml";
+            /** Memory Gb */
+            memory_gb: number;
+            /** Name */
+            name: string;
+            /**
+             * On Success
+             * @default []
+             */
+            on_success: string[];
+            /**
+             * Priority
+             * @default 0
+             */
+            priority: number;
+            /** Timeout H */
+            timeout_h: number;
+        };
+        /**
+         * JobEntry
+         * @description One kind of run the controller can start.
+         */
+        JobEntry: {
+            /** About */
+            about: string | null;
+            /** Cpus */
+            cpus: number;
+            /** Follow Ups */
+            follow_ups: boolean;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "json" | "yaml";
+            /** Gpu */
+            gpu: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Memory Gb */
+            memory_gb: number;
+            /** Templates */
+            templates: string[];
+            /** Timeout H */
+            timeout_h: number;
+            /** Title */
+            title: string;
+        };
+        /** JobLog */
+        JobLog: {
+            /** Text */
+            text: string;
+        };
+        /** JobOptions */
+        JobOptions: {
+            /** Cpu Runs */
+            cpu_runs: number | null;
+            /** Entries */
+            entries: components["schemas"]["JobEntry"][];
+            /** Gpu */
+            gpu: string | null;
+            /** Ranges */
+            ranges: {
+                [key: string]: components["schemas"]["JobRange"];
+            };
+            /** Source */
+            source: string | null;
+            /** Writes */
+            writes: boolean;
+        };
+        /** JobRange */
+        JobRange: {
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+        };
+        /** JobStart */
+        JobStart: {
+            /** Config */
+            config: string;
+            /** Cpus */
+            cpus: number;
+            /** Entry */
+            entry: string;
+            /** Experiment */
+            experiment?: string | null;
+            /**
+             * Format
+             * @default json
+             * @enum {string}
+             */
+            format: "json" | "yaml";
+            /** Memory Gb */
+            memory_gb: number;
+            /** Name */
+            name: string;
+            /**
+             * On Success
+             * @default []
+             */
+            on_success: string[];
+            /**
+             * Priority
+             * @default 0
+             */
+            priority: number;
+            /** Timeout H */
+            timeout_h: number;
+            /** Token */
+            token: string;
+        };
+        /** JobStarted */
+        JobStarted: {
+            /** Id */
+            id: string;
+            /** Known */
+            known: boolean;
         };
         /**
          * Judge
@@ -2519,6 +2750,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Thoughts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_job_api_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_draft_api_jobs_draft_get: {
+        parameters: {
+            query?: {
+                entry?: string | null;
+                template?: string | null;
+                run?: string | null;
+                model?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDraft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_options_api_jobs_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOptions"];
+                };
+            };
+        };
+    };
+    cancel_job_api_jobs__job__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobCancel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_log_api_jobs__job__log_get: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLog"];
                 };
             };
             /** @description Validation Error */
