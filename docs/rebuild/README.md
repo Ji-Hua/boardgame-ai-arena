@@ -13,6 +13,22 @@ and after that has proved itself the result returns to GitHub as one pull reques
 - Rules of the game, paths and search stay in the Rust engine (`AGENTS.md`).
 - The final pull request keeps the history (merge commit, no squash): runs record the commit they used.
 
+## Home is the roadmap
+
+Settled with the owner on 2026-12-14, after the plan in the next section was written; where the two differ, this wins.
+
+- Home is one picture, a tech tree that grows up from the ground: a **node** is a model, a **branch** is a direction of
+  experiment. A direction that worked grows a new model; one that led nowhere ends in ✕. The tree carries names and Elo
+  and no other text; icons and colours carry the meaning. It is a table of contents, not a book.
+- Height is Elo without search, in order, with the spacing compressed; horizontal lines mark the fixed opponents.
+- Choosing a node or a branch opens one panel that gathers what the records say about it: facts, and one or two
+  sentences of summary. Never a story, and never the reasoning of the person who did the analysis.
+- One template for every model and one for every direction. One small chart answers one question.
+- The other pages stay ordinary pages; the tree is the way into them.
+
+The structure is in `server/roadmap.py` (directions point at branches of the model tree, models are named by
+`models.name`), the two templates in `server/views/roadmap.py`, the picture in `web/src/ui/Map.tsx`.
+
 ## The tree is the website
 
 The whole website tells one story: which experiments were done, which lines of work they tested, which models came out,
@@ -200,10 +216,19 @@ The final PR follows after a week of use without going back to the old site.
 | 2b | six questions per experiment and run; models as list, tree and scatter plot | | done |
 | 2c | experiments as dashboard and list; branches of the tree linked with experiments, a verdict for each | | done |
 | 3 | review page: games, the judge, what any player thinks | | done |
-| 4 | play (home is done) | old website and its services, with replay and lab | play done; removal next |
+| 4 | play (home is done) | old website and its services, with replay and lab | play done; old web app, play service and game backend removed 2026-12-15, the rest as listed below |
 | 4b | every view a slice of the tree (T1–T8 above) | | T1, T4, T6 done; others in part |
 | 5 | creating and running jobs and evaluations; recording from containers without network | jobs pages, old job service, MLflow | |
 | 6 | training code | old training code | |
+
+Still here from the old website, because code of steps 5 and 6 uses it:
+
+| Kept | Used by | Goes with |
+|---|---|---|
+| `training-dashboard/` (the old API) | the Job controller builds its model index with `platform_entry.py` (`apps/jobs/model_store.py`) | step 5 |
+| `deploy/` except `deploy/lab/`, `scripts/start_unified_platform.sh`, `scripts/sync_gameplay_mirror.sh` | the old release, which installs the Job controller together with the old website; its files still name `apps/web` and `apps.gameplay`, which are gone, and are never built from this copy | step 5 |
+| `agent_system/analysis/` with `decision-lab/` (the lab) | training and evaluation import its search and explanations; its tests start the lab's web entry | step 6 |
+| `backend-server/backend/adapters/engine_adapter.py` | evaluation, games and training serialize positions with it | step 6 |
 
 Not carried over: the lab's pictures of activations, weights and gradients, and the promotion panel. The latter was used
 once, for a drill (`promotions.jsonl`); which model is strongest now follows from the results.

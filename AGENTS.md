@@ -16,11 +16,11 @@ Read [monorepo deployment design](documents/system/design/monorepo-deployment.md
 The accepted 2026-10-25 design supersedes conflicting older deployment assumptions.
 Record uncertain decisions without blocking independent authorized work.
 
-## Frontend workspace (old system)
+## Frontend workspace
 
-The old UI is `apps/web`; run npm workspace checks from the repository root.
-Shared board source is `packages/board-ui`. Read `apps/web/README.md` and
-`deploy/RELEASE.md` before changing frontend or deployment.
+The website is `web/`, the only npm workspace: `npm ci`, `npm test` and `npm run build` at the repository root, with
+Node 22. The old UI (`apps/web`, `packages/board-ui`), the old play service (`apps/gameplay`) and the old game backend
+are removed from this copy; the rebuild plan lists what is left of the old system and why.
 
 ## Read first
 
