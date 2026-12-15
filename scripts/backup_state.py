@@ -136,6 +136,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
-    if os.environ.get('QUORIDOR_LEGACY_OK') != '1':
-        raise SystemExit('refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)')
     sys.exit(main())

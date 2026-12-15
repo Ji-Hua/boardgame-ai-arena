@@ -1,4 +1,3 @@
-x-rebuild-copy: ${QUORIDOR_LEGACY_OK:?refused, the old services run only from the original repository}
 services:
   mlflow:
     build: .

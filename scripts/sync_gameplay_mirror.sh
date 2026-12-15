@@ -4,7 +4,6 @@
 # manifests resolve unchanged. Never touches games/ (owned by Dev gameplay): excluded paths are not deleted.
 # legacy-artifacts/ (historical training runs, read by the Training research API only) is not mirrored.
 set -eu
-[ "${QUORIDOR_LEGACY_OK:-}" = 1 ] || { echo "refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)" >&2; exit 1; }
 SOURCE=${MIRROR_SOURCE:-jihua@192.168.68.88:/home/jihua/quoridor-data/}
 TARGET=${MIRROR_TARGET:-/home/jihua/quoridor-data/}
 mkdir -p "$TARGET" "$TARGET/games"

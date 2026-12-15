@@ -1,17 +1,19 @@
 # Rebuild
 
-This repository is a full copy of `Ji-Hua/boardgame-ai-arena` (copied at `8d2389d`, 2026-12-13). Everything is rebuilt
-here; the original repository and the running system stay as they are. When the new system is good enough it takes over,
-and after that has proved itself the result returns to GitHub as one pull request.
+The website was rebuilt in a separate copy of this repository (copied at `8d2389d`, 2026-12-13) and returned to `main`
+on 2026-12-15 as one pull request: there is one repository again. The rebuilt website (`server/`, `web/`, port 8890 on
+Dev) shows experiments, models and games and lets a person play. Creating and running jobs and the training code are
+still the old system's (steps 5 and 6 below); its services keep running from the images they were released with, and the
+new website reads their records.
 
 ## Rules
 
 - The old data root `/home/jihua/quoridor-data` is read only. New data goes to `/home/jihua/quoridor-next-data`.
-- The old services refuse to start from this copy (`QUORIDOR_LEGACY_OK`). Remotes: `origin` is the private Gitea, `github`
-  is fetch only, for merging research changes.
-- The owner is asked first before: using the Training machine, changing the old system, switching over, the final PR.
+- The old website (port 8790) can no longer be built from `main`: its source is gone. The Job controller can still be
+  released (`deploy/RELEASE.md`), with the platform and gateway images left as they are.
+- The owner is asked first before: using the Training machine, stopping or changing the old services.
 - Rules of the game, paths and search stay in the Rust engine (`AGENTS.md`).
-- The final pull request keeps the history (merge commit, no squash): runs record the commit they used.
+- Pull requests are merged with a merge commit, never squashed: runs record the commit they used.
 
 ## Home is the roadmap
 
@@ -196,7 +198,7 @@ The old data root is mounted read only. While both systems run, the server copie
 from the old one every ten minutes. Results of containers that the old system does not know (`bn-*`) come only with
 `server/legacy/fetch.sh`, by hand; for the same reason the website cannot show that such a container is running.
 
-## Ready to switch when
+## The old services go when
 
 1. These questions are each answered on one page: which model is strongest with and without search, and how often does it
    beat D2 and D3; did the last experiment help; where was this game lost; repeat a run with one setting changed.
@@ -204,7 +206,7 @@ from the old one every ten minutes. Results of containers that the old system do
 3. Models, games and runs match the old system, with every difference explained (`python -m server.legacy.check`).
 4. Training and evaluation through the new system are as strong as before, within the error.
 
-The final PR follows after a week of use without going back to the old site.
+Until then the old entry (8790) stays up: the import reads the old API through it.
 
 ## Order
 
@@ -226,7 +228,7 @@ Still here from the old website, because code of steps 5 and 6 uses it:
 | Kept | Used by | Goes with |
 |---|---|---|
 | `training-dashboard/` (the old API) | the Job controller builds its model index with `platform_entry.py` (`apps/jobs/model_store.py`) | step 5 |
-| `deploy/` except `deploy/lab/`, `scripts/start_unified_platform.sh`, `scripts/sync_gameplay_mirror.sh` | the old release, which installs the Job controller together with the old website; its files still name `apps/web` and `apps.gameplay`, which are gone, and are never built from this copy | step 5 |
+| `deploy/` except `deploy/lab/`, `scripts/start_unified_platform.sh`, `scripts/sync_gameplay_mirror.sh` | the old release, which installs the Job controller together with the old website; its files still name `apps/web` and `apps.gameplay`, which are gone, so the old website cannot be built again; the running services keep their images | step 5 |
 | `agent_system/analysis/` with `decision-lab/` (the lab) | training and evaluation import its search and explanations; its tests start the lab's web entry | step 6 |
 | `backend-server/backend/adapters/engine_adapter.py` | evaluation, games and training serialize positions with it | step 6 |
 

@@ -23,8 +23,6 @@ from .model_store import ModelStore
 
 
 def main():
-    if os.environ.get('QUORIDOR_LEGACY_OK') != '1':
-        raise SystemExit('refused: this repository is the rebuild copy; the old services run only from the original repository (docs/rebuild/README.md)')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(levelname)s %(message)s')
     env = os.environ.get
     controller = Controller(data_root=env('JOBS_DATA_ROOT', '/home/jihua/quoridor-data'),

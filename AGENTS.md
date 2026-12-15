@@ -3,11 +3,10 @@
 This is the shared entry point for Copilot, Codex, human developers, and other
 automation working in this repository.
 
-## This copy is being rebuilt
+## The rebuild
 
 Read [docs/rebuild/README.md](docs/rebuild/README.md) first: it wins over every older document. New code lives in
-`server/`, `web/` and `deploy/lab/`; everything else is the old system, kept until its replacement is done and never
-started from this copy.
+`server/`, `web/` and `deploy/lab/`; everything else is the old system, kept until its replacement is done.
 
 ## Current design authority (old system)
 
@@ -20,7 +19,7 @@ Record uncertain decisions without blocking independent authorized work.
 
 The website is `web/`, the only npm workspace: `npm ci`, `npm test` and `npm run build` at the repository root, with
 Node 22. The old UI (`apps/web`, `packages/board-ui`), the old play service (`apps/gameplay`) and the old game backend
-are removed from this copy; the rebuild plan lists what is left of the old system and why.
+are removed; the rebuild plan lists what is left of the old system and why.
 
 ## Read first
 

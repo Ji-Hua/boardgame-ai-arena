@@ -29,7 +29,7 @@ One web entry for training, diagnosis and play ([design](documents/system/design
 - **Engine** (`engine/`) - Rust rule engine with Python bindings (PyO3/maturin); the only rule authority, including all path geometry (shortest paths, distance maps) used by agents, training and analysis.
 - **Web** (`web/`) and **server** (`server/`) - the rebuilt website and its one service
   ([docs/rebuild/README.md](docs/rebuild/README.md)). The old React app, its play service and the old game
-  backend are removed from this copy; what follows is the rest of the old system, kept until it is replaced.
+  backend are removed; what follows is the rest of the old system, kept until it is replaced.
 - **Platform API** (`training-dashboard/`) - `/api/v1` research API: model index, experiments, runs, seasons,
   diagnoses, Lab proxy (`platform_entry.py`).
 - **Jobs** (`apps/jobs`) - host controller for training, evaluation, gate and diagnosis containers on the GPU;
