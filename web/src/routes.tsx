@@ -9,6 +9,7 @@ import * as home from './pages/Home'
 import * as match from './pages/Match'
 import * as model from './pages/Model'
 import * as models from './pages/Models'
+import * as newRun from './pages/NewRun'
 import * as play from './pages/Play'
 import * as run from './pages/Run'
 
@@ -44,7 +45,7 @@ export const routes: RouteObject[] = [{
     errorElement: <Problem />,
     children: [
       { index: true, ...home }, { path: 'models', ...models }, { path: 'models/:sha', ...model },
-      { path: 'experiments', ...experiments }, { path: 'experiments/:id', ...experiment }, { path: 'runs/*', ...run },
+      { path: 'experiments', ...experiments }, { path: 'experiments/:id', ...experiment }, { path: 'runs/new', ...newRun }, { path: 'runs/*', ...run },
       { path: 'games', ...games }, { path: 'games/:id', ...game }, { path: 'play', ...play }, { path: 'play/:id', ...match },
       { path: '*', loader: () => { throw new Response('', { status: 404 }) } },
     ],

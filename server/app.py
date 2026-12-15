@@ -14,12 +14,12 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import db as database, machine
+from . import db as database, jobs as controller, machine
 from .lang import LANG, localize
 from .paths import DATABASE
 from .play.worker import Worker
 from .record import Recorder
-from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, Roadmap, RunDetail, Sheet, RunLine, Series, Status, Thoughts, Tree
+from .shapes import BranchEdit, CardEdit, Comparison, ExperimentDetail, ExperimentEdit, ExperimentLine, GameDetail, GameList, JobCancel, JobDraft, JobLog, JobOptions, JobStart, JobStarted, Machine, Match, MatchMove, MatchStart, ModelDetail, Opponent, PlayerLine, Points, Ranking, Review, Roadmap, RunDetail, Sheet, RunLine, Series, Status, Thoughts, Tree
 from .views import comparison, experiments, games, matches, models, roadmap, runs, tree
 
 log = logging.getLogger('lab')
@@ -31,28 +31,45 @@ class OldSystem:
 
     def __init__(self, path, every):
         self.path, self.every, self.stop, self.synced, self.error = Path(path), every, threading.Event(), None, None
+        self.one = threading.Lock()
 
-    def loop(self):
+    def copy(self, db):
         from .legacy import sync
-        db = database.writer(self.path)
-        while not self.stop.is_set():
+        with self.one:
             try:
                 sync.refresh_jobs()
                 new = sync.run(db)
                 self.synced, self.error = time.time(), None
-                database.snapshot(db, self.path.parent / 'snapshots')
                 if any(new):
                     log.info('copied %d batches and %d side games from the old system', *new)
+                return True
             except Exception as error:  # the old system may be down; the new one keeps serving what it has
                 self.error = f'{type(error).__name__}: {error}'
                 log.warning('copying from the old system failed: %s', self.error)
+                return False
+
+    def loop(self):
+        db = database.writer(self.path)
+        while not self.stop.is_set():
+            if self.copy(db):
+                database.snapshot(db, self.path.parent / 'snapshots')
             self.stop.wait(self.every)
         db.close()
 
+    def now(self):
+        """Right after a run was started or stopped here, so that the records show it at once."""
+        if not self.every:
+            return
+        db = database.writer(self.path)
+        try:
+            self.copy(db)
+        finally:
+            db.close()
 
-def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS', '0')), web=WEB):
+
+def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS', '0')), web=WEB, jobs=None):
     database.writer(path).close()  # creates or upgrades the database before the first request
-    old, work = OldSystem(path, sync_every), Worker()
+    old, work, jobs = OldSystem(path, sync_every), Worker(), jobs or controller.Jobs()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -202,6 +219,54 @@ def create_app(path=DATABASE, sync_every=float(os.environ.get('LAB_SYNC_SECONDS'
     @app.get('/api/runs/{run:path}')  # the side experiments' ids contain a slash
     def run_detail(run: str, db=Depends(read)) -> RunDetail:
         return found(runs.detail(db, run))
+
+    def asked(question):
+        """An answer of the Job controller, with its refusals in its own words."""
+        try:
+            return question()
+        except LookupError:
+            raise HTTPException(404, 'not found') from None
+        except controller.Refused as refused:
+            raise HTTPException(refused.status if refused.status in (401, 403, 404, 422) else 503, refused.detail) from None
+
+    def recorded(id):
+        db = database.reader(path)
+        try:
+            return runs.one(db, id) is not None
+        finally:
+            db.close()
+
+    @app.get('/api/jobs/options')
+    def job_options() -> JobOptions:
+        return asked(jobs.options)
+
+    @app.get('/api/jobs/draft')
+    def job_draft(entry: str | None = None, template: str | None = None, run: str | None = None, model: str | None = None, db=Depends(read)) -> JobDraft:
+        """What the form starts from: an earlier run, a model to put on the ladder, or one kind of run with an example."""
+        if run:
+            return asked(lambda: jobs.copy(run))
+        if model:
+            known = found(models.detail(db, model))
+            return asked(lambda: jobs.rating(known.sha256, known.name))
+        if not entry:
+            raise HTTPException(422, 'name a run, a model or a kind of run')
+        return asked(lambda: jobs.blank(entry, template))
+
+    @app.post('/api/jobs')
+    def start_job(start: JobStart) -> JobStarted:
+        id = asked(lambda: jobs.start(start, start.token))
+        old.now()
+        return JobStarted(id=id, known=recorded(id))
+
+    @app.post('/api/jobs/{job}/cancel')
+    def cancel_job(job: str, cancel: JobCancel) -> JobStarted:
+        asked(lambda: jobs.cancel(job, cancel.token))
+        old.now()
+        return JobStarted(id=job, known=recorded(job))
+
+    @app.get('/api/jobs/{job}/log')
+    def job_log(job: str, lines: int = Query(default=200, ge=1, le=2000)) -> JobLog:
+        return JobLog(text=asked(lambda: jobs.log(job, lines)))
 
     @app.get('/api/players')
     def player_list(db=Depends(read)) -> list[PlayerLine]:

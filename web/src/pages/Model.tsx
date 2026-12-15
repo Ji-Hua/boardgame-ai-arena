@@ -39,7 +39,7 @@ export function Component() {
   return (
     <Page title={card && own ? card.title : m.name}>
       <Place tree={tree} sha={m.sha256} />
-      <p className="muted">{[card && own ? m.name : null, `SHA-256 ${m.sha256.slice(0, 12)}`, time(m.trained), m.experiment && t('所属实验：', 'experiment: ')].filter(Boolean).join(' · ')}{m.experiment && <Link to={experimentPath(m.experiment.id)}>{m.experiment.name}</Link>}{t('　', ' · ')}<Link to={comparePath([m.sha256])}>{t('加入模型对比', 'Add to comparison')}</Link></p>
+      <p className="muted">{[card && own ? m.name : null, `SHA-256 ${m.sha256.slice(0, 12)}`, time(m.trained), m.experiment && t('所属实验：', 'experiment: ')].filter(Boolean).join(' · ')}{m.experiment && <Link to={experimentPath(m.experiment.id)}>{m.experiment.name}</Link>}{t('　', ' · ')}<Link to={comparePath([m.sha256])}>{t('加入模型对比', 'Add to comparison')}</Link>{t('　', ' · ')}<Link to={`/runs/new?model=${m.sha256}`}>{t('天梯评测', 'Rate on the ladder')}</Link></p>
       <Sections items={[
         { id: 'results', title: t('评测结果', 'Evaluation results'), ...resultTile(self, m.tests, false), detail: <>
           <h3>{t('对弈评测', 'Evaluation games')}<small>{t('胜率及 95% 置信区间，区间仅包含对局抽样误差；完全相同的对局仅计一次', 'Win rate with its 95% interval, which covers only the sampling error of the games; identical games count once')}</small></h3>

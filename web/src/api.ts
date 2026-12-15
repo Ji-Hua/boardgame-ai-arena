@@ -71,6 +71,11 @@ export type Candidate = S['Candidate']
 export type Thoughts = S['Thoughts']
 export type Opponent = S['Opponent']
 export type Match = S['Match']
+export type JobOptions = S['JobOptions']
+export type JobEntry = S['JobEntry']
+export type JobDraft = S['JobDraft']
+export type JobStarted = S['JobStarted']
+export type JobLog = S['JobLog']
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }

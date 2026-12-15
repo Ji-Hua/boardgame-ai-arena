@@ -128,7 +128,7 @@ export function Component() {
   const all = experiments.map(e => ({ e, branches: branchesOf(tree, e.id) })), rows = f.choose(all), latest = rows.filter(r => r.branches.length || r.e.active).slice(0, 4)
   const keep = f.active ? new Set(rows.flatMap(r => r.branches.filter(f.fits)).flatMap(b => b.cards)) : null
   return (
-    <Page title={t('实验', 'Experiments')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{[['', 'Dashboard'], ['list', t('列表', 'List')]].map(([id, name]) => <button key={id} aria-pressed={list === (id === 'list')} onClick={() => f.set({ view: id })}>{name}</button>)}</div>}>
+    <Page title={t('实验', 'Experiments')} aside={<div className="bar switch" role="group" aria-label={t('视图', 'View')}>{[['', 'Dashboard'], ['list', t('列表', 'List')]].map(([id, name]) => <button key={id} aria-pressed={list === (id === 'list')} onClick={() => f.set({ view: id })}>{name}</button>)}<Link className="new" to="/runs/new">{t('新建运行', 'New run')}</Link></div>}>
       <Bar f={f} tree={tree} shown={rows.length} all={all.length} />
       {!rows.length && <p>{t('无匹配实验，请调整筛选条件。', 'No matching experiments; please change the filters.')}</p>}
       {list ? <List rows={rows} tree={tree} byTime={!f.sort} /> : <>

@@ -2244,6 +2244,378 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "JobCancel": {
+    "additionalProperties": false,
+    "properties": {
+     "token": {
+      "maxLength": 200,
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
+    ],
+    "title": "JobCancel",
+    "type": "object"
+   },
+   "JobDraft": {
+    "additionalProperties": false,
+    "description": "What a run is started with.",
+    "properties": {
+     "config": {
+      "maxLength": 200000,
+      "title": "Config",
+      "type": "string"
+     },
+     "cpus": {
+      "title": "Cpus",
+      "type": "number"
+     },
+     "entry": {
+      "maxLength": 80,
+      "title": "Entry",
+      "type": "string"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Experiment"
+     },
+     "format": {
+      "default": "json",
+      "enum": [
+       "json",
+       "yaml"
+      ],
+      "title": "Format",
+      "type": "string"
+     },
+     "memory_gb": {
+      "title": "Memory Gb",
+      "type": "number"
+     },
+     "name": {
+      "maxLength": 80,
+      "title": "Name",
+      "type": "string"
+     },
+     "on_success": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 5,
+      "title": "On Success",
+      "type": "array"
+     },
+     "priority": {
+      "default": 0,
+      "maximum": 10.0,
+      "minimum": -10.0,
+      "title": "Priority",
+      "type": "integer"
+     },
+     "timeout_h": {
+      "title": "Timeout H",
+      "type": "number"
+     }
+    },
+    "required": [
+     "entry",
+     "name",
+     "config",
+     "cpus",
+     "memory_gb",
+     "timeout_h"
+    ],
+    "title": "JobDraft",
+    "type": "object"
+   },
+   "JobEntry": {
+    "description": "One kind of run the controller can start.",
+    "properties": {
+     "about": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "About"
+     },
+     "cpus": {
+      "title": "Cpus",
+      "type": "number"
+     },
+     "follow_ups": {
+      "title": "Follow Ups",
+      "type": "boolean"
+     },
+     "format": {
+      "enum": [
+       "json",
+       "yaml"
+      ],
+      "title": "Format",
+      "type": "string"
+     },
+     "gpu": {
+      "title": "Gpu",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "memory_gb": {
+      "title": "Memory Gb",
+      "type": "number"
+     },
+     "templates": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Templates",
+      "type": "array"
+     },
+     "timeout_h": {
+      "title": "Timeout H",
+      "type": "number"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "about",
+     "kind",
+     "gpu",
+     "format",
+     "templates",
+     "follow_ups",
+     "cpus",
+     "memory_gb",
+     "timeout_h"
+    ],
+    "title": "JobEntry",
+    "type": "object"
+   },
+   "JobLog": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "JobLog",
+    "type": "object"
+   },
+   "JobOptions": {
+    "properties": {
+     "cpu_runs": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cpu Runs"
+     },
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/JobEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "gpu": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gpu"
+     },
+     "ranges": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/JobRange"
+      },
+      "title": "Ranges",
+      "type": "object"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "writes": {
+      "title": "Writes",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "writes",
+     "source",
+     "gpu",
+     "cpu_runs",
+     "ranges",
+     "entries"
+    ],
+    "title": "JobOptions",
+    "type": "object"
+   },
+   "JobRange": {
+    "properties": {
+     "high": {
+      "title": "High",
+      "type": "number"
+     },
+     "low": {
+      "title": "Low",
+      "type": "number"
+     }
+    },
+    "required": [
+     "low",
+     "high"
+    ],
+    "title": "JobRange",
+    "type": "object"
+   },
+   "JobStart": {
+    "additionalProperties": false,
+    "properties": {
+     "config": {
+      "maxLength": 200000,
+      "title": "Config",
+      "type": "string"
+     },
+     "cpus": {
+      "title": "Cpus",
+      "type": "number"
+     },
+     "entry": {
+      "maxLength": 80,
+      "title": "Entry",
+      "type": "string"
+     },
+     "experiment": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Experiment"
+     },
+     "format": {
+      "default": "json",
+      "enum": [
+       "json",
+       "yaml"
+      ],
+      "title": "Format",
+      "type": "string"
+     },
+     "memory_gb": {
+      "title": "Memory Gb",
+      "type": "number"
+     },
+     "name": {
+      "maxLength": 80,
+      "title": "Name",
+      "type": "string"
+     },
+     "on_success": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 5,
+      "title": "On Success",
+      "type": "array"
+     },
+     "priority": {
+      "default": 0,
+      "maximum": 10.0,
+      "minimum": -10.0,
+      "title": "Priority",
+      "type": "integer"
+     },
+     "timeout_h": {
+      "title": "Timeout H",
+      "type": "number"
+     },
+     "token": {
+      "maxLength": 200,
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "entry",
+     "name",
+     "config",
+     "cpus",
+     "memory_gb",
+     "timeout_h",
+     "token"
+    ],
+    "title": "JobStart",
+    "type": "object"
+   },
+   "JobStarted": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "known": {
+      "title": "Known",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "known"
+    ],
+    "title": "JobStarted",
+    "type": "object"
+   },
    "Judge": {
     "description": "Who reviews the games: PUCT with this many simulations, and more (deep) where the chance to win fell.",
     "properties": {
@@ -6566,6 +6938,257 @@
      }
     },
     "summary": "Game Thoughts"
+   }
+  },
+  "/api/jobs": {
+   "post": {
+    "operationId": "start_job_api_jobs_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JobStart"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Job"
+   }
+  },
+  "/api/jobs/draft": {
+   "get": {
+    "description": "What the form starts from: an earlier run, a model to put on the ladder, or one kind of run with an example.",
+    "operationId": "job_draft_api_jobs_draft_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "entry",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Entry"
+      }
+     },
+     {
+      "in": "query",
+      "name": "template",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Template"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run"
+      }
+     },
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobDraft"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Draft"
+   }
+  },
+  "/api/jobs/options": {
+   "get": {
+    "operationId": "job_options_api_jobs_options_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobOptions"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Job Options"
+   }
+  },
+  "/api/jobs/{job}/cancel": {
+   "post": {
+    "operationId": "cancel_job_api_jobs__job__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job",
+      "required": true,
+      "schema": {
+       "title": "Job",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JobCancel"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Job"
+   }
+  },
+  "/api/jobs/{job}/log": {
+   "get": {
+    "operationId": "job_log_api_jobs__job__log_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job",
+      "required": true,
+      "schema": {
+       "title": "Job",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "lines",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 2000,
+       "minimum": 1,
+       "title": "Lines",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobLog"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Log"
    }
   },
   "/api/machine": {
